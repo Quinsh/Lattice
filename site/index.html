@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#020203" />
+    <meta name="description" content="Lattice is a local-first spatial Markdown notebook for macOS." />
+    <title>Lattice — A spatial notebook for macOS</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="stars" aria-hidden="true"></canvas>
+    <main>
+      <section class="intro" aria-labelledby="name">
+        <div class="copy">
+          <h1 id="name">Lattice</h1>
+          <p class="lead">A spatial notebook for macOS.</p>
+          <p>Write a thought on its own page. Come back to it by moving through a calendar of notes, one day and one constellation at a time.</p>
+          <a href="https://github.com/Quinsh/Lattice">View on GitHub <span aria-hidden="true">↗</span></a>
+        </div>
+        <figure aria-label="Three example notes floating in the Lattice notebook">
+          <div class="note"><i></i><span>Explore spatial memory</span></div>
+          <div class="note"><i></i><span>Walk without headphones</span></div>
+          <div class="note"><i></i><span>A slower start leaves room to think.</span></div>
+        </figure>
+      </section>
+      <section class="details" aria-label="Inside the notebook">
+        <div><h2>A page for each thought</h2><p>Start with a sentence and keep writing. Each square opens a full Markdown document with headings, lists, and room for longer work.</p></div>
+        <div><h2>A place for each day</h2><p>Find Sunday in the first column and each week on its own row. Move through a month, then travel deeper into the next one.</p></div>
+        <div><h2>Files you keep</h2><p>Your notes live in a folder on your Mac as ordinary Markdown files. Choose where they belong and open them in your favorite editor.</p></div>
+      </section>
+    </main>
+    <script type="module" src="./sky.ts"></script>
+  </body>
+</html>
