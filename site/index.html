@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#020203" />
-    <meta name="description" content="Lattice is a local-first spatial Markdown notebook for macOS." />
-    <title>Lattice — A spatial notebook for macOS</title>
+    <meta name="description" content="A freeform Markdown notebook for exploring how your ideas relate on a map." />
+    <title>Lattice — Freeform notes on a map</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
@@ -14,22 +14,27 @@
       <section class="intro" aria-labelledby="name">
         <div class="copy">
           <h1 id="name">Lattice</h1>
-          <p class="lead">A spatial notebook for macOS.</p>
-          <p>Write a thought on its own page. Come back to it by moving through a calendar of notes, one day and one constellation at a time.</p>
+          <p class="lead">freeform notes in semantic space</p>
           <a href="https://github.com/Quinsh/Lattice">View on GitHub <span aria-hidden="true">↗</span></a>
         </div>
-        <figure aria-label="Three example notes floating in the Lattice notebook">
-          <div class="note"><i></i><span>Explore spatial memory</span></div>
-          <div class="note"><i></i><span>Walk without headphones</span></div>
-          <div class="note"><i></i><span>A slower start leaves room to think.</span></div>
+        <figure class="constellation" role="img" aria-label="Two notes about a creek walk move together and connect. A third note about piano practice floats on its own. Two notes about Henry Kim connect and drift together at the lower left.">
+          <svg class="connection" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <line x1="39" y1="18" x2="49" y2="30" />
+          </svg>
+          <div class="note creek"><i></i><span>Walk along the creek.</span></div>
+          <div class="note heron"><i></i><span>Look for herons by the creek.</span></div>
+          <div class="note piano"><i></i><span>Practice the piano intro.</span></div>
+          <div class="henry-pair">
+            <svg class="connection" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <line x1="29" y1="71" x2="36" y2="82" />
+            </svg>
+            <div class="note email"><i></i><span>email Henry Kim</span></div>
+            <div class="note availability"><i></i><span>Henry Kim free time tmr 9am</span></div>
+          </div>
         </figure>
       </section>
-      <section class="details" aria-label="Inside the notebook">
-        <div><h2>A page for each thought</h2><p>Start with a sentence and keep writing. Each square opens a full Markdown document with headings, lists, and room for longer work.</p></div>
-        <div><h2>A place for each day</h2><p>Find Sunday in the first column and each week on its own row. Move through a month, then travel deeper into the next one.</p></div>
-        <div><h2>Files you keep</h2><p>Your notes live in a folder on your Mac as ordinary Markdown files. Choose where they belong and open them in your favorite editor.</p></div>
-      </section>
     </main>
+    <script type="module" src="./constellation.ts"></script>
     <script type="module" src="./sky.ts"></script>
   </body>
 </html>
