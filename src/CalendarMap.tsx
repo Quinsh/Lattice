@@ -10,6 +10,7 @@ import type { MapProps } from "./Map";
 import type { AtomicNote } from "./engine/semanticEngine";
 import { cardBounds, cardSize, spaceCards } from "./cards";
 import { calendarPoint, monthInfo } from "./calendarPlane";
+import { calendarPreview } from "./calendarPreview";
 import {
   createStars,
   advanceStar,
@@ -17,17 +18,18 @@ import {
   createCurrent,
   wrap,
 } from "./stars";
-import { excerpt } from "./storage";
 
 type Size = { w: number; h: number };
 type Camera = { x: number; y: number; z: number; zoom: number };
 type DayLayout = { nodes: AtomicNote[]; bounds: ReturnType<typeof cardBounds> };
-const emptyDay = { nodes: [], bounds: cardBounds([]) };
+const emptyDay: DayLayout = { nodes: [], bounds: cardBounds([]) };
+// At full day scale, two CSS pixels represent one engine coordinate unit.
+const fullScale = 2;
 function localScale(layout: DayLayout, size: Size) {
   return Math.min(
     (size.w * 0.92) / layout.bounds.width,
     (size.h * 0.88) / layout.bounds.height,
-    2,
+    fullScale,
   );
 }
 
@@ -122,13 +124,36 @@ function Sky({
 type DayProps = Pick<
   MapProps,
   "clusters" | "selected" | "edges" | "pick" | "stars"
-> & { layout: DayLayout; size: Size; date: string };
+> & { notes: AtomicNote[]; size: Size; date: string };
 const DayRegion = memo(function DayRegion(p: DayProps) {
   const [hover, setHover] = useState("");
-  const inspecting = hover || p.selected,
-    { nodes, bounds } = p.layout;
-  const scale = localScale(p.layout, p.size),
-    side = cardSize * scale;
+  const cardList = useRef<HTMLDivElement>(null);
+  const previews = useMemo(
+    () => p.notes.map((n) => calendarPreview(n.previewText ?? n.text)),
+    [p.notes],
+  );
+  const [layout, setLayout] = useState<DayLayout>(emptyDay);
+  useLayoutEffect(() => {
+    if (!p.notes.length) {
+      setLayout(emptyDay);
+      return;
+    }
+    // offset dimensions give intrinsic card sizes before the map's zoom transforms.
+    const buttons = cardList.current!.children;
+    const measured = p.notes.map((note, i) => {
+      const button = buttons[i] as HTMLButtonElement;
+      return {
+        ...note,
+        width: button.offsetWidth / fullScale,
+        height: button.offsetHeight / fullScale,
+      };
+    });
+    const placed = spaceCards(measured);
+    setLayout({ nodes: placed, bounds: cardBounds(placed) });
+  }, [p.notes]);
+  const inspecting = hover || p.selected;
+  const { nodes, bounds } = layout;
+  const scale = localScale(layout, p.size);
   const coords = nodes.map((n) => ({
     n,
     x: p.size.w / 2 + (n.position!.x - bounds.x) * scale,
@@ -137,7 +162,7 @@ const DayRegion = memo(function DayRegion(p: DayProps) {
   const byId = new Map(coords.map((v) => [v.n.id, v]));
   return (
     <>
-      {!nodes.length && (
+      {!p.notes.length && (
         <div className="empty-location">
           <time>
             {new Date(p.date + "T12:00:00").toLocaleDateString("en-US", {
@@ -160,7 +185,7 @@ const DayRegion = memo(function DayRegion(p: DayProps) {
               style={{
                 left: group.reduce((sum, a) => sum + a.x, 0) / group.length,
                 top: group.reduce((sum, a) => sum + a.y, 0) / group.length,
-                width: Math.min(410, side * 3.3),
+                width: Math.min(410, cardSize * scale * 3.3),
                 background:
                   "radial-gradient(circle," + c.color + "0e,transparent 70%)",
               }}
@@ -184,40 +209,40 @@ const DayRegion = memo(function DayRegion(p: DayProps) {
           ) : null;
         })}
       </svg>
-      {coords.map(({ n, x, y }) => {
-        const cluster = p.clusters.find((c) => c.id === n.clusterId);
-        return (
-          <button
-            key={n.id}
-            className={"glassnote" + (p.selected === n.id ? " selected" : "")}
-            onClick={() => p.pick(n)}
-            onPointerEnter={() => setHover(n.id)}
-            onPointerLeave={() => setHover("")}
-            onFocus={() => setHover(n.id)}
-            onBlur={() => setHover("")}
-            aria-label={excerpt(n.text)}
-            title={excerpt(n.text)}
-            style={
-              {
-                left: x,
-                top: y,
-                width: side,
-                height: side,
-                padding: side * 0.105,
-                "--tone": cluster?.color || "#c7ccde",
-                "--type": Math.min(16, Math.max(8, side * 0.103)) + "px",
-              } as React.CSSProperties
-            }
-          >
-            <span className="cardmark" aria-hidden="true">
-              {n.isTask ? (n.isCompleted ? "☑" : "□") : "•"}
-            </span>
-            <span className={"cardtext" + (n.isCompleted ? " struck" : "")}>
-              {excerpt(n.text)}
-            </span>
-          </button>
-        );
-      })}
+      <div ref={cardList}>
+        {p.notes.map((n, i) => {
+          const center = byId.get(n.id);
+          const cluster = p.clusters.find((c) => c.id === n.clusterId);
+          return (
+            <button
+              key={n.id}
+              data-note-id={n.id}
+              className={"glassnote" + (p.selected === n.id ? " selected" : "")}
+              onClick={() => p.pick(n)}
+              onPointerEnter={() => setHover(n.id)}
+              onPointerLeave={() => setHover("")}
+              onFocus={() => setHover(n.id)}
+              onBlur={() => setHover("")}
+              title={previews[i]}
+              style={
+                {
+                  left: center?.x,
+                  top: center?.y,
+                  transform: `translate(-50%, -50%) scale(${scale / fullScale})`,
+                  "--tone": cluster?.color || "#c7ccde",
+                } as React.CSSProperties
+              }
+            >
+              <span className="cardmark" aria-hidden="true">
+                {n.isTask ? (n.isCompleted ? "☑" : "□") : "•"}
+              </span>
+              <span className={"cardtext" + (n.isCompleted ? " struck" : "")}>
+                {previews[i]}
+              </span>
+            </button>
+          );
+        })}
+      </div>
     </>
   );
 });
@@ -246,7 +271,7 @@ export default function CalendarMap(
     anchors: Map<number, { x: number; y: number }>;
   } | null>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
-  const layouts = useMemo(() => {
+  const notesByDate = useMemo(() => {
     const groups = new Map<string, AtomicNote[]>();
     for (const n of p.nodes) {
       let group = groups.get(n.date);
@@ -256,12 +281,7 @@ export default function CalendarMap(
       }
       group.push(n);
     }
-    const result = new Map<string, DayLayout>();
-    for (const [date, group] of groups) {
-      const notes = spaceCards(group);
-      result.set(date, { nodes: notes, bounds: cardBounds(notes) });
-    }
-    return result;
+    return groups;
   }, [p.nodes]);
   function move(view: Camera) {
     live.current = view;
@@ -334,9 +354,10 @@ export default function CalendarMap(
   }, [p.date, p.reset, p.zoom, p.overview]);
   useEffect(() => {
     if (!p.focus) return;
-    const layout = layouts.get(p.date),
-      n = layout?.nodes.find((n) => n.id === p.focus?.id);
-    if (!layout || !n) return;
+    const card = area.current?.querySelector<HTMLButtonElement>(
+      `.current-day [data-note-id="${CSS.escape(p.focus.id)}"]`,
+    );
+    if (!card) return;
     // Date travel takes precedence when opening a result from another day.
     const center = calendarPoint(p.date);
     if (
@@ -346,15 +367,10 @@ export default function CalendarMap(
     )
       return;
     cancelAnimationFrame(animation.current);
-    const scale = localScale(layout, size);
     move({
       ...live.current,
-      x:
-        center.x +
-        (((n.position!.x - layout.bounds.x) * scale) / size.w) * 0.55,
-      y:
-        center.y +
-        (((layout.bounds.y - n.position!.y) * scale) / size.h) * 0.55,
+      x: center.x + (card.offsetLeft / size.w - 0.5) * 0.55,
+      y: center.y + (card.offsetTop / size.h - 0.5) * 0.55,
     });
   }, [p.focus]);
   useEffect(() => {
@@ -425,6 +441,7 @@ export default function CalendarMap(
         dy = row - center.y;
       if (Math.abs(dx) >= reach || Math.abs(dy) >= reach) continue;
       const date = month.key + "-" + String(index + 1).padStart(2, "0");
+      const notes = notesByDate.get(date) ?? emptyDay.nodes;
 
       regions.push(
         <div
@@ -448,16 +465,15 @@ export default function CalendarMap(
               onClick={() => p.visit(date)}
             >
               <strong>{index + 1}</strong>
-              {!!layouts.get(date)?.nodes.length && (
+              {!!notes.length && (
                 <small>
-                  {layouts.get(date)!.nodes.length}{" "}
-                  {layouts.get(date)!.nodes.length === 1 ? "note" : "notes"}
+                  {notes.length} {notes.length === 1 ? "note" : "notes"}
                 </small>
               )}
             </button>
           ) : (
             <DayRegion
-              layout={layouts.get(date) ?? emptyDay}
+              notes={notes}
               size={size}
               date={date}
               clusters={p.clusters}

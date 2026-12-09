@@ -1,9 +1,11 @@
 import type { AtomicNote } from "./engine/semanticEngine";
 
 export const cardSize = 68;
+type SizedNote = AtomicNote & { width?: number; height?: number };
+
 // Keep each note near its engine coordinate while leaving room for its text.
-export function spaceCards(notes: AtomicNote[]) {
-  const placed: AtomicNote[] = [];
+export function spaceCards<T extends SizedNote>(notes: T[]) {
+  const placed: T[] = [];
   for (const note of notes) {
     const origin = note.position!;
     let x = origin.x,
@@ -12,8 +14,10 @@ export function spaceCards(notes: AtomicNote[]) {
       let i = 1;
       placed.some(
         (other) =>
-          Math.abs(other.position!.x - x) < cardSize + 12 &&
-          Math.abs(other.position!.y - y) < cardSize + 12,
+          Math.abs(other.position!.x - x) <
+            ((other.width ?? cardSize) + (note.width ?? cardSize)) / 2 + 12 &&
+          Math.abs(other.position!.y - y) <
+            ((other.height ?? cardSize) + (note.height ?? cardSize)) / 2 + 12,
       );
       i++
     ) {
@@ -26,17 +30,26 @@ export function spaceCards(notes: AtomicNote[]) {
   }
   return placed;
 }
-export function cardBounds(nodes: AtomicNote[]) {
-  const xs = nodes.map((n) => n.position!.x),
-    ys = nodes.map((n) => n.position!.y);
-  const left = nodes.length ? Math.min(...xs) : 0,
-    right = nodes.length ? Math.max(...xs) : 0;
-  const bottom = nodes.length ? Math.min(...ys) : 0,
-    top = nodes.length ? Math.max(...ys) : 0;
+export function cardBounds(nodes: SizedNote[]) {
+  if (!nodes.length)
+    return { x: 0, y: 0, width: cardSize + 74, height: cardSize + 74 };
+  let left = Infinity,
+    right = -Infinity,
+    bottom = Infinity,
+    top = -Infinity;
+  for (const note of nodes) {
+    const { x, y } = note.position!;
+    const halfWidth = (note.width ?? cardSize) / 2;
+    const halfHeight = (note.height ?? cardSize) / 2;
+    left = Math.min(left, x - halfWidth);
+    right = Math.max(right, x + halfWidth);
+    bottom = Math.min(bottom, y - halfHeight);
+    top = Math.max(top, y + halfHeight);
+  }
   return {
     x: (left + right) / 2,
     y: (top + bottom) / 2,
-    width: right - left + cardSize + 74,
-    height: top - bottom + cardSize + 74,
+    width: right - left + 74,
+    height: top - bottom + 74,
   };
 }

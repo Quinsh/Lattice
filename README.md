@@ -22,8 +22,9 @@ The release build produces a local app bundle. Distribution on other Macs requir
 
 ## Capture and explore
 
-- The canvas opens on the selected day's notes. Each translucent square previews one Markdown document. Long previews end with an ellipsis. Tasks have a checkbox mark.
-- Choose Write a note to open a full-page Markdown editor. Enter adds a line within the same note, and edits save automatically. Preview renders headings, paragraphs, lists, tables, and code blocks. Click a square to read the whole document and choose Edit Markdown to continue writing. Escape or ⌘Enter closes the page.
+- The canvas opens on the selected day's notes. Each translucent card previews one Markdown document. On the 2D plane, cards fit their text, wrapping at 40 characters and showing up to 10 lines. A trailing `...` on the last line indicates more text. Tasks have a checkbox mark.
+- Press Enter on the plane or choose Write a note to start a draft. In the editor, Enter adds a line. Shift+Enter or Save note saves the draft and returns to the plane. ⌘Enter also saves. Clicking outside the editor, pressing Escape, or closing the page dismisses an empty draft and asks before discarding unsaved text.
+- Click a card to read the whole document and choose Edit Markdown to revise it with the same save shortcut. Preview renders headings, paragraphs, lists, tables, and code blocks.
 - In 2D, the arrows beside the date move through calendar days, including empty days. Days occupy seven columns, Sunday through Saturday, with each successive week on the row below. Choose Month to see the full plane and select a cell to open its day. In the month overview the arrows change months. Crossing a month boundary takes the camera through the current plane toward the next, with radial star motion conveying depth. Reduce Motion makes navigation immediate. Click the date to open history. Press ⌘K to search across days.
 - Stars wander at individual, varying speeds. A passing wave briefly nudges some particles. Constellation links appear when you inspect a note. The field pauses when hidden and stays still with macOS Reduce Motion enabled.
 - Open the upper-right menu for 2D or 3D, filters, the grid, stars, a wider date range, or Fit map. Drag the background to pan or orbit, and scroll to zoom.

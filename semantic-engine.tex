@@ -1,0 +1,177 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,booktabs,tabularx,microtype,enumitem,tikz}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Designing the Semantic Engine for Lattice},
+  pdfsubject={Local embeddings, settled gravity, and user placement on a daily plane},
+  pdfdisplaydoctitle=true}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{.5em}
+\setlist{topsep=.35em,itemsep=.3em,parsep=0pt}
+\title{Designing the Semantic Engine for Lattice}
+\author{A practical introduction to language embeddings and spatial layout}
+\date{}
+\setlength{\emergencystretch}{4em}
+\begin{document}
+\maketitle
+A morning jot might be a sentence, a paragraph, a list of tasks, or a pasted address. Lattice should let the user write any of these quickly and find related thoughts near one another on the daily plane. A neighborhood might contain two notes, three, or a dozen. Its size should emerge from the notes.
+
+Gemini's proposal calls this behavior \emph{settled gravity}. When a jot is saved, related notes suggest a place for it. When the user drags a card, the drop records a deliberate choice. Someone might move a train reminder to the upper right because that corner holds today's errands. The train and hotel notes can still be related after the move. Once the cards settle, the starfield supplies the ambient motion. Inspecting a card reveals its constellation links.
+
+\textbf{One saved jot is one card.} Enter on the plane opens a draft. Inside the editor, Enter adds a line and Shift+Enter commits the whole jot. Current notes have stable IDs and individual Markdown files named \code{YYYY-MM-DD@<id>.md}. The reader also accepts legacy \code{YYYY-MM-DD.md} scratchpads as individual line entries. A three-line packing list stays together on screen. A bullet within it can later supply evidence for a link.
+
+\section{The technology stack}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Component & Proposed implementation and purpose \\
+\midrule
+Editor and rendering & Keep Tauri v2, React, TypeScript, the existing HTML cards, and the Three.js view. CodeMirror 6 would suit a future continuous daily editor. The current textarea supports quick capture.\\
+Text representation & Compare the English encoders \code{all-MiniLM-L6-v2} and \code{bge-small-en-v1.5} on the same morning jots.\\
+Local inference & Start with Transformers.js and WebAssembly in a Web Worker. Evaluate native Rust inference if the packaged Mac app warrants it.\\
+Relationship scoring & Use the \code{SemanticEngine} interface to return likely neighbors and the evidence for each link. The current engine supplies mock positions and edges.\\
+Spatial layout & Use \code{d3-force} for the daily 2D plane, measured rectangles for collisions, and saved coordinates for user placements.\\
+Persistence & Keep Markdown, portable layout data, and a rebuildable embedding cache. Each has a different recovery requirement.\\
+\bottomrule
+\end{tabularx}
+
+The semantic engine answers which thoughts belong near one another. The layout answers where their cards can fit given the user's arrangement. A good similarity score can still produce a poor map. Test the two decisions independently.
+
+\newpage
+\section{From one jot to a similarity score}
+Suppose the user writes \emph{write coldmail}. A sentence encoder processes the jot in four steps.
+\begin{enumerate}
+\item \textbf{Tokenization.} Break the text into pieces the model recognizes. An unfamiliar word can occupy several tokens.
+\item \textbf{Contextual representation.} A transformer computes a vector for each token using the surrounding text. Context helps distinguish \emph{write an email} from \emph{change my email password}.
+\item \textbf{Pooling.} Combine the token vectors into one vector for the note. MiniLM's documented implementation averages token vectors, excluding padding.
+\item \textbf{Normalization.} Scale the result to length one so its direction can be compared with another note's vector.
+\end{enumerate}
+The result is an \emph{embedding}. Its 384 dimensions have no convenient individual labels such as email, work, or morning. The encoder learned a representation in which related passages tend to point in similar directions. You can use the pretrained model directly. See the pooling example in the \href{https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2}{model card}.
+
+\subsection{Cosine similarity}
+For nonzero embeddings $u$ and $v$, compute
+\[
+s(u,v)=\frac{u\cdot v}{\lVert u\rVert\,\lVert v\rVert},
+\qquad u\cdot v=\sum_{k=1}^{D}u_kv_k.
+\]
+The dot product multiplies corresponding entries and adds the products. With normalized vectors the denominator is one, so this is a loop over $D=384$ entries. As a two-dimensional example, $(1,0)$ and $(0.8,0.6)$ both have length one, and their similarity is $0.8$. The vector $(0,1)$ has similarity zero with $(1,0)$. The calculation in 384 dimensions follows exactly the same steps.
+
+Use cosine similarity as a ranking signal. Score distributions depend on the model and the kind of text. Gemini suggests a cutoff of $0.50$. On morning jots, inspect which neighbors survive at that value, especially unrelated errands. The BGE authors recommend calibrating thresholds on the target data. See the \href{https://huggingface.co/BAAI/bge-small-en-v1.5}{BGE model card}.
+
+\subsection{Why the coldmail example needs context}
+\begin{description}
+\item[Similar meaning.] \emph{Write coldmail} and \emph{draft an outreach email} express similar intentions. Sentence encoders are designed for this comparison.
+\item[Shared reference.] \emph{Email Henry Kim} and \emph{Henry Kim free tomorrow at 9} say different things about the same person. The repeated name is evidence.
+\item[Complementary roles.] A reminder to \emph{write coldmail} followed by a bare email address could pair an action with its recipient. The address alone gives little evidence about why it was saved.
+\end{description}
+
+Refitting UMAP or t-SNE after each save can rearrange familiar notes. A fitted UMAP can project new jots into an existing map. Springs give Lattice direct control over card dimensions, saved drops, and which neighbors may move. See \href{https://umap-learn.readthedocs.io/en/latest/transform.html}{UMAP's transform guide}.
+
+\newpage
+\section{Choosing which notes attract}
+Let $a_{ij}\in[0,1]$ be the attraction strength for cards $i$ and $j$. A transparent first rule is
+\[
+a_{ij}=\max(T_{ij},C_{ij}),
+\]
+where $T_{ij}$ is text attraction and $C_{ij}$ is context attraction. Taking the stronger signal is a testable design choice. It allows a plausible recipient association to survive a weak embedding score. For cosine similarity $s_{ij}$ and a threshold $t<1$ chosen on example mornings, try
+\[
+T_{ij}=\max\left(0,\frac{s_{ij}-t}{1-t}\right).
+\]
+At or below $t$ the text exerts zero pull. Above $t$ the strength increases continuously to one. This quiet region matters because many weak attractions can collectively pull a whole day into one pile.
+
+An outreach reminder followed by two bare addresses suggests a recipient relationship, so $C_{ij}$ can give those pairs a modest pull. In \emph{my recovery email is \code{backup@example.com}}, the surrounding words give the address another purpose. If the morning also contains \emph{email the landlord}, either task might explain a bare address. Weaken the pull when the recipient is ambiguous. Record capture order explicitly if it contributes evidence. New IDs contain a random UUID, so sorting the IDs cannot recover that order.
+
+\textbf{Sparse links.} For each jot, rank the other notes on the same day by $a_{ij}$ and nominate up to three positive matches. A jot may nominate none. Keep one undirected spring per nominated pair. Several notes may independently choose the same reminder, so a neighborhood can grow beyond three cards. Compare this starting value with Gemini's $k=4$ or $5$. On a six-note morning, $k=5$ permits every pair to connect. Explicit wikilinks could add a stronger spring outside this limit. A widely shared tag such as \texttt{\#work} is weaker evidence. A manual placement takes precedence over either.
+
+\subsection{Preprocessing and clustering choices}
+\textbf{Context prefixes.} Start with the jot as written. Prepending its date to every entry on a daily plane supplies no distinction within that day, and a task marker may make unrelated errands look alike. Keep those fields for filtering or a separately tested context rule. Follow the chosen model's instructions. BGE supports ordinary text for symmetric comparisons. Nomic specifies a \texttt{clustering:} prefix for grouping. See the \href{https://huggingface.co/BAAI/bge-small-en-v1.5}{BGE} and \href{https://huggingface.co/nomic-ai/nomic-embed-text-v1.5}{Nomic model cards}.
+
+\textbf{Mean centering.} Gemini suggests replacing an embedding $v$ by $(v-\mu)/\lVert v-\mu\rVert$ using the vault mean $\mu$. The expression requires $v\ne\mu$. Updating the mean can change similarities among untouched notes. Start with ordinary normalized vectors. If centering improves neighbor choices on development mornings, freeze and version the mean so old and new vectors share the same reference. Check the choice on held-out days. See \href{https://aclanthology.org/2023.acl-short.103/}{Ait-Saada and Nadif's study of anisotropy in text clustering}.
+
+\textbf{Communities.} Two linked notes already form a visible pair. If a vault overview needs discrete groups, test Leiden on the sparse graph. Its connected-community guarantee addresses a failure mode of Louvain. HDBSCAN can label low-density observations as noise, but its minimum cluster size can also exclude meaningful pairs. See the \href{https://arxiv.org/abs/1810.08473}{Leiden paper} and \href{https://hdbscan.readthedocs.io/en/latest/parameter_selection.html}{HDBSCAN parameter guide}.
+
+\newpage
+\section{From attraction to neighborhoods on the plane}
+Each card has a position $p_i=(x_i,y_i)$ and a velocity $v_i$. Meaning controls attraction strength. Current positions determine the direction to move. A spring produces the gravity-like behavior and has a preferred spacing, giving cards room to stay readable.
+
+Let $d_{ij}=\lVert p_j-p_i\rVert$ be center-to-center distance and $\hat u_{ij}=(p_j-p_i)/d_{ij}$ the unit direction toward the other card when the centers differ. Set the preferred distance $L_{ij}=b_{ij}+\ell(1-a_{ij})$, with a positive allowance $b_{ij}$ for card size and a length $\ell$ for extra space between weaker matches. For spring stiffness $\kappa>0$, the force on card $i$ from a linked card $j$ is
+\[
+F_{ij}=\kappa\,a_{ij}(d_{ij}-L_{ij})\,\hat u_{ij}.
+\]
+When the cards are farther apart than their preferred spacing, they pull together. At that spacing the force is zero. When they get too close, its sign reverses. For coincident centers, choose a small reproducible separation direction.
+
+\subsection{How three cards float together}
+Imagine the reminder at the center, \code{kk3973@columbia.edu} to its left, and \code{closhuh@gmail.com} below it. Each address feels a pull toward the reminder. The reminder feels both pulls. With $\mathcal N(i)$ denoting the linked neighbors of $i$, their combined force is
+\[
+F_i^{\mathrm{semantic}}=\sum_{j\in\mathcal N(i)}F_{ij}.
+\]
+Even with weak attraction between the addresses, both can settle near the reminder. A fourth jot can join, and a card related to two themes can settle between them. These calculations require no chosen group size, topic label, or visible line.
+
+\textbf{Collision and repulsion.} The 2D preview wraps at 40 characters and shows up to 10 lines. For axis-aligned cards of widths $w_i,w_j$, a horizontal separation of $(w_i+w_j)/2+g$ leaves a gap $g$. The analogous condition holds for height. If both axes fall short, resolve the smaller overlap along that axis, moving the free card if the other is pinned. Reserve weak, distance-limited repulsion for nearby cards. Global charge acts on unrelated islands too. See D3's \href{https://d3js.org/d3-force/collide}{circle collision} and \href{https://d3js.org/d3-force/many-body}{many-body force}.
+
+\textbf{Remembered positions.} Give an existing card an anchor at its last settled position. A gentle force
+\[
+F_i^{\mathrm{anchor}}=\lambda_i(p_i^{\mathrm{saved}}-p_i)
+\]
+allows an automatically placed card to shift when a related jot arrives. Seed a new jot near the attraction-weighted centroid of its matching neighbors, or in open space if it has none. Give it a weaker anchor so it does most of the traveling.
+
+\textbf{Dragging and settling.} A click opens the note. Once the pointer moves past a small drag threshold, the card follows it in plane coordinates. On release, fix it at the drop position until the user moves it again or chooses to let it float. Dragging empty space pans the camera. After a save, allow only the affected neighborhood to settle, damp its velocity, and then stop. Keep the camera steady. With Reduce Motion enabled, show the settled positions immediately. See \href{https://d3js.org/d3-force/simulation}{D3's simulation controls}.
+
+\newpage
+\section{Offline inference and workspace storage}
+\textbf{First runtime to try.} Save Markdown immediately. Once Shift+Enter succeeds, send the saved text to a Web Worker. Show the card while inference runs and apply the result only if its content and model revision still match. Embed the full jot within the encoder's input limit. The visible 10-line preview is a display choice. For longer documents, test block-level matching if meaningful bullets get lost.
+
+Transformers.js can run a quantized ONNX model on the CPU through WebAssembly. Ship the model, tokenizer, and runtime assets with the Mac app and configure local loading. Both first launch and ordinary use should work with networking disabled, without an API key or a Python installation. Test worker startup and WASM execution under the packaged app's content security policy in WKWebView. Treat WebGPU as an optional acceleration path. See \href{https://huggingface.co/docs/transformers.js/en/custom_usage}{Transformers.js local configuration} and \href{https://v2.tauri.app/reference/webview-versions/}{Tauri's webview documentation}.
+
+\textbf{Native alternative.} \code{fastembed-rs} can run a local ONNX model inside Tauri's Rust backend. Package its model and runtime for offline use as well. Compare cold start, peak memory, time to place one new jot, and throughput on a vault rebuild on the same Mac and model. Choose the native path if it materially improves the packaged experience. See the \href{https://github.com/Anush008/fastembed-rs}{FastEmbed Rust project}.
+
+\subsection{What a backup must preserve}
+\begin{description}
+\item[Notes and authored layout.] Keep each Markdown file and a portable layout file keyed by stable note ID, with the day, manual drop coordinates, and pin state. A drag cannot be reconstructed from prose. Include explicit user links in the Markdown or backed-up metadata. Save capture order here if the relationship scorer uses it.
+\item[Rebuildable data.] Cache embeddings, inferred edges, and automatic positions. On startup, modification times can flag candidate files. Check a hash of the actual model input to reuse embeddings after a rename or a formatting edit. Reconcile added and deleted IDs. Namespace vectors by model revision, tokenizer, and preprocessing configuration. Even models with the same dimension need separate entries. Rebuilding this cache must preserve manual placements.
+\end{description}
+
+\textbf{Index size.} A day with $n$ notes has $n(n-1)/2$ distinct pairs. At 30 notes this is 435. Adding the 31st requires 30 new dot products with cached vectors. Compute scores on content changes and reuse them across simulation ticks. Plain SQLite can store a desktop cache, with \href{https://www.sqlite.org/fts5.html}{FTS5} for names or literal phrases. Consider \href{https://alexgarcia.xyz/sqlite-vec/features/knn.html}{sqlite-vec} when cross-day vector queries warrant it. Dexie over IndexedDB fits a browser preview. LanceDB is a candidate if larger vault searches justify a dedicated vector store.
+
+\textbf{If inference is unavailable.} A saved note can appear in open space and remain readable and draggable while its embedding is pending. If the user places it before the worker finishes, the arriving result may add links. The saved drop still determines its position.
+
+\newpage
+\section{Build order and evaluation}
+Lattice currently calls \code{processNotes(all)} when saved notes change. The mock supplies coordinates and edges to both views. Put incremental scoring behind \code{SemanticEngine}. In the daily view, \code{CalendarMap.tsx} measures the rendered cards, calls \code{spaceCards}, and fits the day to the resulting bounds. Feed those measurements to the 2D simulation and let it own spacing. Keep the viewport fixed during a local update and retain the existing Fit map command. The 3D view can continue to consume the shared graph.
+
+\begin{enumerate}
+\item \textbf{Four-card physics prototype.} Hand-assign attractions for \emph{write coldmail}, two addresses, and \emph{buy coffee filters}. Introduce them one at a time on the actual daily plane. The addresses should settle near the reminder, coffee should stay apart, and all four cards should remain readable. Watch how much unrelated cards move when the second address arrives.
+
+\item \textbf{Embedding experiment.} Collect about ten representative mornings with shorthand, paragraphs, bare addresses, and mixed lists. Mark up to three useful neighbors for each jot, allowing an empty answer. Compare MiniLM and BGE on the same days. Tune the neighbor cap and threshold on development days, then report useful links recovered and unwanted links per jot on held-out days. Count how often an isolated jot acquires an unwanted link.
+
+\item \textbf{Context experiment.} Add the recipient rule and compare it with embeddings alone on the same mornings. Does it recover groups on previously unseen examples? Count unwanted associations involving recovery addresses and competing email tasks as well as useful ones.
+
+\item \textbf{Incremental replay.} Replay a morning in capture order. Move one card by hand, edit another, reopen the workspace, and rebuild the embedding cache. Measure save latency, time to settle, and displacement of untouched cards in plane units. Verify that the manual drop survives both reopening and rebuilding. Repeat a cold start with networking disabled and Reduce Motion enabled.
+\end{enumerate}
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,font=\small,
+    card/.style={draw=black!55,rounded corners=2pt,inner xsep=4pt,
+      inner ysep=3pt,fill=white,font=\footnotesize},
+    panel/.style={draw=black!35,rounded corners=2pt}]
+  \foreach \x/\panelid/\heading in {0/A/After the jot settles,7.7/B/After a manual drop} {
+    \begin{scope}[xshift=\x cm]
+      \draw[panel] (0,0) rectangle (7.2,2.65);
+      \node[anchor=west,font=\small\bfseries] at (0,2.99) {\heading};
+      \node[card] (train\panelid) at (1.80,1.41) {Book Boston train};
+      \node[card] at (1.85,.50) {Hotel near station};
+      \node[card] at (5.75,.66) {Coffee filters};
+    \end{scope}
+  }
+  \node[card] (automatic) at (3.04,2.17) {Last train home};
+  \draw[black!55,dashed] (trainA) -- (automatic);
+  \node[card,draw=black,line width=.8pt] (manual) at (13.35,2.17) {Last train home};
+  \draw[black!55,dashed] (trainB) -- (manual);
+\end{tikzpicture}
+\end{center}
+\smallskip
+The dashed link appears when the train reminder is inspected. In the right panel, the user has reserved the upper-right corner for today's errands. The link survives the move, the coffee card stays put, and the next session restores the user's arrangement.
+
+A three-note comparison separates scoring errors from layout errors. Before any manual placement, should \emph{write coldmail} sit closer to a recipient address or to \emph{buy coffee filters}? Record the judgment and check both the scores and the displayed distances. If the address scores higher but coffee appears closer, examine the layout. If coffee scores higher, examine the language or context evidence.
+\end{document}

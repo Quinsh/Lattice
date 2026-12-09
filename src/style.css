@@ -725,7 +725,7 @@ header,
   padding: 14px;
   --type: 14px;
 }
-.cardtext {
+.spatial-labels .cardtext {
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -733,23 +733,82 @@ header,
   min-height: 0;
   text-overflow: ellipsis;
 }
-.capture-action {
+.calendar-map .glassnote {
+  width: max-content;
   justify-content: flex-start;
+  gap: 2px;
+  padding: 3px 12px 8px;
+  border-radius: 8px;
+  --type: 14px;
+}
+.calendar-map .cardtext {
+  max-height: none;
+  white-space: pre;
+}
+.capture-action {
+  justify-content: space-between;
   font-size: 12px;
   text-align: left;
 }
 .capture-action:hover {
   background: #19191cd9;
 }
-.paper-backdrop {
-  position: absolute;
+.paper-backdrop[open] {
+  position: fixed;
   inset: 0;
-  z-index: 8;
-  background: #0009;
-  backdrop-filter: blur(5px);
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  background: transparent;
   display: grid;
   place-items: center;
   padding: 42px 24px 24px;
+}
+.paper-backdrop::backdrop {
+  background: #0009;
+  backdrop-filter: blur(5px);
+}
+.discard-note {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(320px, calc(100% - 32px));
+  padding: 20px;
+  border: 1px solid #ffffff28;
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--text);
+  box-shadow: 0 12px 40px #0008;
+}
+.discard-note::backdrop {
+  background: #0008;
+}
+.discard-note h2 {
+  margin: 0 0 18px;
+  font-size: 16px;
+  font-weight: 550;
+}
+.discard-note div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.discard-note button,
+.paper .save-note {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.discard-note button:last-child {
+  color: #f0aba3;
+}
+.save-note kbd {
+  margin-left: 5px;
+  border: 0;
 }
 .paper {
   width: min(720px, 100%);

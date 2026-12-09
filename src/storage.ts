@@ -1,5 +1,6 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { toString } from "mdast-util-to-string";
+import type { Nodes } from "mdast";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { samples, type AtomicNote } from "./engine/semanticEngine";
 export function day(offset = 0, base = new Date()) {
@@ -25,10 +26,25 @@ export function seed() {
     "\n- A slower start leaves room to think.\n- [ ] Outline tomorrow’s priorities";
   return f;
 }
+function multilineText(node: Nodes): string {
+  if (node.type === "break") return "\n";
+  if (!("children" in node)) return toString(node);
+  return node.children
+    .map((child, i, siblings) => {
+      const previous = siblings[i - 1]?.position;
+      const gap = previous && child.position
+        ? Math.max(0, child.position.start.line - previous.end.line)
+        : 0;
+      return "\n".repeat(gap) + multilineText(child);
+    })
+    .join("");
+}
+
 function documentNote(id: string, markdown: string): AtomicNote {
   const firstTask = /^\s*[-*+]\s+\[([ xX])\]\s+/.exec(markdown);
-  const plain = fromMarkdown(markdown)
-    .children.map((block) => toString(block))
+  const document = fromMarkdown(markdown);
+  const plain = document.children
+    .map((block) => toString(block))
     .join(" ")
     .replace(/^\[[ xX]\]\s+/, "")
     .replace(/\s+/g, " ")
@@ -37,6 +53,8 @@ function documentNote(id: string, markdown: string): AtomicNote {
     id,
     date: id.slice(0, 10),
     text: plain || markdown.trim() || "Untitled note",
+    previewText:
+      multilineText(document).trim().replace(/^\[[ xX]\]\s+/, "") || undefined,
     markdown,
     isTask: !!firstTask,
     isCompleted: firstTask?.[1].toLowerCase() === "x",

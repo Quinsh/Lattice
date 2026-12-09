@@ -2,6 +2,7 @@ export type Point = { x: number; y: number; z: number };
 export interface AtomicNote {
   id: string;
   text: string;
+  previewText?: string;
   markdown?: string;
   date: string;
   isTask: boolean;

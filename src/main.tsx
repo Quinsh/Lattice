@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Paper from "./Paper";
 import { createRoot } from "react-dom/client";
 import { Ellipsis, ChevronLeft, ChevronRight, X } from "lucide-react";
@@ -27,7 +27,6 @@ function App() {
     [grid, setGrid] = useState(false),
     [stars, setStars] = useState(true),
     [pop, setPop] = useState(""),
-    [startEditing, setStartEditing] = useState(false),
     [query, setQuery] = useState(""),
     [tasks, setTasks] = useState(true),
     [notes, setNotes] = useState(true),
@@ -43,8 +42,7 @@ function App() {
       clusters: TopicCluster[];
     }>({ nodes: [], edges: [], clusters: [] });
   const [overview, setOverview] = useState(false);
-  const queue = useRef(Promise.resolve()),
-    revision = useRef(0);
+  const queue = useRef(Promise.resolve());
   const all = useMemo(() => parse(files), [files]);
   const activeNote = all.find((n) => n.id === selected);
   const days = [...new Set(Object.keys(files).map((key) => key.slice(0, 10)))]
@@ -81,8 +79,27 @@ function App() {
       active = false;
     };
   }, [all]);
+  const newNote = useCallback(() => {
+    if (!ready) return;
+    setSelected(date + "@" + crypto.randomUUID());
+    setPop("editor");
+  }, [date, ready]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (
+        pop === "editor" || e.defaultPrevented || e.isComposing || e.keyCode === 229
+      ) return;
+      if (
+        e.key === "Enter" && !pop && !e.repeat &&
+        !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey &&
+        !(e.target instanceof HTMLElement && (
+          e.target.isContentEditable ||
+          e.target.closest("button, a[href], input, textarea, select")
+        ))
+      ) {
+        e.preventDefault();
+        newNote();
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         setPop((v) => (v === "search" ? "" : "search"));
@@ -94,7 +111,7 @@ function App() {
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [newNote, pop]);
   const filtered = useMemo(
     () =>
       graph.nodes.filter(
@@ -111,17 +128,12 @@ function App() {
     const ids = new Set(filtered.map((n) => n.id));
     return graph.edges.filter((e) => ids.has(e.source) && ids.has(e.target));
   }, [graph, filtered]);
-  function write(id: string, value: string) {
-    if (!ready) return;
+  async function write(id: string, value: string) {
+    const writing = queue.current.then(() => save(dir, id, value));
+    // A failed save can be retried without blocking later writes.
+    queue.current = writing.catch(() => {});
+    await writing;
     setFiles((f) => ({ ...f, [id]: value }));
-    setStatus("Saving…");
-    const rev = ++revision.current;
-    queue.current = queue.current
-      .then(() => save(dir, id, value))
-      .then(() => {
-        if (rev === revision.current) setStatus("Saved locally");
-      })
-      .catch((e) => setStatus("Save failed · " + e));
   }
   function go(d: string) {
     setOverview(false);
@@ -150,19 +162,13 @@ function App() {
     setFocus(null);
     setReset((v) => v + 1);
   }
-  function newNote() {
-    if (!ready) return;
-    setSelected(date + "@" + crypto.randomUUID());
-    setStartEditing(true);
-    setPop("editor");
-  }
   function light(id: string) {
     setSelected(id);
     setFocus({ id, seq: performance.now() });
   }
   function pick(n: AtomicNote) {
+    if (!ready) return;
     go(n.date);
-    setStartEditing(false);
     setPop("editor");
     light(n.id);
     setQuery("");
@@ -343,21 +349,21 @@ function App() {
           disabled={!ready}
           onClick={newNote}
           aria-label="Write a note"
+          aria-keyshortcuts="Enter"
         >
-          Write a note…
+          Write a note… <kbd aria-hidden="true">Enter</kbd>
         </button>
         {pop === "editor" && (
           <Paper
             key={selected}
             date={date}
             markdown={activeNote?.markdown ?? ""}
-            status={activeNote ? status : "New note"}
-            editing={startEditing}
-            update={(value) => write(selected, value)}
-            close={() => setPop("")}
+            isNew={!activeNote}
+            save={(value) => write(selected, value)}
+            close={setPop}
           />
         )}
-        {status !== "Saved locally" && status !== "Saving…" && (
+        {status !== "Saved locally" && (
           <div className="savefeedback" role="status">
             {status}
           </div>
