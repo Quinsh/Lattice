@@ -1,5 +1,5 @@
 import type { AtomicNote } from "./engine/semanticEngine";
-import { calendarPreview } from "./calendarPreview.ts";
+import { cardPreview } from "./cardPreview.ts";
 
 export const cardSize = 68;
 type SizedNote = AtomicNote & { width?: number; height?: number };
@@ -8,13 +8,13 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /**
  * Estimates engine-unit card dimensions from note text before DOM measurement,
- * matching `.calendar-map .glassnote` preview wrapping scaled by `1 / 2`.
+ * matching `.space-map .glassnote` preview wrapping scaled by `1 / 2`.
  */
 export function estimateCardDimensions(text: string): {
   width: number;
   height: number;
 } {
-  const preview = calendarPreview(text);
+  const preview = cardPreview(text);
   const lines = preview ? preview.split("\n") : [""];
   let maxCols = 0;
   for (const line of lines) {
@@ -31,33 +31,6 @@ export function estimateCardDimensions(text: string): {
   };
 }
 
-// Keep each note near its engine coordinate while leaving room for its text.
-export function spaceCards<T extends SizedNote>(notes: T[]) {
-  const placed: T[] = [];
-  for (const note of notes) {
-    const origin = note.position!;
-    let x = origin.x,
-      y = origin.y;
-    for (
-      let i = 1;
-      placed.some(
-        (other) =>
-          Math.abs(other.position!.x - x) <
-            ((other.width ?? cardSize) + (note.width ?? cardSize)) / 2 + 12 &&
-          Math.abs(other.position!.y - y) <
-            ((other.height ?? cardSize) + (note.height ?? cardSize)) / 2 + 12,
-      );
-      i++
-    ) {
-      const radius = 12 * Math.sqrt(i),
-        angle = i * 2.399963;
-      x = origin.x + radius * Math.cos(angle);
-      y = origin.y + radius * Math.sin(angle);
-    }
-    placed.push({ ...note, position: { x, y, z: origin.z } });
-  }
-  return placed;
-}
 export function cardBounds(nodes: SizedNote[]) {
   if (!nodes.length)
     return { x: 0, y: 0, width: cardSize + 74, height: cardSize + 74 };

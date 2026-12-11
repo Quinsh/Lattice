@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How Lattice connects notes · Semantic engine</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#152f31;--muted:#465f61;--teal:#00685e;--line:#829a96}
+body{margin:0;background:#f8f8f4;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1190px;margin:auto;padding:30px 4% 40px}
+header,footer,.brand{display:flex;align-items:center;gap:12px}
+header{justify-content:space-between;border-bottom:1px solid #cad6d1;padding-bottom:18px}
+.brand{font-size:22px;font-weight:700;letter-spacing:-.8px}
+small,.label,h2{font:600 11px/1.4 ui-monospace,monospace;letter-spacing:1.25px;text-transform:uppercase;color:var(--teal)}
+h1{font:normal clamp(38px,5vw,65px)/1.06 Georgia,serif;letter-spacing:-.045em;margin:30px 0 12px}
+p{margin:0;color:var(--muted)}
+.intro{font-size:18px;max-width:750px}
+article{display:grid;grid-template-columns:1.65fr 1fr;gap:5%;margin:30px 0}
+figure{margin:0;border:1px solid #cfddd7;border-radius:20px;padding:24px;background:radial-gradient(#cfded8 .85px,transparent 1px) 0 0/15px 15px,#edf3ee;display:flex;flex-direction:column;justify-content:center;text-align:center}
+.node{background:white;border:1px solid #b2c9c2;padding:13px 10px;border-radius:12px;position:relative;box-shadow:0 3px 0 #183d3409;display:flex;flex-direction:column;justify-content:center}
+.node strong{font-size:17px;line-height:1.25;letter-spacing:-.35px}
+.node span{font-size:14px;line-height:1.4;color:var(--muted);margin-top:4px}
+.single{width:78%;align-self:center}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.meaning{background:#d5f3ec;border-color:#85cabb;color:#005a4f}
+.context{background:#ffeed5;border-color:#eac28e;color:#824407}
+.graph{background:#153e3b;color:white;border-color:#153e3b}
+.graph span{color:#dcf5eb}
+.wire{position:relative;height:36px;flex:none;--offset:calc(25% - 4px)}
+.wire:before,.wire:after,.wire i:before,.wire i:after{content:"";position:absolute}
+.wire:before{left:var(--offset);right:var(--offset);top:50%;bottom:0;border:solid var(--line);border-width:1.5px 1.5px 0}
+.wire:after{left:50%;height:50%;top:0;border-left:1.5px solid var(--line)}
+.wire i:before,.wire i:after{bottom:0;border:5px solid transparent;border-top:7px solid #607e79;border-bottom:0}
+.wire i:before{left:calc(var(--offset) - 4px)}
+.wire i:after{right:calc(var(--offset) - 4px)}
+.join:before{transform:scaleY(-1);top:0;bottom:calc(50% - 1px)}
+.join:after{top:50%}
+.join i:before,.straight i:before{left:calc(50% - 4px)}
+.join i:after,.straight i:after,.straight:before{display:none}
+.straight:after{height:100%}
+aside{align-self:center}
+h2{margin:0 0 18px}
+h3{font-size:19px;letter-spacing:-.5px;margin:0 0 6px}
+section+section{margin-top:18px;padding-top:18px;border-top:1px solid #d5dfda}
+section p{font-size:15px}
+em{font-style:normal;color:var(--teal);font-weight:600}
+footer{border-top:1px solid #cad6d1;padding-top:18px;color:var(--muted);font-size:14px;align-items:baseline}
+.label{white-space:nowrap}
+@media(max-width:850px){article{grid-template-columns:1fr;gap:30px}main{max-width:680px}footer{display:block}.label{display:block;margin-bottom:6px}}
+@media(max-width:520px){main{padding:18px 14px 30px}figure{padding:16px 9px}.pair{gap:10px}.wire{--offset:calc(25% - 2.5px)}.single{width:92%}.node{padding:12px 6px}.node strong{font-size:15px}.node span{font-size:13px}.intro{font-size:16px}small{font-size:10px;letter-spacing:.7px}}
+@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}main{padding:0;max-width:none}article{grid-template-columns:1.4fr 1fr;gap:24px}figure{padding:12px}section p{font-size:13px}h1{font-size:40px}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true" fill="#00685e"><path d="M6 9L24 5 26 23 11 27Z M6 9L26 23 M24 5L11 27" stroke="#00685e" fill="none" stroke-width="1.6"/><circle cx="6" cy="9" r="4"/><circle cx="24" cy="5" r="4"/><circle cx="26" cy="23" r="4"/><circle cx="11" cy="27" r="4"/></svg>Lattice</div><small>Semantic engine</small></header>
+<h1>How Lattice connects notes</h1>
+<p class="intro">Lattice combines what notes mean with clues about how they relate. It uses those connections to group notes and position them on the map, all on your device.</p>
+<article>
+<figure aria-label="Flowchart from Markdown notes through two scoring paths to a graph and Space">
+<div class="node single"><strong>Markdown notes</strong><span>Text, links, date and capture order</span></div>
+<div class="wire" aria-hidden="true"><i></i></div>
+<div class="pair">
+<div class="node meaning"><strong>Meaning</strong><span>Compare MiniLM vectors using cosine similarity.</span></div>
+<div class="node context"><strong>Context</strong><span>Check links, contacts, shared names and tags.</span></div>
+</div>
+<div class="wire join" aria-hidden="true"><i></i></div>
+<div class="node single"><strong>Score each pair</strong><span>Keep the higher of the two scores.</span></div>
+<div class="wire straight" aria-hidden="true"><i></i></div>
+<div class="node single graph"><strong>Build the note graph</strong><span>Join the strongest links into topic groups.</span></div>
+<div class="wire straight" aria-hidden="true"><i></i></div>
+<div class="node single"><strong>2D canvas</strong><span>Each Space has its own layout. Pins stay fixed.</span></div>
+</figure>
+<aside>
+<h2>How a link forms</h2>
+<section><h3>1. Compare meaning</h3><p>MiniLM turns each note into a list of 384 numbers called an embedding. Lattice reuses cached embeddings when the cleaned text is unchanged. Within each Space, MiniLM similarity must exceed <em>0.26</em> to contribute a score.</p></section>
+<section><h3>2. Check the context</h3><p>“Email the designer” and “alex@example.com” share little vocabulary. If you capture them one after the other in the same Space, Lattice can link the action to its likely recipient.</p></section>
+<section><h3>3. Select the strongest links</h3><p>Each note selects up to <em>three matches in its Space</em>. Weaker matches need both notes to select each other. Explicit links always survive.</p></section>
+<section><h3>4. Find topics</h3><p>Two or more notes connected directly or through other notes form a topic group. A shared reference or a central note supplies its label.</p></section>
+</aside>
+</article>
+<footer><span class="label">Local inference</span><p>Transformers.js runs the bundled MiniLM model in a Web Worker using ONNX Runtime Web and WebAssembly. If the model is unavailable, a TypeScript fallback compares words and text patterns. No cloud API key is required.</p></footer>
+</main>
+</body>
+</html>

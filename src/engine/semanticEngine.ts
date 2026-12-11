@@ -6,10 +6,11 @@ import {
   hashContent,
   LocalHybridEmbedder,
   MODEL_CALIBRATION_PROFILES,
+  normalizeInput,
   prepareModelInput,
   WebWorkerEmbedder,
 } from "./embedder.ts";
-import { settleDay2D, type PhysicsCardNode } from "./physics2d.ts";
+import { settleSpace2D, type PhysicsCardNode } from "./physics2d.ts";
 import type {
   AtomicNote,
   CachedEmbeddingEntry,
@@ -26,6 +27,10 @@ import type {
 } from "./types.ts";
 
 export * from "./types.ts";
+
+// Floors on normalized attraction, after model calibration and context rules.
+const MUTUAL_MIN = 0.10;
+const ONE_WAY_MIN = 0.22;
 
 const CLUSTER_PALETTE = [
   "#b391fc",
@@ -137,7 +142,6 @@ const DEFAULT_CONFIG: SemanticEngineConfig = {
   modelId: "local-hybrid-v1",
   maxNominationsPerNote: 3,
   enableContextRules: true,
-  enableCrossDayLinks: false,
 };
 
 /**
@@ -160,6 +164,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
   constructor(
     config: Partial<SemanticEngineConfig> = {},
     initialCache: SemanticCacheFile | null = null,
+    sharedWorker?: WebWorkerEmbedder,
   ) {
     this.config = {
       ...DEFAULT_CONFIG,
@@ -168,7 +173,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     this.localEmbedder = new LocalHybridEmbedder();
     this.workerEmbedder =
       this.config.modelId !== "local-hybrid-v1"
-        ? new WebWorkerEmbedder(this.config.modelId, this.localEmbedder)
+        ? sharedWorker ?? new WebWorkerEmbedder(this.config.modelId, this.localEmbedder)
         : null;
     this.cacheModelRevision = this.getActiveModelRevision();
 
@@ -228,7 +233,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
           contentHash: entry.contentHash,
           vector: entry.vector.slice(),
           autoPosition: entry.autoPosition
-            ? { ...entry.autoPosition }
+            ? { x: entry.autoPosition.x, y: entry.autoPosition.y }
             : undefined,
           updatedAt: entry.updatedAt ?? Date.now(),
         });
@@ -294,6 +299,29 @@ export class LatticeSemanticEngine implements SemanticEngine {
     return this.localEmbedder.embedBatch(texts);
   }
 
+  // Read-only retrieval. No note ID, cache entry, graph edge or layout is
+  // created for the query. The caller only receives notes and scalar scores.
+  async searchNotes(
+    query: string,
+    notes: readonly AtomicNote[],
+    signal?: AbortSignal,
+  ): Promise<Array<{ note: AtomicNote; score: number }>> {
+    const text = normalizeInput(query);
+    if (!text || !notes.length || signal?.aborted) return [];
+    const vector = this.workerEmbedder
+      ? await this.workerEmbedder.embedQuery(text)
+      : await this.localEmbedder.embed(text);
+    if (signal?.aborted) return [];
+
+    return notes.map((note) => {
+      const entry = this.cache.get(note.id);
+      if (!entry || this.cacheModelRevision !== this.getActiveModelRevision()) {
+        throw new Error("Note index is not ready");
+      }
+      return { note, score: cosineSimilarity(vector, entry.vector) };
+    }).sort((a, b) => b.score - a.score || a.note.id.localeCompare(b.note.id));
+  }
+
   async processNotes(
     notes: AtomicNote[],
     layout?: WorkspaceLayoutFile,
@@ -328,10 +356,6 @@ export class LatticeSemanticEngine implements SemanticEngine {
     };
   }
 
-  setCrossDayLinks(enabled: boolean): void {
-    this.config.enableCrossDayLinks = enabled;
-  }
-
   setSpacing(next: Partial<PhysicsSpacingSettings>): void {
     if (typeof next.nodeDistance === "number" && Number.isFinite(next.nodeDistance)) {
       this.spacing.nodeDistance = Math.min(3, Math.max(0.4, next.nodeDistance));
@@ -348,7 +372,6 @@ export class LatticeSemanticEngine implements SemanticEngine {
         entry.autoPosition = {
           x: pos.x,
           y: pos.y,
-          z: entry.autoPosition?.z ?? 0,
         };
       }
     }
@@ -397,7 +420,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
         const attraction = Math.max(textScore, contextScore);
         const bypassTopK = Boolean(ctx.bypassTopK);
 
-        if (attraction <= 0 && !bypassTopK) continue;
+        if (attraction < MUTUAL_MIN && !bypassTopK) continue;
 
         const evidence: LinkEvidence =
           (bypassTopK || contextScore > textScore) && ctx.evidence
@@ -433,23 +456,31 @@ export class LatticeSemanticEngine implements SemanticEngine {
     }
 
     const cap = Math.max(0, this.config.maxNominationsPerNote);
-    for (let i = 0; i < n; i++) {
-      const selfId = groupNotes[i].id;
-      const list = candidatesByIdx[i].sort((a, b) => {
-        if (b.attraction !== a.attraction) return b.attraction - a.attraction;
-        return a.otherId.localeCompare(b.otherId);
-      });
+    // A weak one-way nomination often joins two otherwise separate topics.
+    // Rank both endpoints first. Explicit links do not consume a neighbor slot.
+    const nominations = new Map<string, Set<string>>();
+    for (const [i, candidates] of candidatesByIdx.entries()) {
+      candidates.sort((a, b) =>
+        b.attraction - a.attraction || a.otherId.localeCompare(b.otherId),
+      );
+      const ids = new Set<string>();
+      for (const c of candidates) {
+        if (ids.size >= cap) break;
+        if (!c.bypassTopK) ids.add(c.otherId);
+      }
+      nominations.set(groupNotes[i].id, ids);
+    }
 
-      let nominated = 0;
-      for (const c of list) {
-        if (c.bypassTopK) {
-          upsertEdge(selfId, c.otherId, c.attraction, c.rawCosine, c.evidence);
-          continue;
+    for (const [i, candidates] of candidatesByIdx.entries()) {
+      const self = groupNotes[i].id;
+      for (const c of candidates) {
+        if (!c.bypassTopK) {
+          if (!nominations.get(self)!.has(c.otherId)) continue;
+          if (c.attraction < ONE_WAY_MIN && !nominations.get(c.otherId)!.has(self)) {
+            continue;
+          }
         }
-        if (nominated < cap && c.attraction > 0) {
-          upsertEdge(selfId, c.otherId, c.attraction, c.rawCosine, c.evidence);
-          nominated++;
-        }
+        upsertEdge(self, c.otherId, c.attraction, c.rawCosine, c.evidence);
       }
     }
   }
@@ -492,25 +523,35 @@ export class LatticeSemanticEngine implements SemanticEngine {
       }
     }
 
+    return this.scoreSpace(kingNotes);
+  }
+
+  private scoreSpace(notes: AtomicNote[]): SemanticEdge[] {
+    const threshold = this.getThreshold();
     const edgesMap = new Map<string, SemanticEdge>();
-    this.scoreGroupIntoEdges(
-      kingNotes,
-      this.getThreshold(),
-      (idA, idB, similarity, rawCosine, evidence) => {
-        const [source, target] = idA < idB ? [idA, idB] : [idB, idA];
-        const key = `${source}::${target}`;
-        const existing = edgesMap.get(key);
-        if (!existing || similarity > existing.similarity) {
-          edgesMap.set(key, {
-            source,
-            target,
-            similarity: Math.round(similarity * 10000) / 10000,
-            rawCosine: Math.round(rawCosine * 10000) / 10000,
-            evidence,
-          });
-        }
-      },
-    );
+
+    const upsertEdge = (
+      idA: string,
+      idB: string,
+      similarity: number,
+      rawCosine: number,
+      evidence: LinkEvidence,
+    ) => {
+      const [source, target] = idA < idB ? [idA, idB] : [idB, idA];
+      const key = `${source}::${target}`;
+      const existing = edgesMap.get(key);
+      if (!existing || similarity > existing.similarity) {
+        edgesMap.set(key, {
+          source,
+          target,
+          similarity: Math.round(similarity * 10000) / 10000,
+          rawCosine: Math.round(rawCosine * 10000) / 10000,
+          evidence,
+        });
+      }
+    };
+
+    this.scoreGroupIntoEdges(notes, threshold, upsertEdge);
 
     return [...edgesMap.values()].sort((a, b) => {
       const s = a.source.localeCompare(b.source);
@@ -595,129 +636,10 @@ export class LatticeSemanticEngine implements SemanticEngine {
       };
     });
 
-    // 2. Group notes by day
-    const notesByDay = new Map<string, AtomicNote[]>();
-    for (const note of workingNotes) {
-      const list = notesByDay.get(note.date);
-      if (list) list.push(note);
-      else notesByDay.set(note.date, [note]);
-    }
+    // Each engine instance owns exactly one Space, regardless of capture dates.
+    const edges = this.scoreSpace(workingNotes);
 
-    const threshold = this.getThreshold();
-    const edgesMap = new Map<string, SemanticEdge>();
-
-    const upsertEdge = (
-      idA: string,
-      idB: string,
-      similarity: number,
-      rawCosine: number,
-      evidence: LinkEvidence,
-    ) => {
-      const [source, target] = idA < idB ? [idA, idB] : [idB, idA];
-      const key = `${source}::${target}`;
-      const existing = edgesMap.get(key);
-      if (!existing || similarity > existing.similarity) {
-        edgesMap.set(key, {
-          source,
-          target,
-          similarity: Math.round(similarity * 10000) / 10000,
-          rawCosine: Math.round(rawCosine * 10000) / 10000,
-          evidence,
-        });
-      }
-    };
-
-    // 3. Intra-day scoring & sparse top-k nomination
-    for (const [, dayNotes] of notesByDay) {
-      this.scoreGroupIntoEdges(dayNotes, threshold, upsertEdge);
-    }
-
-    // 4. Optional cross-day links (e.g., 3D multi-day view)
-    if (this.config.enableCrossDayLinks && workingNotes.length >= 2) {
-      const crossThreshold = Math.min(0.88, threshold + 0.14);
-      const crossCap = 2;
-
-      for (let i = 0; i < workingNotes.length; i++) {
-        const noteI = workingNotes[i];
-        const vecI = this.cache.get(noteI.id)!.vector;
-        const crossCandidates: {
-          otherId: string;
-          attraction: number;
-          rawCosine: number;
-          evidence: LinkEvidence;
-          bypassTopK: boolean;
-        }[] = [];
-
-        for (let j = 0; j < workingNotes.length; j++) {
-          if (i === j) continue;
-          const noteJ = workingNotes[j];
-          if (noteJ.date === noteI.date) continue;
-
-          const vecJ = this.cache.get(noteJ.id)!.vector;
-          const rawCosine = cosineSimilarity(vecI, vecJ);
-          const crossText =
-            crossThreshold < 1 && rawCosine > crossThreshold
-              ? Math.max(0, (rawCosine - crossThreshold) / (1 - crossThreshold))
-              : 0;
-
-          const ctx = this.config.enableContextRules
-            ? computeContextAttraction(noteI, noteJ, [])
-            : { score: 0 };
-          const attraction = Math.max(crossText, ctx.score);
-          const bypassTopK = Boolean(ctx.bypassTopK);
-
-          if (attraction <= 0 && !bypassTopK) continue;
-
-          const evidence: LinkEvidence =
-            (bypassTopK || ctx.score > crossText) && ctx.evidence
-              ? {
-                  ...ctx.evidence,
-                  rawCosine: Math.round(rawCosine * 10000) / 10000,
-                  textScore: Math.round(crossText * 10000) / 10000,
-                  contextScore: Math.round(ctx.score * 10000) / 10000,
-                }
-              : {
-                  kind: "embedding",
-                  label: "Cross-day semantic link",
-                  rawCosine: Math.round(rawCosine * 10000) / 10000,
-                  textScore: Math.round(crossText * 10000) / 10000,
-                  contextScore: Math.round(ctx.score * 10000) / 10000,
-                };
-
-          crossCandidates.push({
-            otherId: noteJ.id,
-            attraction,
-            rawCosine,
-            evidence,
-            bypassTopK,
-          });
-        }
-
-        crossCandidates.sort((a, b) => {
-          if (b.attraction !== a.attraction) return b.attraction - a.attraction;
-          return a.otherId.localeCompare(b.otherId);
-        });
-
-        let nominated = 0;
-        for (const c of crossCandidates) {
-          if (c.bypassTopK) {
-            upsertEdge(noteI.id, c.otherId, c.attraction, c.rawCosine, c.evidence);
-            continue;
-          }
-          if (nominated < crossCap && c.attraction > 0) {
-            upsertEdge(noteI.id, c.otherId, c.attraction, c.rawCosine, c.evidence);
-            nominated++;
-          }
-        }
-      }
-    }
-
-    const edges = [...edgesMap.values()].sort((a, b) => {
-      const s = a.source.localeCompare(b.source);
-      return s !== 0 ? s : a.target.localeCompare(b.target);
-    });
-
-    // 5. Connected components -> emergent TopicClusters (size >= 2)
+    // 2. Connected components -> emergent TopicClusters (size >= 2)
     const adj = new Map<string, string[]>();
     for (const note of workingNotes) {
       adj.set(note.id, []);
@@ -771,148 +693,126 @@ export class LatticeSemanticEngine implements SemanticEngine {
       componentMeta.push({ id: clusterId, color, memberIds: comp });
     }
 
-    // 6. 2D physics settlement per day
+    // 3. 2D physics settlement for this Space
     const noteMap = new Map<string, AtomicNote>(
       workingNotes.map((n) => [n.id, n]),
     );
     const settledPositions = new Map<string, Point>();
 
-    for (const [, dayNotes] of notesByDay) {
-      const dayIds = new Set(dayNotes.map((n) => n.id));
-      const dayEdges = edges
-        .filter((e) => dayIds.has(e.source) && dayIds.has(e.target))
-        .map((e) => ({
-          source: e.source,
-          target: e.target,
-          similarity: e.similarity,
-        }));
-
-      // First determine known coordinates (pinned / layout / cached / input position)
-      const knownCoords = new Map<string, { x: number; y: number }>();
-      for (const note of dayNotes) {
-        const rec = layout?.notes[note.id];
-        const cached = this.cache.get(note.id);
-        const isPinned = Boolean(rec?.pinned ?? note.pinned);
-        if (isPinned) {
-          const x = rec?.x ?? note.position?.x ?? cached?.autoPosition?.x ?? 0;
-          const y = rec?.y ?? note.position?.y ?? cached?.autoPosition?.y ?? 0;
-          knownCoords.set(note.id, { x, y });
-        } else if (typeof rec?.x === "number" && typeof rec?.y === "number") {
-          knownCoords.set(note.id, { x: rec.x, y: rec.y });
-        } else if (cached?.autoPosition) {
-          knownCoords.set(note.id, {
-            x: cached.autoPosition.x,
-            y: cached.autoPosition.y,
-          });
-        } else if (note.position) {
-          knownCoords.set(note.id, { x: note.position.x, y: note.position.y });
-        }
+    // First determine known coordinates (pinned / layout / cached / input position)
+    const knownCoords = new Map<string, { x: number; y: number }>();
+    for (const note of workingNotes) {
+      const rec = layout?.notes[note.id];
+      const cached = this.cache.get(note.id);
+      const isPinned = Boolean(rec?.pinned ?? note.pinned);
+      if (isPinned) {
+        const x = rec?.x ?? note.position?.x ?? cached?.autoPosition?.x ?? 0;
+        const y = rec?.y ?? note.position?.y ?? cached?.autoPosition?.y ?? 0;
+        knownCoords.set(note.id, { x, y });
+      } else if (typeof rec?.x === "number" && typeof rec?.y === "number") {
+        knownCoords.set(note.id, { x: rec.x, y: rec.y });
+      } else if (cached?.autoPosition) {
+        knownCoords.set(note.id, {
+          x: cached.autoPosition.x,
+          y: cached.autoPosition.y,
+        });
+      } else if (note.position) {
+        knownCoords.set(note.id, { x: note.position.x, y: note.position.y });
       }
+    }
 
-      // Seed new notes near attraction-weighted centroid of placed neighbors, or open space
-      let spiralIdx = 0;
-      const physicsNodes: PhysicsCardNode[] = dayNotes.map((note) => {
-        const rec = layout?.notes[note.id];
-        const cached = this.cache.get(note.id);
-        const isPinned = Boolean(rec?.pinned ?? note.pinned);
-        const dims = estimateCardDimensions(note.previewText || note.text);
+    // Seed new notes near attraction-weighted centroid of placed neighbors, or open space
+    let spiralIdx = 0;
+    const physicsNodes: PhysicsCardNode[] = workingNotes.map((note) => {
+      const rec = layout?.notes[note.id];
+      const cached = this.cache.get(note.id);
+      const isPinned = Boolean(rec?.pinned ?? note.pinned);
+      const dims = estimateCardDimensions(note.previewText || note.text);
 
-        const known = knownCoords.get(note.id);
-        if (known) {
-          return {
-            id: note.id,
-            x: known.x,
-            y: known.y,
-            width: dims.width,
-            height: dims.height,
-            pinned: isPinned,
-            hasSavedPosition: true,
-            isNew: false,
-            savedX: known.x,
-            savedY: known.y,
-          };
-        }
-
-        let sumW = 0;
-        let sumX = 0;
-        let sumY = 0;
-        for (const edge of dayEdges) {
-          const neighborId =
-            edge.source === note.id
-              ? edge.target
-              : edge.target === note.id
-                ? edge.source
-                : null;
-          if (!neighborId) continue;
-          const nPos = knownCoords.get(neighborId);
-          if (!nPos) continue;
-          const w = Math.max(0.05, edge.similarity);
-          sumW += w;
-          sumX += nPos.x * w;
-          sumY += nPos.y * w;
-        }
-
-        let seedX: number;
-        let seedY: number;
-        if (sumW > 0) {
-          const jitterAngle = ((hash32(note.id) % 360) * Math.PI) / 180;
-          seedX = sumX / sumW + Math.cos(jitterAngle) * 18;
-          seedY = sumY / sumW + Math.sin(jitterAngle) * 18;
-        } else {
-          const open = seedSpiralPosition(spiralIdx++);
-          seedX = open.x;
-          seedY = open.y;
-        }
-
+      const known = knownCoords.get(note.id);
+      if (known) {
         return {
           id: note.id,
-          x: seedX,
-          y: seedY,
+          x: known.x,
+          y: known.y,
           width: dims.width,
           height: dims.height,
-          pinned: false,
-          hasSavedPosition: false,
-          isNew: true,
+          pinned: isPinned,
+          hasSavedPosition: true,
+          isNew: false,
+          savedX: known.x,
+          savedY: known.y,
         };
-      });
+      }
 
-      const dayActiveIds = activeIdsHint
-        ? new Set(
-            [...activeIdsHint].filter((id) => dayIds.has(id)),
-          )
-        : undefined;
+      let sumW = 0;
+      let sumX = 0;
+      let sumY = 0;
+      for (const edge of edges) {
+        const neighborId =
+          edge.source === note.id
+            ? edge.target
+            : edge.target === note.id
+              ? edge.source
+              : null;
+        if (!neighborId) continue;
+        const nPos = knownCoords.get(neighborId);
+        if (!nPos) continue;
+        const w = Math.max(0.05, edge.similarity);
+        sumW += w;
+        sumX += nPos.x * w;
+        sumY += nPos.y * w;
+      }
 
-      const settled = settleDay2D(physicsNodes, dayEdges, {
-        nodeDistanceScale: this.spacing.nodeDistance,
-        ...(dayActiveIds && dayActiveIds.size > 0
-          ? { activeIds: dayActiveIds }
-          : {}),
-      });
+      let seedX: number;
+      let seedY: number;
+      if (sumW > 0) {
+        const jitterAngle = ((hash32(note.id) % 360) * Math.PI) / 180;
+        seedX = sumX / sumW + Math.cos(jitterAngle) * 18;
+        seedY = sumY / sumW + Math.sin(jitterAngle) * 18;
+      } else {
+        const open = seedSpiralPosition(spiralIdx++);
+        seedX = open.x;
+        seedY = open.y;
+      }
 
-      for (const node of settled) {
-        const orig = noteMap.get(node.id)!;
-        const rec = layout?.notes[node.id];
-        const isPinned = Boolean(rec?.pinned ?? orig.pinned);
-        const z =
-          rec?.z ??
-          orig.position?.z ??
-          (((hash32(node.id) % 7) - 3) * 6);
+      return {
+        id: note.id,
+        x: seedX,
+        y: seedY,
+        width: dims.width,
+        height: dims.height,
+        pinned: false,
+        hasSavedPosition: false,
+        isNew: true,
+      };
+    });
 
-        const finalX = isPinned
-          ? (rec?.x ?? orig.position?.x ?? node.x)
-          : node.x;
-        const finalY = isPinned
-          ? (rec?.y ?? orig.position?.y ?? node.y)
-          : node.y;
+    const settled = settleSpace2D(physicsNodes, edges, {
+      nodeDistanceScale: this.spacing.nodeDistance,
+      ...(activeIdsHint && activeIdsHint.size > 0
+        ? { activeIds: activeIdsHint }
+        : {}),
+    });
 
-        const point: Point = { x: finalX, y: finalY, z };
-        settledPositions.set(node.id, point);
+    for (const node of settled) {
+      const orig = noteMap.get(node.id)!;
+      const rec = layout?.notes[node.id];
+      const isPinned = Boolean(rec?.pinned ?? orig.pinned);
+      const finalX = isPinned
+        ? (rec?.x ?? orig.position?.x ?? node.x)
+        : node.x;
+      const finalY = isPinned
+        ? (rec?.y ?? orig.position?.y ?? node.y)
+        : node.y;
 
-        if (!isPinned) {
-          const cached = this.cache.get(node.id);
-          if (cached) {
-            cached.autoPosition = { ...point };
-          }
+      const point: Point = { x: finalX, y: finalY };
+      settledPositions.set(node.id, point);
+
+      if (!isPinned) {
+        const cached = this.cache.get(node.id);
+        if (cached) {
+          cached.autoPosition = { ...point };
         }
       }
     }
@@ -923,13 +823,12 @@ export class LatticeSemanticEngine implements SemanticEngine {
       position: settledPositions.get(note.id) ?? note.position ?? {
         x: 0,
         y: 0,
-        z: 0,
       },
     }));
 
     const finalNodeById = new Map(finalNodes.map((n) => [n.id, n]));
 
-    // 7. Compute TopicCluster centroids and labels
+    // 4. Compute TopicCluster centroids and labels
     const clustersResult: TopicCluster[] = componentMeta.map((meta) => {
       const members = meta.memberIds
         .map((id) => finalNodeById.get(id)!)
@@ -941,11 +840,9 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
       let cx = 0;
       let cy = 0;
-      let cz = 0;
       for (const m of members) {
         cx += m.position?.x ?? 0;
         cy += m.position?.y ?? 0;
-        cz += m.position?.z ?? 0;
       }
       const count = Math.max(1, members.length);
 
@@ -956,7 +853,6 @@ export class LatticeSemanticEngine implements SemanticEngine {
         centroid: {
           x: Math.round((cx / count) * 100) / 100,
           y: Math.round((cy / count) * 100) / 100,
-          z: Math.round((cz / count) * 100) / 100,
         },
         size: members.length,
       };
@@ -985,7 +881,7 @@ export const clusters: TopicCluster[] = [
   id: String(id),
   label: String(label),
   color: String(color),
-  centroid: { x: Number(x), y: Number(y), z: 0 },
+  centroid: { x: Number(x), y: Number(y) },
 }));
 
 export const samples = [
@@ -1071,7 +967,6 @@ function placeMock(n: AtomicNote): AtomicNote {
         o[0] * Math.sin(angle) +
         o[1] * Math.cos(angle) +
         (i > 8 ? i % 19 : 0),
-      z: ((i % 7) - 3) * 6,
     },
   };
 }

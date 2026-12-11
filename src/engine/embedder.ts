@@ -28,7 +28,10 @@ export const MODEL_CALIBRATION_PROFILES: Record<
  * - Caps at 2048 characters
  */
 export function prepareModelInput(note: AtomicNote): string {
-  const raw = note.text || note.markdown || "";
+  return normalizeInput(note.text || note.markdown || "");
+}
+
+export function normalizeInput(raw: string): string {
   const cleaned = raw
     .replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, "")
     .replace(/^\s*\[[ xX]\]\s+/gm, "")
@@ -1022,21 +1025,38 @@ export class WebWorkerEmbedder {
       return this.fallback.embedBatch(texts);
     }
 
-    const id = this.nextRequestId++;
     try {
-      const result = await new Promise<number[][]>((resolve, reject) => {
-        this.pending.set(id, {
-          resolve: (v) => resolve(v as number[][]),
-          reject,
-        });
-        this.worker!.postMessage({ type: "embedBatch", id, texts });
-      });
-      return result;
+      return await this.requestVectors(texts);
     } catch {
       this.fallenBack = true;
       this.terminate();
       return this.fallback.embedBatch(texts);
     }
+  }
+
+  // Search uses the already indexed model. A query failure must never switch
+  // the embedding backend or invalidate the vectors used by the canvas.
+  async embedQuery(text: string): Promise<number[]> {
+    if (this.fallenBack) return this.fallback.embed(text);
+    if (!this.ready) throw new Error("Model is not ready");
+    const [vector] = await this.requestVectors([text]);
+    return vector;
+  }
+
+  private requestVectors(texts: string[]): Promise<number[][]> {
+    const id = this.nextRequestId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, {
+        resolve: (vectors) => resolve(vectors as number[][]),
+        reject,
+      });
+      try {
+        this.worker!.postMessage({ type: "embedBatch", id, texts });
+      } catch (err) {
+        this.pending.delete(id);
+        reject(err);
+      }
+    });
   }
 
   terminate(): void {

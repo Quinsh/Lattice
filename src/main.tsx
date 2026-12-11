@@ -3,14 +3,22 @@ import Paper from "./Paper";
 import { createRoot } from "react-dom/client";
 import {
   Ellipsis,
-  ChevronLeft,
-  ChevronRight,
+  Check,
+  ChevronDown,
+  Layers,
+  Plus,
+  Scan,
+  Search,
   SlidersHorizontal,
+  Trash2,
   X,
 } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Graph } from "./Map";
+import SpaceMap from "./SpaceMap";
+import SpaceSearch, { type SearchFocus } from "./SpaceSearch";
+import { WebWorkerEmbedder } from "./engine/embedder";
+import { createSpace, listSpaces, type Space } from "./spaces";
 import {
   type TopicCluster,
   LatticeSemanticEngine,
@@ -32,7 +40,7 @@ import {
   saveSemanticCache,
   unpinNote,
 } from "./layoutStore";
-import { day, seed, parse, load, save, excerpt, type Files } from "./storage";
+import { day, eraseSpaceNotes, parse, load, save, type Files } from "./storage";
 import "./style.css";
 
 const PHYSICS_SETTINGS_KEY = "lattice-physics-settings";
@@ -56,48 +64,112 @@ function loadPhysicsSettings(): PhysicsSpacingSettings {
   }
 }
 
-const engine = new LatticeSemanticEngine({
-    modelId: "Xenova/all-MiniLM-L6-v2",
-    maxNominationsPerNote: 3,
-    enableContextRules: true,
-    enableCrossDayLinks: false,
-  }),
-  today = day(),
-  fmt = (d: string, options: Intl.DateTimeFormatOptions) =>
-    new Date(d + "T12:00").toLocaleDateString("en-US", options);
+const modelId = "Xenova/all-MiniLM-L6-v2";
+const worker = new WebWorkerEmbedder(modelId);
 
 function App() {
+  const [root, setRoot] = useState(() => localStorage.getItem("lattice-dir") || "");
+  const [revision, setRevision] = useState(0);
+  const [spaces, setSpaces] = useState<Space[]>([]);
+  const [current, setCurrent] = useState<Space | null>(null);
+  const [error, setError] = useState("");
+  const lastSpace = "lattice-current-space:" + root;
+
+  useEffect(() => {
+    let active = true;
+    listSpaces(root).then((items) => {
+      if (!active) return;
+      const last = localStorage.getItem(lastSpace);
+      setSpaces(items);
+      setCurrent(items.find((s) => s.dir === last) ?? items[0]);
+    }).catch((err) => {
+      if (active) setError(String(err));
+    });
+    return () => { active = false; };
+  }, [root, lastSpace]);
+
+  function chooseRoot(path: string) {
+    if (root === path) return;
+    localStorage.setItem("lattice-dir", path);
+    setCurrent(null);
+    setError("");
+    setRoot(path);
+  }
+
+  if (error) return (
+    <div className="overlay">
+      <div className="modal panel">
+        <p>{error}</p>
+        <button onClick={async () => {
+          const path = await open({ directory: true });
+          if (path) chooseRoot(path);
+        }}>Choose notes folder…</button>
+      </div>
+    </div>
+  );
+  if (!current) return null;
+
+  return (
+    <Workspace
+      key={JSON.stringify([current.dir, revision])}
+      reloadSpace={() => setRevision((v) => v + 1)}
+      root={root}
+      space={current}
+      spaces={spaces}
+      chooseRoot={chooseRoot}
+      selectSpace={(next) => {
+        localStorage.setItem(lastSpace, next.dir);
+        if (!spaces.some((s) => s.dir === next.dir)) {
+          setSpaces([...spaces, next]);
+        }
+        setCurrent(next);
+      }}
+    />
+  );
+}
+
+function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }: {
+  reloadSpace: () => void;
+  root: string;
+  space: Space;
+  spaces: Space[];
+  chooseRoot: (path: string) => void;
+  selectSpace: (space: Space) => void;
+}) {
+  const dir = space.dir;
+  const [engine] = useState(() => new LatticeSemanticEngine({ modelId }, null, worker));
+  const [spaceName, setSpaceName] = useState("");
+  const [spaceError, setSpaceError] = useState("");
+  const eraseDialog = useRef<HTMLDialogElement>(null);
+  const eraseStarted = useRef(false);
+  const [erasing, setErasing] = useState(false);
+  const [eraseError, setEraseError] = useState("");
+  const [switching, setSwitching] = useState(false);
   const [files, setFiles] = useState<Files>({}),
     [layout, setLayout] = useState<WorkspaceLayoutFile>(emptyLayout),
-    [date, setDate] = useState(today),
-    [dir, setDir] = useState(localStorage.getItem("lattice-dir") || ""),
     [status, setStatus] = useState("Loading"),
     [ready, setReady] = useState(false),
-    [mode, setMode] = useState("2D"),
     [grid, setGrid] = useState(false),
     [stars, setStars] = useState(true),
     [pop, setPop] = useState(""),
-    [query, setQuery] = useState(""),
     [tasks, setTasks] = useState(true),
     [notes, setNotes] = useState(true),
     [completed, setCompleted] = useState(true),
-    [range, setRange] = useState(-1),
-    [zoom, setZoom] = useState(1),
     [reset, setReset] = useState(0),
+    [searchFocus, setSearchFocus] = useState<SearchFocus | null>(null),
     [selected, setSelected] = useState(""),
-    [focus, setFocus] = useState<{ id: string; seq: number } | null>(null),
     [engineInfo, setEngineInfo] = useState(() => engine.getStatus()),
     [autoPlacing, setAutoPlacing] = useState(false),
     [autoPlaceRequest, setAutoPlaceRequest] = useState<AutoPlaceRequest | null>(
       null,
     ),
     [spacing, setSpacing] = useState<PhysicsSpacingSettings>(loadPhysicsSettings),
+    [indexedNotes, setIndexedNotes] = useState<AtomicNote[] | null>(null),
     [graph, setGraph] = useState<{
       nodes: AtomicNote[];
       edges: SemanticEdge[];
       clusters: TopicCluster[];
     }>({ nodes: [], edges: [], clusters: [] });
-  const [overview, setOverview] = useState(false);
   const queue = useRef(Promise.resolve());
   const layoutQueue = useRef(Promise.resolve());
   const cacheQueue = useRef(Promise.resolve());
@@ -124,12 +196,9 @@ function App() {
 
   const activeNote = all.find((n) => n.id === selected);
   const activeGraphNote = graph.nodes.find((n) => n.id === selected);
-  const days = [...new Set(Object.keys(files).map((key) => key.slice(0, 10)))]
-    .sort()
-    .reverse();
-
   const persistLayoutAsync = useCallback(
     (nextLayout: WorkspaceLayoutFile) => {
+      if (eraseStarted.current) return;
       const targetDir = dir;
       const writing = layoutQueue.current.then(() =>
         saveLayout(targetDir, nextLayout),
@@ -140,6 +209,7 @@ function App() {
   );
 
   const persistCacheAsync = useCallback(() => {
+    if (eraseStarted.current) return;
     const targetDir = dir;
     const snapshot = engine.exportCache();
     const writing = cacheQueue.current.then(() =>
@@ -152,20 +222,11 @@ function App() {
     let active = true;
     setReady(false);
     (async () => {
-      let [f, loadedLayout, loadedCache] = await Promise.all([
+      const [f, loadedLayout, loadedCache] = await Promise.all([
         load(dir),
         loadLayout(dir),
         loadSemanticCache(dir),
       ]);
-      if (
-        !Object.keys(f).length &&
-        !dir &&
-        !localStorage.getItem("lattice-seeded")
-      ) {
-        f = seed();
-        for (const [d, b] of Object.entries(f)) await save(dir, d, b);
-        localStorage.setItem("lattice-seeded", "1");
-      }
       if (!active) return;
       engine.loadCache(loadedCache);
       const parsed = parse(f);
@@ -188,7 +249,6 @@ function App() {
   useEffect(() => {
     if (!ready) return;
     let active = true;
-    engine.setCrossDayLinks(mode === "3D" && range !== -1);
     const ordered = ensureCaptureOrders(all, layoutRef.current);
     if (ordered.dirty) {
       layoutRef.current = ordered.layout;
@@ -198,23 +258,25 @@ function App() {
     engine.processNotes(all, ordered.layout).then((g) => {
       if (!active) return;
       setGraph({ nodes: g.nodes, edges: g.edges, clusters: g.clusters });
+      setIndexedNotes(all);
       setEngineInfo(engine.getStatus());
       persistCacheAsync();
     });
     return () => {
       active = false;
     };
-  }, [all, ready, mode, range, persistLayoutAsync, persistCacheAsync]);
+  }, [all, ready, persistLayoutAsync, persistCacheAsync]);
 
   const newNote = useCallback(() => {
     if (!ready) return;
-    setSelected(date + "@" + crypto.randomUUID());
+    setSelected(day() + "@" + crypto.randomUUID());
     setPop("editor");
-  }, [date, ready]);
+  }, [ready]);
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
+        eraseDialog.current?.open ||
         pop === "editor" ||
         e.defaultPrevented ||
         e.isComposing ||
@@ -238,9 +300,9 @@ function App() {
         e.preventDefault();
         newNote();
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+      if ((e.metaKey || e.ctrlKey) && ["f", "k"].includes(e.key.toLowerCase())) {
         e.preventDefault();
-        setPop((v) => (v === "search" ? "" : "search"));
+        setPop("search");
       }
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();
@@ -248,7 +310,6 @@ function App() {
       }
       if (e.key === "Escape") {
         setPop("");
-        setQuery("");
       }
     }
     window.addEventListener("keydown", key);
@@ -260,12 +321,9 @@ function App() {
       graph.nodes.filter(
         (n) =>
           (n.isTask ? tasks : notes) &&
-          (completed || !n.isCompleted) &&
-          (range === -1
-            ? mode === "2D" || n.date === date
-            : !range || n.date >= day(1 - range)),
+          (completed || !n.isCompleted),
       ),
-    [graph, date, mode, tasks, notes, completed, range],
+    [graph, tasks, notes, completed],
   );
 
   const edges = useMemo(() => {
@@ -305,7 +363,7 @@ function App() {
             ? {
                 ...n,
                 pinned: true,
-                position: { x, y, z: n.position?.z ?? 0 },
+                position: { x, y },
               }
             : n,
         ),
@@ -344,22 +402,21 @@ function App() {
     [persistCacheAsync],
   );
 
-  const dayKingCount = useMemo(
-    () => filtered.filter((n) => n.date === date && n.pinned).length,
-    [filtered, date],
+  const kingCount = useMemo(
+    () => filtered.filter((n) => n.pinned).length,
+    [filtered],
   );
 
   async function triggerKingAutoPlace(overrideKingDistance?: number) {
     if (!ready) return;
-    const dayKings = filtered.filter((n) => n.date === date && n.pinned);
-    if (dayKings.length < 2) return;
+    const kings = filtered.filter((n) => n.pinned);
+    if (kings.length < 2) return;
     setAutoPlacing(true);
     try {
-      const kingEdges = await engine.computeKingEdges(dayKings);
+      const kingEdges = await engine.computeKingEdges(kings);
       setAutoPlaceRequest({
         seq: performance.now(),
-        date,
-        kingIds: dayKings.map((n) => n.id),
+        kingIds: kings.map((n) => n.id),
         kingEdges,
         kingDistance: overrideKingDistance ?? spacing.kingDistance,
       });
@@ -372,8 +429,8 @@ function App() {
   async function handleAutoPlaceKings() {
     if (!ready || autoPlacing) return;
     setPop("");
-    const dayKings = filtered.filter((n) => n.date === date && n.pinned);
-    if (dayKings.length < 2) {
+    const kings = filtered.filter((n) => n.pinned);
+    if (kings.length < 2) {
       setStatus("Pin at least 2 notes to auto-place king nodes");
       setTimeout(() => setStatus("Saved locally"), 2400);
       return;
@@ -389,7 +446,7 @@ function App() {
   function updateKingDistance(nextValue: number) {
     const clamped = clampDistance(nextValue, 1);
     setSpacing((prev) => ({ ...prev, kingDistance: clamped }));
-    if (mode === "2D" && !overview && dayKingCount >= 2) {
+    if (kingCount >= 2) {
       clearTimeout(kingRebalanceTimerRef.current);
       kingRebalanceTimerRef.current = window.setTimeout(() => {
         void triggerKingAutoPlace(clamped);
@@ -400,7 +457,7 @@ function App() {
   function resetSpacingSettings() {
     clearTimeout(kingRebalanceTimerRef.current);
     setSpacing({ nodeDistance: 1, kingDistance: 1 });
-    if (mode === "2D" && !overview && dayKingCount >= 2) {
+    if (kingCount >= 2) {
       void triggerKingAutoPlace(1);
     }
   }
@@ -424,14 +481,14 @@ function App() {
             return {
               ...n,
               pinned: true,
-              position: { x: ku.x, y: ku.y, z: n.position?.z ?? 0 },
+              position: { x: ku.x, y: ku.y },
             };
           }
           const ap = autoPositions[n.id];
           if (ap) {
             return {
               ...n,
-              position: { x: ap.x, y: ap.y, z: n.position?.z ?? 0 },
+              position: { x: ap.x, y: ap.y },
             };
           }
           return n;
@@ -458,61 +515,64 @@ function App() {
     setTimeout(() => setStatus("Saved locally"), 1800);
   }
 
-  function go(d: string) {
-    setOverview(false);
-    setDate(d);
-    setReset((v) => v + 1);
-    setFocus(null);
-    setPop("");
+  async function flushWrites() {
+    await queue.current;
+    await layoutQueue.current;
+    await cacheQueue.current;
   }
 
-  function stepDate(direction: number) {
-    if (!overview) {
-      go(day(direction, new Date(date + "T12:00:00")));
-      return;
+  async function eraseAll() {
+    if (!ready || !all.length || eraseStarted.current) return;
+    eraseStarted.current = true;
+    setErasing(true);
+    setEraseError("");
+    clearTimeout(kingRebalanceTimerRef.current);
+    try {
+      await flushWrites();
+      await clearSemanticCache(dir);
+      await eraseSpaceNotes(dir, files);
+      if (!isTauri()) await saveLayout(dir, emptyLayout());
+      // Remount with a fresh engine so old positions and in-flight results
+      // cannot repopulate this Space after erasure.
+      reloadSpace();
+    } catch (err) {
+      eraseStarted.current = false;
+      setErasing(false);
+      setEraseError(err instanceof Error ? err.message : String(err));
     }
-    const target = new Date(date + "T12:00:00"),
-      number = target.getDate();
-    target.setDate(1);
-    target.setMonth(target.getMonth() + direction);
-    const end = new Date(
-      target.getFullYear(),
-      target.getMonth() + 1,
-      0,
-    ).getDate();
-    target.setDate(Math.min(number, end));
-    setDate(day(0, target));
-    setPop("");
-    setFocus(null);
-    setReset((v) => v + 1);
   }
 
-  function light(id: string) {
-    setSelected(id);
-    setFocus({ id, seq: performance.now() });
+  async function switchSpace(target?: Space) {
+    if (switching) return;
+    setSwitching(true);
+    setSpaceError("");
+    try {
+      await flushWrites();
+      const next = target ?? await createSpace(root, spaceName);
+      selectSpace(next);
+      setPop("");
+    } catch (err) {
+      setSpaceError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSwitching(false);
+    }
   }
 
   function pick(n: AtomicNote) {
     if (!ready) return;
-    go(n.date);
+    setSelected(n.id);
     setPop("editor");
-    light(n.id);
-    setQuery("");
   }
 
-  const searchResults = graph.nodes.filter((n) =>
-    n.text.toLowerCase().includes(query.toLowerCase()),
-  );
   const toggle = (s: string) => setPop(pop === s ? "" : s);
 
   async function folder() {
     if (isTauri()) {
       const path = await open({ directory: true });
       if (path) {
-        await queue.current;
-        await layoutQueue.current;
-        localStorage.setItem("lattice-dir", path);
-        setDir(path);
+        await flushWrites();
+        setPop("");
+        chooseRoot(path);
       }
     } else setPop("folder");
   }
@@ -520,80 +580,67 @@ function App() {
   return (
     <main>
       <div className="shell">
-        <header
-          data-tauri-drag-region
-          className={mode === "2D" ? "calendar-header" : undefined}
-        >
-          {mode === "2D" && (
-            <button
-              className="previous-day"
-              aria-label={overview ? "Previous month" : "Previous day"}
-              title={overview ? "Previous month" : "Previous day"}
-              onClick={() => stepDate(-1)}
-            >
-              <ChevronLeft size={15} />
-            </button>
-          )}
+        <header data-tauri-drag-region className="space-header">
           <button
-            className="datebutton"
-            onClick={() => toggle("history")}
-            title="Choose date"
+            className="space-picker"
+            title="Switch or create a Space"
+            aria-expanded={pop === "spaces"}
+            onClick={() => {
+              setSpaceError("");
+              setSpaceName("");
+              toggle("spaces");
+            }}
           >
-            {fmt(
-              date,
-              mode === "2D" && overview
-                ? { month: "long", year: "numeric" }
-                : {
-                    weekday: "short",
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                  },
-            )}
+            <Layers size={15} />
+            <span>{space.name}</span>
+            <ChevronDown size={13} />
           </button>
-          {mode === "2D" && (
+          <button
+            className={"auto-place-button" + (autoPlacing ? " active" : "")}
+            aria-busy={autoPlacing}
+            disabled={!ready}
+            title={
+              kingCount >= 2
+                ? `Auto-place ${kingCount} fixed king notes by semantic affinity`
+                : "Drag at least 2 notes to fix them as king notes, then click Auto place"
+            }
+            onClick={() => void handleAutoPlaceKings()}
+          >
+            <span
+              className={"king-indicator" + (kingCount >= 2 ? " ready" : "")}
+              aria-hidden="true"
+            />
+            {autoPlacing ? "Settling…" : "Auto place"}
+          </button>
+          {pop === "search" ? (
+            <SpaceSearch
+              preview={setSearchFocus}
+              engine={engine}
+              notes={indexedNotes === all ? all : null}
+              pick={pick}
+              close={() => setPop("")}
+            />
+          ) : (
             <button
-              className="next-day"
-              aria-label={overview ? "Next month" : "Next day"}
-              title={overview ? "Next month" : "Next day"}
-              onClick={() => stepDate(1)}
+              className="search-bar search-launch"
+              aria-label="Search this Space"
+              aria-keyshortcuts="Meta+f Control+f Meta+k Control+k"
+              onClick={() => setPop("search")}
             >
-              <ChevronRight size={15} />
-            </button>
-          )}
-          {mode === "2D" && (
-            <button
-              className="plane-toggle"
-              aria-pressed={overview}
-              onClick={() => {
-                setPop("");
-                setFocus(null);
-                setOverview((v) => !v);
-              }}
-            >
-              {overview ? "Day" : "Month"}
-            </button>
-          )}
-          {mode === "2D" && !overview && (
-            <button
-              className={"auto-place-button" + (autoPlacing ? " active" : "")}
-              aria-busy={autoPlacing}
-              disabled={!ready}
-              title={
-                dayKingCount >= 2
-                  ? `Auto-place ${dayKingCount} fixed king notes by semantic affinity`
-                  : "Drag at least 2 notes to fix them as king notes, then click Auto place"
-              }
-              onClick={() => void handleAutoPlaceKings()}
-            >
-              <span
-                className={"king-indicator" + (dayKingCount >= 2 ? " ready" : "")}
-                aria-hidden="true"
-              />
-              {autoPlacing ? "Settling…" : "Auto place"}
+              <Search size={14} />
+              <span>Search this Space</span>
+              <kbd>⌘ F</kbd>
             </button>
           )}
           <div className="header-actions">
+            <button
+              className="settings-trigger"
+              title="Fit all notes"
+              aria-label="Fit all notes"
+              onClick={() => { setReset((v) => v + 1); setPop(""); }}
+            >
+              <Scan size={16} />
+            </button>
             <button
               title="Settings (⌘,)"
               aria-label="Settings"
@@ -617,19 +664,18 @@ function App() {
         <div className="workspace">
           <section className="space">
             <div className="maparea">
-              <Graph
+              <SpaceMap
                 clusters={graph.clusters}
-                nodes={filtered}
+                notes={filtered}
+                emptySpace={indexedNotes !== null && graph.nodes.length === 0}
                 edges={edges}
-                selected={pop === "editor" || pop === "search" ? selected : ""}
-                focus={focus}
-                mode={mode}
-                date={date}
-                overview={overview}
-                visit={go}
+                preview={pop === "search" && searchFocus
+                  ? graph.nodes.find((note) => note.id === searchFocus.id)
+                  : undefined}
+                panelLeft={pop === "search" ? searchFocus?.panelLeft : undefined}
+                selected={pop === "editor" ? selected : ""}
                 grid={grid}
                 stars={stars}
-                zoom={zoom}
                 reset={reset}
                 pick={pick}
                 onPinNote={handlePinNote}
@@ -650,38 +696,20 @@ function App() {
                   <div className="filter panel">
                     <button onClick={newNote}>New Markdown note</button>
                     <button onClick={() => setPop("search")}>
-                      Search notes <kbd>⌘ K</kbd>
+                      Search notes <kbd>⌘ F</kbd>
                     </button>
                     <button onClick={folder}>Choose notes folder…</button>
-                    <label>
-                      View
-                      <select
-                        aria-label="View"
-                        value={mode}
-                        onChange={(e) => {
-                          setMode(e.target.value);
-                          setPop("");
-                        }}
-                      >
-                        <option>2D</option>
-                        <option>3D</option>
-                      </select>
-                    </label>
                     <button
                       onClick={() => {
-                        setZoom(1);
                         setReset(reset + 1);
-                        setFocus(null);
                         setPop("");
                       }}
                     >
                       Fit map
                     </button>
-                    {mode === "2D" && !overview && (
-                      <button onClick={() => void handleAutoPlaceKings()}>
-                        Auto place pinned notes
-                      </button>
-                    )}
+                    <button onClick={() => void handleAutoPlaceKings()}>
+                      Auto place pinned notes
+                    </button>
                     <button onClick={() => void handleRebuildCache()}>
                       Rebuild semantic cache
                     </button>
@@ -704,18 +732,6 @@ function App() {
                         {String(l)}
                       </label>
                     ))}
-                    <select
-                      aria-label="Date range"
-                      value={mode === "2D" && range === 0 ? -1 : range}
-                      onChange={(e) => setRange(+e.target.value)}
-                    >
-                      <option value="-1">
-                        {mode === "2D" ? "All dates" : "Selected day"}
-                      </option>
-                      {mode === "3D" && <option value="0">All time</option>}
-                      <option value="7">Last 7 days</option>
-                      <option value="30">Last 30 days</option>
-                    </select>
                     <small className="engine-meta">
                       Engine: {engineInfo.modelRevision}
                     </small>
@@ -801,6 +817,18 @@ function App() {
                         Equilibrium spacing between fixed king notes
                       </small>
                     </label>
+                    <div className="erase-section">
+                      <button
+                        className="erase-trigger"
+                        disabled={!ready || !all.length}
+                        onClick={() => {
+                          setEraseError("");
+                          eraseDialog.current?.showModal();
+                        }}
+                      >
+                        <Trash2 size={14} /> Erase all notes in this Space…
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
@@ -816,10 +844,34 @@ function App() {
         >
           Write a note… <kbd aria-hidden="true">Enter</kbd>
         </button>
+        <dialog
+          ref={eraseDialog}
+          className="discard-note erase-dialog"
+          aria-labelledby="erase-title"
+          aria-describedby="erase-message"
+          onCancel={(e) => { if (erasing) e.preventDefault(); }}
+        >
+          <h2 id="erase-title">Erase {all.length === 1 ? "1 note" : `all ${all.length} notes`} from “{space.name}”?</h2>
+          <p id="erase-message">
+            {isTauri() && navigator.userAgent.includes("Mac")
+              ? "This moves the notes and their pin layout to Trash, including notes hidden by filters."
+              : "This permanently deletes all notes and pins, including notes hidden by filters."}
+            {" "}The Space will stay. Other Spaces won’t change.
+          </p>
+          {eraseError && <p role="alert">{eraseError}</p>}
+          <div>
+            <button disabled={erasing} onClick={() => eraseDialog.current?.close()}>
+              Cancel
+            </button>
+            <button disabled={erasing} onClick={() => void eraseAll()}>
+              {erasing ? "Erasing…" : "Erase all notes"}
+            </button>
+          </div>
+        </dialog>
         {pop === "editor" && (
           <Paper
             key={selected}
-            date={date}
+            spaceName={space.name}
             markdown={activeNote?.markdown ?? ""}
             isNew={!activeNote}
             isPinned={Boolean(
@@ -836,65 +888,48 @@ function App() {
           </div>
         )}
       </div>
-      {["history", "search", "folder"].includes(pop) && (
+      {["spaces", "folder"].includes(pop) && (
         <div className="overlay" onClick={() => setPop("")}>
           <div className="modal panel" onClick={(e) => e.stopPropagation()}>
             <div className="modalhead">
-              <b>
-                {pop === "search"
-                  ? "Search notes"
-                  : pop === "history"
-                    ? "Daily history"
-                    : "Local workspace"}
-              </b>
+              <b>{pop === "spaces" ? "Spaces" : "Local workspace"}</b>
               <button title="Close" onClick={() => setPop("")}>
                 <X size={16} />
               </button>
             </div>
-            {pop === "search" ? (
+            {pop === "spaces" ? (
               <>
-                <input
-                  autoFocus
-                  placeholder="Find a thought…"
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    const best = graph.nodes.find((n) =>
-                      n.text
-                        .toLowerCase()
-                        .includes(e.target.value.toLowerCase()),
-                    );
-                    if (best) light(best.id);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && searchResults[0]) {
-                      e.preventDefault();
-                      pick(searchResults[0]);
-                    }
-                  }}
-                />
-                {searchResults.slice(0, 12).map((n) => (
-                  <button className="result" key={n.id} onClick={() => pick(n)}>
-                    {excerpt(n.text)}
-                    <small>{n.date}</small>
+                <form className="new-space" onSubmit={(event) => {
+                  event.preventDefault();
+                  void switchSpace();
+                }}>
+                  <input
+                    autoFocus
+                    aria-label="New Space name"
+                    placeholder="New Space name"
+                    maxLength={64}
+                    value={spaceName}
+                    onChange={(event) => {
+                      setSpaceName(event.target.value);
+                      setSpaceError("");
+                    }}
+                  />
+                  <button disabled={switching || !spaceName.trim()} type="submit">
+                    <Plus size={14} /> Create
                   </button>
-                ))}
-                {!searchResults.length && <p>No matching notes</p>}
-              </>
-            ) : pop === "history" ? (
-              <>
-                <button className="result" onClick={() => go(today)}>
-                  Today
-                </button>
-                <input
-                  aria-label="Choose a day"
-                  type="date"
-                  value={date}
-                  onChange={(e) => e.target.value && go(e.target.value)}
-                />
-                {days.map((d) => (
-                  <button className="result" key={d} onClick={() => go(d)}>
-                    {d} <ChevronRight size={14} />
+                </form>
+                {spaceError && <p role="alert">{spaceError}</p>}
+                {spaces.map((item) => (
+                  <button
+                    className="result space-result"
+                    aria-current={item.dir === dir}
+                    key={item.dir}
+                    disabled={switching}
+                    onClick={() => void switchSpace(item)}
+                  >
+                    <Layers size={15} />
+                    <span>{item.name}</span>
+                    {item.dir === dir && <Check size={15} />}
                   </button>
                 ))}
               </>

@@ -329,10 +329,8 @@ export function isOutreachActionNote(note: AtomicNote): boolean {
 function checkRecipientContext(
   a: AtomicNote,
   b: AtomicNote,
-  dayNotes: AtomicNote[],
+  spaceNotes: AtomicNote[],
 ): ContextAttractionResult | null {
-  if (a.date !== b.date) return null;
-
   const aOutreach = isOutreachActionNote(a);
   const bBare = isBareContactNote(b);
   const bOutreach = isOutreachActionNote(b);
@@ -350,14 +348,12 @@ function checkRecipientContext(
     return null;
   }
 
-  const sameDayOutreach = dayNotes.filter(
-    (n) => n.date === a.date && isOutreachActionNote(n),
-  );
+  const outreach = spaceNotes.filter(isOutreachActionNote);
   const competingCount = Math.max(
     1,
-    sameDayOutreach.some((n) => n.id === outreachNote!.id)
-      ? sameDayOutreach.length
-      : sameDayOutreach.length + 1,
+    outreach.some((n) => n.id === outreachNote!.id)
+      ? outreach.length
+      : outreach.length + 1,
   );
 
   let orderFactor = 1.0;
@@ -484,6 +480,15 @@ function checkSharedReference(
   // Prefer multi-word entity or exact email/handle/domain over single proper noun
   for (const [key, display] of refsA) {
     if (!refsB.has(key)) continue;
+    // Sentence-initial capitalization alone is not evidence of a name.
+    // Keep matches elsewhere in the text and standalone name cards.
+    if (key.startsWith("proper:")) {
+      const initialOnly = (note: AtomicNote) => {
+        const text = noteRawText(note);
+        return text.length > display.length && text.lastIndexOf(display) === 0;
+      };
+      if (initialOnly(a) && initialOnly(b)) continue;
+    }
     if (
       key.startsWith("entity:") ||
       key.startsWith("email:") ||
@@ -525,7 +530,7 @@ function extractTags(note: AtomicNote): string[] {
 function checkSharedTag(
   a: AtomicNote,
   b: AtomicNote,
-  dayNotes: AtomicNote[],
+  spaceNotes: AtomicNote[],
 ): ContextAttractionResult | null {
   const tagsA = extractTags(a);
   if (tagsA.length === 0) return null;
@@ -533,19 +538,18 @@ function checkSharedTag(
   const shared = tagsA.filter((t) => tagsB.has(t));
   if (shared.length === 0) return null;
 
-  const sameDay = dayNotes.filter((n) => n.date === a.date);
   let bestTag = shared[0];
   let bestScore = 0;
 
   for (const tag of shared) {
-    let countOnDay = 0;
-    for (const n of sameDay) {
+    let countInSpace = 0;
+    for (const n of spaceNotes) {
       if (extractTags(n).includes(tag)) {
-        countOnDay++;
+        countInSpace++;
       }
     }
-    countOnDay = Math.max(2, countOnDay);
-    const score = Math.min(0.32, 0.45 / countOnDay);
+    countInSpace = Math.max(2, countInSpace);
+    const score = Math.min(0.32, 0.45 / countInSpace);
     if (score > bestScore) {
       bestScore = score;
       bestTag = tag;
@@ -570,7 +574,7 @@ function checkSharedTag(
 export function computeContextAttraction(
   a: AtomicNote,
   b: AtomicNote,
-  dayNotes: AtomicNote[],
+  spaceNotes: AtomicNote[],
 ): ContextAttractionResult {
   if (a.id === b.id) return { score: 0 };
 
@@ -579,13 +583,13 @@ export function computeContextAttraction(
   const wikilink = checkWikilinkMatch(a, b);
   if (wikilink) candidates.push(wikilink);
 
-  const recipient = checkRecipientContext(a, b, dayNotes);
+  const recipient = checkRecipientContext(a, b, spaceNotes);
   if (recipient) candidates.push(recipient);
 
   const sharedRef = checkSharedReference(a, b);
   if (sharedRef) candidates.push(sharedRef);
 
-  const sharedTag = checkSharedTag(a, b, dayNotes);
+  const sharedTag = checkSharedTag(a, b, spaceNotes);
   if (sharedTag) candidates.push(sharedTag);
 
   if (candidates.length === 0) return { score: 0 };

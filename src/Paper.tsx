@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 
 type Destination = "" | "search";
 type Props = {
-  date: string;
+  spaceName: string;
   markdown: string;
   isNew: boolean;
   isPinned?: boolean;
@@ -16,7 +16,7 @@ type Props = {
 const taskPrefix = /^(\s*[-*+]\s+\[)([ xX])(\]\s+)/;
 
 export default function Paper({
-  date,
+  spaceName,
   markdown,
   isNew,
   isPinned,
@@ -124,7 +124,7 @@ export default function Paper({
         ) {
           e.preventDefault();
           if (!e.repeat) void persist(draft, true);
-        } else if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        } else if ((e.metaKey || e.ctrlKey) && ["f", "k"].includes(e.key.toLowerCase())) {
           e.preventDefault();
           requestClose("search");
         }
@@ -132,7 +132,7 @@ export default function Paper({
     >
       <section className="paper">
         <div className="paper-bar">
-          <time>{date}</time>
+          <span className="paper-space">{spaceName}</span>
           <div>
             <button
               ref={mode}

@@ -7,7 +7,7 @@ import {
   LocalHybridEmbedder,
   prepareModelInput,
 } from "../src/engine/embedder.ts";
-import { DaySimulation, settleKingNodes2D } from "../src/engine/physics2d.ts";
+import { SpaceSimulation, settleKingNodes2D } from "../src/engine/physics2d.ts";
 import { LatticeSemanticEngine } from "../src/engine/semanticEngine.ts";
 import type {
   AtomicNote,
@@ -18,9 +18,11 @@ import {
   clearSemanticCache,
   emptyLayout,
   ensureCaptureOrders,
+  loadLayout,
   loadSemanticCache,
   pinNote,
   pinNotesBatch,
+  saveLayout,
   saveSemanticCache,
   unpinNote,
 } from "../src/layoutStore.ts";
@@ -119,6 +121,54 @@ async function addSequentially(
 }
 
 describe("Lattice Semantic Engine & 2D Physics Verification", () => {
+  it("connects matching notes and kings in a Space across capture dates", async () => {
+    const engine = new LatticeSemanticEngine();
+    const text = "Book Boston train tickets";
+    const notes = [
+      makeNote("a", text),
+      makeNote("b", text, "2026-12-10"),
+      makeNote("c", text),
+      makeNote("d", text, "2026-12-10"),
+    ];
+    const graph = await engine.processNotes(notes);
+    const links = (edges: SemanticEdge[]) =>
+      edges.map(({ source, target }) => [source, target]);
+    const expected = [
+      ["a", "b"], ["a", "c"], ["a", "d"],
+      ["b", "c"], ["b", "d"], ["c", "d"],
+    ];
+    assert.deepEqual(links(graph.edges), expected);
+    assert.deepEqual(links(await engine.computeKingEdges(notes)), expected);
+    assert.equal(graph.clusters.length, 1);
+    assert.equal(graph.clusters[0].size, 4);
+    assert.ok(graph.clusters.every((c) => !("z" in c.centroid)));
+  });
+
+  it("reads legacy positions while preserving pins and cached embeddings", async () => {
+    const dir = "legacy-layout-test";
+    const note = makeNote("legacy", "Book Boston train tickets");
+    const layout = pinNote(emptyLayout(), note.id, note.date, 32, -15);
+    const original = { ...layout.notes.legacy };
+    Object.assign(layout.notes.legacy, { z: 12 });
+    await saveLayout(dir, layout);
+    const loaded = await loadLayout(dir);
+    assert.deepEqual(loaded.notes.legacy, original);
+
+    const engine = new LatticeSemanticEngine();
+    await engine.processNotes([note]);
+    const cache = engine.exportCache();
+    const position = { x: 5, y: 8, z: 20 };
+    cache.entries.legacy.autoPosition = position;
+    engine.loadCache(cache);
+    assert.deepEqual(engine.exportCache().entries.legacy, {
+      ...cache.entries.legacy,
+      autoPosition: { x: 5, y: 8 },
+    });
+    const graph = await engine.processNotes([note], loaded);
+    assert.equal(graph.nodes[0].pinned, true);
+    assert.deepEqual(graph.nodes[0].position, { x: 32, y: -15 });
+  });
+
   it("Test 1 — Four-Card Physics Prototype (Section 6.1)", async () => {
     const engine = new LatticeSemanticEngine();
     const coldmail = makeNote("n1", "write coldmail");
@@ -428,7 +478,7 @@ describe("Lattice Semantic Engine & 2D Physics Verification", () => {
       .filter((n) => n.id !== "m4")
       .map((n) =>
         n.id === "m1"
-          ? { ...n, pinned: true, position: { x: 0, y: 0, z: 0 } }
+          ? { ...n, pinned: true, position: { x: 0, y: 0 } }
           : n,
       );
     const unpinnedAddResult = await engine.onNoteAdded(
@@ -463,7 +513,7 @@ describe("Lattice Semantic Engine & 2D Physics Verification", () => {
       { id: "u1", x: 0, y: 0, width: 52, height: 28, isNew: false },
       { id: "u2", x: 34, y: 0, width: 52, height: 28, isNew: true },
     ];
-    const pushSim = new DaySimulation(unlinkedNodes, [], {
+    const pushSim = new SpaceSimulation(unlinkedNodes, [], {
       activeIds: new Set(["u1", "u2"]),
       collisionStrength: 0.24,
       damping: 0.76,
@@ -485,7 +535,7 @@ describe("Lattice Semantic Engine & 2D Physics Verification", () => {
       { id: "l1", x: -100, y: 0, width: 52, height: 28, isNew: false },
       { id: "l2", x: 100, y: 0, width: 52, height: 28, isNew: true },
     ];
-    const pullSim = new DaySimulation(
+    const pullSim = new SpaceSimulation(
       linkedNodes,
       [{ source: "l1", target: "l2", similarity: 0.3 }],
       {
@@ -513,7 +563,7 @@ describe("Lattice Semantic Engine & 2D Physics Verification", () => {
       { id: "s1", x: -10, y: 0, width: 52, height: 28, isNew: false },
       { id: "s2", x: 10, y: 0, width: 52, height: 28, isNew: true },
     ];
-    const pushSim = new DaySimulation(pushNodes, [], {
+    const pushSim = new SpaceSimulation(pushNodes, [], {
       mode: "space",
       activeIds: new Set(["s1", "s2"]),
     });
@@ -550,7 +600,7 @@ describe("Lattice Semantic Engine & 2D Physics Verification", () => {
       { id: "p1", x: -100, y: 0, width: 52, height: 28, isNew: false },
       { id: "p2", x: 100, y: 0, width: 52, height: 28, isNew: true },
     ];
-    const pullSim = new DaySimulation(
+    const pullSim = new SpaceSimulation(
       pullNodes,
       [{ source: "p1", target: "p2", similarity: 0.45 }],
       { mode: "space", activeIds: new Set(["p1", "p2"]) },
@@ -584,7 +634,7 @@ describe("Lattice Semantic Engine & 2D Physics Verification", () => {
     );
 
     // 3. 120Hz (dtScale = 0.5 x 240 steps) matches 60Hz (dtScale = 1.0 x 120 steps) within < 3 units.
-    const sim60 = new DaySimulation(
+    const sim60 = new SpaceSimulation(
       [
         { id: "a", x: -90, y: 0, width: 52, height: 28, isNew: false },
         { id: "b", x: 90, y: 0, width: 52, height: 28, isNew: true },
@@ -592,7 +642,7 @@ describe("Lattice Semantic Engine & 2D Physics Verification", () => {
       [{ source: "a", target: "b", similarity: 0.5 }],
       { mode: "space", activeIds: new Set(["a", "b"]) },
     );
-    const sim120 = new DaySimulation(
+    const sim120 = new SpaceSimulation(
       [
         { id: "a", x: -90, y: 0, width: 52, height: 28, isNew: false },
         { id: "b", x: 90, y: 0, width: 52, height: 28, isNew: true },
@@ -614,15 +664,15 @@ describe("Lattice Semantic Engine & 2D Physics Verification", () => {
     const engine = new LatticeSemanticEngine();
     const k1 = makeNote("k1", "Book Boston train", TEST_DATE, {
       pinned: true,
-      position: { x: -220, y: 120, z: 0 },
+      position: { x: -220, y: 120 },
     });
     const k2 = makeNote("k2", "Last train home", TEST_DATE, {
       pinned: true,
-      position: { x: 220, y: -130, z: 0 },
+      position: { x: 220, y: -130 },
     });
     const k3 = makeNote("k3", "Buy coffee filters", TEST_DATE, {
       pinned: true,
-      position: { x: 0, y: 10, z: 0 },
+      position: { x: 0, y: 10 },
     });
     const f1 = makeNote("f1", "kk3973@columbia.edu", TEST_DATE, {
       pinned: false,
@@ -671,7 +721,7 @@ describe("Lattice Semantic Engine & 2D Physics Verification", () => {
       };
     });
 
-    const sim = new DaySimulation(simNodes, graph.edges, {
+    const sim = new SpaceSimulation(simNodes, graph.edges, {
       mode: "space",
       kingAutoPlace: { kingIds, kingEdges },
     });
@@ -741,7 +791,7 @@ describe("Lattice Semantic Engine & 2D Physics Verification", () => {
         { id: "n3", x: 0, y: 75, width: 52, height: 28, isNew: false },
       ];
       const edges = [{ source: "n1", target: "n2", similarity: 0.55 }];
-      const sim = new DaySimulation(nodes, edges, {
+      const sim = new SpaceSimulation(nodes, edges, {
         mode: "instant",
         nodeDistanceScale: scale,
         rebalanceSpacing: true,

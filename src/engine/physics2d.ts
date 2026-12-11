@@ -51,13 +51,13 @@ export interface PhysicsOptions {
 }
 
 export const SPACE_PHYSICS_DEFAULTS = {
-  stiffness: 0.0018,
+  stiffness: 0.0045,
   damping: 0.944,
   maxStep: 2.3,
-  repulsionRange: 135,
+  repulsionRange: 168,
   repulsionStrength: 0.14,
   overlapStiffness: 0.0042,
-  existingAnchor: 0.0004,
+  existingAnchor: 0.00012,
   newAnchor: 0,
   minTicks: 40,
   settleSpeed: 0.012,
@@ -67,9 +67,9 @@ export const SPACE_PHYSICS_DEFAULTS = {
 const DEFAULT_GAP = 14;
 const DEFAULT_EXTRA_SPACE = 38;
 const DEFAULT_STIFFNESS = 0.14;
-const DEFAULT_EXISTING_ANCHOR = 0.045;
+const DEFAULT_EXISTING_ANCHOR = 0.012;
 const DEFAULT_NEW_ANCHOR = 0;
-const DEFAULT_REPULSION_RANGE = 125;
+const DEFAULT_REPULSION_RANGE = SPACE_PHYSICS_DEFAULTS.repulsionRange;
 const DEFAULT_REPULSION_STRENGTH = 11;
 const DEFAULT_DAMPING = 0.72;
 const DEFAULT_COLLISION_STRENGTH = 1;
@@ -371,7 +371,7 @@ export function seedPosition(
  * Combines semantic springs, short-range repulsion, remembered anchors,
  * active-neighborhood gating, and iterative AABB collision resolution.
  */
-export class DaySimulation {
+export class SpaceSimulation {
   nodes: PhysicsCardNode[];
   edges: PhysicsEdge[];
   activeIds?: Set<string>;
@@ -397,8 +397,8 @@ export class DaySimulation {
   private maxTicks: number;
   private linkedPairs: Set<string>;
   private pinnedLinkedFloatingIds: Set<string>;
-  private dayCenterX: number;
-  private dayCenterY: number;
+  private spaceCenterX: number;
+  private spaceCenterY: number;
   private kingAutoPlace?: KingAutoPlaceConfig;
   private kingDistanceScale: number;
   private kingGap: number;
@@ -443,8 +443,8 @@ export class DaySimulation {
       dxSum += n.x;
       dySum += n.y;
     }
-    this.dayCenterX = this.nodes.length >= 2 ? dxSum / this.nodes.length : 0;
-    this.dayCenterY = this.nodes.length >= 2 ? dySum / this.nodes.length : 0;
+    this.spaceCenterX = this.nodes.length >= 2 ? dxSum / this.nodes.length : 0;
+    this.spaceCenterY = this.nodes.length >= 2 ? dySum / this.nodes.length : 0;
 
     this.nodeDistanceScale = clamp(options.nodeDistanceScale ?? 1, 0.4, 3.0);
     this.rebalanceSpacing = Boolean(options.rebalanceSpacing);
@@ -649,166 +649,79 @@ export class DaySimulation {
       prevY[i] = this.nodes[i].y;
     }
 
-    // 1. Semantic springs.
-    if (this.kingAutoPlace) {
-      const kingIds = this.kingAutoPlace.kingIds;
-      for (const edge of this.kingAutoPlace.kingEdges) {
-        if (edge.similarity <= 0) continue;
+    // 1. A strong match docks close to the card boundary. A marginal one
+    // stays farther away and has much less leverage across a crowded Space.
+    const kings = this.kingAutoPlace;
+    const springs = (edges: PhysicsEdge[], kingPairs: boolean) => {
+      for (const edge of edges) {
         const i = indexById.get(edge.source);
         const j = indexById.get(edge.target);
-        if (i === undefined || j === undefined) continue;
-        const ni = this.nodes[i];
-        const nj = this.nodes[j];
-        if (!kingIds.has(ni.id) || !kingIds.has(nj.id)) continue;
+        if (i === undefined || j === undefined || edge.similarity <= 0) continue;
+        const a = this.nodes[i], b = this.nodes[j];
+        const kingA = kings?.kingIds.has(a.id);
+        const kingB = kings?.kingIds.has(b.id);
+        if (Boolean(kingA && kingB) !== kingPairs) continue;
 
-        const aij = clamp(edge.similarity, 0, 1);
-        const { d, ux, uy } = unitVector(ni.x, ni.y, nj.x, nj.y, ni.id, nj.id);
-        const bij = directionalAllowance(ni, nj, ux, uy, this.kingGap);
-        const preferred =
-          bij + (18 + 48 * (1 - aij)) * this.kingDistanceScale;
+        const score = clamp(edge.similarity, 0, 1);
+        const { d, ux, uy } = unitVector(a.x, a.y, b.x, b.y, a.id, b.id);
+        const allowance = directionalAllowance(a, b, ux, uy, kingPairs ? this.kingGap : this.gap);
+        const spacing = kingPairs ? 48 * this.kingDistanceScale : this.extraSpace;
+        const preferred = allowance + spacing * (0.15 + 3 * Math.exp(-4.5 * score));
         const delta = d - preferred;
-        const mag =
-          this.mode === "space"
-            ? 0.0022 * (0.5 + 0.5 * aij) * (120 * Math.tanh(delta / 120))
-            : 0.14 * (0.5 + 0.5 * aij) * delta;
-        const sx = mag * ux;
-        const sy = mag * uy;
-        fx[i] += sx;
-        fy[i] += sy;
-        fx[j] -= sx;
-        fy[j] -= sy;
-      }
-
-      for (const edge of this.edges) {
-        const i = indexById.get(edge.source);
-        const j = indexById.get(edge.target);
-        if (i === undefined || j === undefined) continue;
-        const ni = this.nodes[i];
-        const nj = this.nodes[j];
-        const kingI = kingIds.has(ni.id);
-        const kingJ = kingIds.has(nj.id);
-        if (kingI && kingJ) continue;
-
-        const aij = clamp(edge.similarity, 0, 1);
-        const { d, ux, uy } = unitVector(ni.x, ni.y, nj.x, nj.y, ni.id, nj.id);
-        const bij = directionalAllowance(ni, nj, ux, uy, this.gap);
-        const preferred = bij + this.extraSpace * (1 - aij);
-        const delta = d - preferred;
-        const mag =
-          this.mode === "space"
-            ? this.stiffness * (0.45 + 0.55 * aij) * (110 * Math.tanh(delta / 110))
-            : this.stiffness * (0.35 + 0.65 * aij) * delta;
-        const sx = mag * ux;
-        const sy = mag * uy;
-        if (!kingI) {
-          fx[i] += sx;
-          fy[i] += sy;
+        const gain = score * score / (score * score + 0.22 ** 2);
+        const stiffness = kingPairs && this.mode === "space" ? 0.0022 : this.stiffness;
+        const limit = this.mode === "space" ? 120 : 220;
+        const force = stiffness * gain * limit * Math.tanh(delta / limit);
+        if (kingPairs || !kingA) {
+          fx[i] += force * ux;
+          fy[i] += force * uy;
         }
-        if (!kingJ) {
-          fx[j] -= sx;
-          fy[j] -= sy;
+        if (kingPairs || !kingB) {
+          fx[j] -= force * ux;
+          fy[j] -= force * uy;
         }
       }
-    } else {
-      for (const edge of this.edges) {
-        const i = indexById.get(edge.source);
-        const j = indexById.get(edge.target);
-        if (i === undefined || j === undefined) continue;
+    };
+    if (kings) springs(kings.kingEdges, true);
+    springs(this.edges, false);
 
-        const ni = this.nodes[i];
-        const nj = this.nodes[j];
-        const aij = clamp(edge.similarity, 0, 1);
-        const { d, ux, uy } = unitVector(ni.x, ni.y, nj.x, nj.y, ni.id, nj.id);
-        const bij = directionalAllowance(ni, nj, ux, uy, this.gap);
-        const preferred = bij + this.extraSpace * (1 - aij);
-        const delta = d - preferred;
-        let mag: number;
-        if (this.mode === "space") {
-          const effDelta = 110 * Math.tanh(delta / 110);
-          const springGain = this.stiffness * (0.45 + 0.55 * aij);
-          mag = springGain * effDelta;
-        } else {
-          const springGain = this.stiffness * (0.35 + 0.65 * aij);
-          mag = springGain * delta;
-        }
-        const sx = mag * ux;
-        const sy = mag * uy;
-
-        fx[i] += sx;
-        fy[i] += sy;
-        fx[j] -= sx;
-        fy[j] -= sy;
-      }
-    }
-
-    // 2. Distance-limited short-range repulsion (unlinked pairs only so
-    // repulsion does not fight semantic springs on linked pairs).
+    // 2. Separate unrelated neighbors by free space between card boundaries.
+    // Wide cards need the same breathing room as narrow cards.
     for (let i = 0; i < count; i++) {
-      const ni = this.nodes[i];
-      const kingI = Boolean(this.kingAutoPlace?.kingIds.has(ni.id));
+      const a = this.nodes[i];
+      const kingA = kings?.kingIds.has(a.id);
       for (let j = i + 1; j < count; j++) {
         if (!canMove[i] && !canMove[j]) continue;
-        const nj = this.nodes[j];
-        const kingJ = Boolean(this.kingAutoPlace?.kingIds.has(nj.id));
-        const pairKey =
-          ni.id < nj.id ? `${ni.id}::${nj.id}` : `${nj.id}::${ni.id}`;
-
-        if (this.kingAutoPlace) {
-          if (kingI && kingJ) {
-            if (this.kingLinkedPairs.has(pairKey)) continue;
-            const { d, ux, uy } = unitVector(ni.x, ni.y, nj.x, nj.y, ni.id, nj.id);
-            const bij = directionalAllowance(ni, nj, ux, uy, this.kingGap);
-            const cutoff = bij + 220 * this.kingDistanceScale;
-            if (d < cutoff) {
-              const t = 1 - d / cutoff;
-              const repel = (this.mode === "space" ? 0.24 : 12) * t * t;
-              const rx = repel * ux;
-              const ry = repel * uy;
-              fx[i] -= rx;
-              fy[i] -= ry;
-              fx[j] += rx;
-              fy[j] += ry;
-            }
-            continue;
-          }
-          if (this.linkedPairs.has(pairKey)) continue;
-          const { d, ux, uy } = unitVector(ni.x, ni.y, nj.x, nj.y, ni.id, nj.id);
-          const bij = directionalAllowance(ni, nj, ux, uy, this.gap);
-          const cutoff = bij + this.repulsionRange;
-          if (d < cutoff) {
-            const t = 1 - d / cutoff;
-            const repel = this.repulsionStrength * t * t;
-            const rx = repel * ux;
-            const ry = repel * uy;
-            if (!kingI && !kingJ) {
-              fx[i] -= rx;
-              fy[i] -= ry;
-              fx[j] += rx;
-              fy[j] += ry;
-            } else if (!kingI) {
-              fx[i] -= rx * 2;
-              fy[i] -= ry * 2;
-            } else if (!kingJ) {
-              fx[j] += rx * 2;
-              fy[j] += ry * 2;
-            }
-          }
-          continue;
+        const b = this.nodes[j];
+        const kingB = kings?.kingIds.has(b.id);
+        const kingPair = kingA && kingB;
+        const range = kingPair ? 220 * this.kingDistanceScale : this.repulsionRange;
+        const gap = kingPair ? this.kingGap : this.gap;
+        // Reject distant pairs before building keys or normalizing vectors.
+        if (
+          Math.abs(a.x - b.x) >= (a.width + b.width) / 2 + gap + range ||
+          Math.abs(a.y - b.y) >= (a.height + b.height) / 2 + gap + range
+        ) continue;
+        const key = a.id < b.id ? `${a.id}::${b.id}` : `${b.id}::${a.id}`;
+        if ((kingPair ? this.kingLinkedPairs : this.linkedPairs).has(key)) continue;
+        const { d, ux, uy } = unitVector(a.x, a.y, b.x, b.y, a.id, b.id);
+        const allowance = directionalAllowance(a, b, ux, uy, gap);
+        const clearance = Math.max(0, d - allowance);
+        if (clearance >= range) continue;
+        const strength = kingPair
+          ? (this.mode === "space" ? 0.24 : 12)
+          : this.repulsionStrength;
+        const force = strength * (1 - clearance / range) ** 2;
+        // During Auto place, floating cards yield to kings.
+        const pushA = kingPair || !kingB ? force : 2 * force;
+        const pushB = kingPair || !kingA ? force : 2 * force;
+        if (kingPair || !kingA) {
+          fx[i] -= pushA * ux;
+          fy[i] -= pushA * uy;
         }
-
-        if (this.linkedPairs.has(pairKey)) continue;
-        const { d, ux, uy } = unitVector(ni.x, ni.y, nj.x, nj.y, ni.id, nj.id);
-        const bij = directionalAllowance(ni, nj, ux, uy, this.gap);
-        const cutoff = bij + this.repulsionRange;
-        if (d < cutoff) {
-          const t = 1 - d / cutoff;
-          const repel = this.repulsionStrength * t * t;
-          const rx = repel * ux;
-          const ry = repel * uy;
-          fx[i] -= rx;
-          fy[i] -= ry;
-          fx[j] += rx;
-          fy[j] += ry;
+        if (kingPair || !kingB) {
+          fx[j] += pushB * ux;
+          fy[j] += pushB * uy;
         }
       }
     }
@@ -922,8 +835,8 @@ export class DaySimulation {
         if (!this.pinnedLinkedFloatingIds.has(ni.id)) {
           const centerK =
             (this.mode === "space" ? 0.00026 : 0.014) / this.nodeDistanceScale;
-          fx[i] += centerK * (this.dayCenterX - ni.x);
-          fy[i] += centerK * (this.dayCenterY - ni.y);
+          fx[i] += centerK * (this.spaceCenterX - ni.x);
+          fy[i] += centerK * (this.spaceCenterY - ni.y);
         }
         continue;
       }
@@ -1108,7 +1021,7 @@ export class DaySimulation {
  * Seeds any unplaced (`!hasSavedPosition`) nodes in input order and runs
  * Settled Gravity until convergence or `maxTicks`.
  */
-export function settleDay2D(
+export function settleSpace2D(
   nodes: readonly PhysicsCardNode[],
   edges: readonly PhysicsEdge[],
   options: PhysicsOptions = {},
@@ -1132,20 +1045,20 @@ export function settleDay2D(
     }
   }
 
-  const sim = new DaySimulation(working, [...edges], options);
+  const sim = new SpaceSimulation(working, [...edges], options);
   return sim.settleAll(options.maxTicks);
 }
 
 export function settleKingNodes2D(
   nodes: readonly PhysicsCardNode[],
-  dayEdges: readonly PhysicsEdge[],
+  spaceEdges: readonly PhysicsEdge[],
   kingIds: Set<string>,
   kingEdges: readonly PhysicsEdge[],
   options: PhysicsOptions = {},
 ): { nodes: PhysicsCardNode[]; settled: boolean; ticks: number } {
-  const sim = new DaySimulation(
+  const sim = new SpaceSimulation(
     nodes.map((n) => ({ ...n })),
-    [...dayEdges],
+    [...spaceEdges],
     {
       mode: "space",
       ...options,

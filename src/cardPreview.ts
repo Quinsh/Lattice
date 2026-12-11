@@ -23,7 +23,7 @@ function* wrapLines(text: string) {
   }
 }
 
-export function calendarPreview(text: string) {
+export function cardPreview(text: string) {
   const lines: string[] = [];
   let lastLine: string[] = [];
   for (const line of wrapLines(text)) {

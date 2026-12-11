@@ -92,7 +92,6 @@ function normalizeLayout(raw: unknown): WorkspaceLayoutFile {
           : 0,
       ...(typeof rec.x === "number" && Number.isFinite(rec.x) ? { x: rec.x } : {}),
       ...(typeof rec.y === "number" && Number.isFinite(rec.y) ? { y: rec.y } : {}),
-      ...(typeof rec.z === "number" && Number.isFinite(rec.z) ? { z: rec.z } : {}),
     };
   }
   const minNext = maxCaptureOrder(notes) + 1;
@@ -195,7 +194,6 @@ export function ensureCaptureOrders(
         ? {
             x: note.position.x,
             y: note.position.y,
-            z: note.position.z,
           }
         : {}),
     };

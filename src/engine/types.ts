@@ -1,4 +1,4 @@
-export type Point = { x: number; y: number; z: number };
+export type Point = { x: number; y: number };
 
 export type CardDimensions = { width: number; height: number };
 
@@ -53,7 +53,6 @@ export interface NoteLayoutRecord {
   date: string;
   x?: number;
   y?: number;
-  z?: number;
   pinned: boolean;
   captureOrder: number;
   createdAt: number;
@@ -90,7 +89,6 @@ export interface SemanticEngineConfig {
   similarityThreshold?: number;
   maxNominationsPerNote: number;
   enableContextRules: boolean;
-  enableCrossDayLinks: boolean;
 }
 
 export interface SemanticGraphResult {
@@ -108,7 +106,6 @@ export interface PhysicsSpacingSettings {
 
 export interface AutoPlaceRequest {
   seq: number;
-  date: string;
   kingIds: string[];
   kingEdges: SemanticEdge[];
   kingDistance?: number;

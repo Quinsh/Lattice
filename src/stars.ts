@@ -9,7 +9,6 @@ export function createStars(count: number) {
     id,
     x: sample(id, 0),
     y: sample(id, 1),
-    z: sample(id, 2),
     dx: 0,
     dy: 0,
     depth: sample(id, 3),

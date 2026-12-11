@@ -2,13 +2,11 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { toString } from "mdast-util-to-string";
 import type { Nodes } from "mdast";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { samples } from "./engine/semanticEngine.ts";
 import type { AtomicNote } from "./engine/types.ts";
 
-const memoryDays = new Map<string, string>();
-export function day(offset = 0, base = new Date()) {
-  const d = new Date(base);
-  d.setDate(d.getDate() + offset);
+const memoryFiles = new Map<string, string>();
+export function day() {
+  const d = new Date();
   return [
     d.getFullYear(),
     String(d.getMonth() + 1).padStart(2, "0"),
@@ -16,19 +14,6 @@ export function day(offset = 0, base = new Date()) {
   ].join("-");
 }
 export type Files = Record<string, string>;
-export function seed() {
-  const f: Files = {};
-  for (let i = 0; i < 9; i++) {
-    f[day(-i)] = samples
-      .map(
-        (s, c) => (c === 2 ? (i % 3 === 1 ? "- [x] " : "- [ ] ") : "- ") + s[i],
-      )
-      .join("\n");
-  }
-  f[day()] +=
-    "\n- A slower start leaves room to think.\n- [ ] Outline tomorrow’s priorities";
-  return f;
-}
 function multilineText(node: Nodes): string {
   if (node.type === "break") return "\n";
   if (!("children" in node)) return toString(node);
@@ -100,11 +85,15 @@ function hasLocalStorage(): boolean {
   );
 }
 
+function notesKey(dir: string) {
+  return dir ? "lattice-notes:" + dir : "lattice-days";
+}
+
 export async function load(dir: string) {
   if (isTauri()) return invoke<Files>("read_days", { dir });
   const raw = hasLocalStorage()
-    ? localStorage.getItem("lattice-days")
-    : memoryDays.get(dir);
+    ? localStorage.getItem(notesKey(dir))
+    : memoryFiles.get(dir);
   return raw ? (JSON.parse(raw) as Files) : {};
 }
 export async function save(dir: string, date: string, body: string) {
@@ -114,9 +103,25 @@ export async function save(dir: string, date: string, body: string) {
     f[date] = body;
     const serialized = JSON.stringify(f);
     if (hasLocalStorage()) {
-      localStorage.setItem("lattice-days", serialized);
+      localStorage.setItem(notesKey(dir), serialized);
     } else {
-      memoryDays.set(dir, serialized);
+      memoryFiles.set(dir, serialized);
     }
   }
+}
+
+// The desktop command verifies the snapshot before moving notes and layout together.
+export async function eraseSpaceNotes(dir: string, expected: Files) {
+  if (isTauri()) {
+    await invoke("erase_space_notes", { dir, expected });
+    return;
+  }
+  const current = await load(dir);
+  const ids = Object.keys(current);
+  if (!ids.length || ids.length !== Object.keys(expected).length ||
+      ids.some((id) => current[id] !== expected[id])) {
+    throw new Error("Notes changed. Reopen this Space and try again.");
+  }
+  if (hasLocalStorage()) localStorage.removeItem(notesKey(dir));
+  else memoryFiles.delete(dir);
 }
