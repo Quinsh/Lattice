@@ -506,16 +506,28 @@ header,
   padding-left: 84px;
 }
 .datebutton,
-.more {
+.more,
+.settings-trigger {
   color: #a3a3ad;
   font-size: 11px;
   letter-spacing: 0.02em;
   padding: 6px 8px;
   border-radius: 7px;
 }
-.more {
+.more,
+.settings-trigger {
   display: grid;
   place-items: center;
+}
+.header-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.settings-trigger[aria-expanded="true"] {
+  background: #ffffff13;
+  color: var(--text);
 }
 .workspace,
 .space,
@@ -545,6 +557,11 @@ header,
 .threads line {
   stroke: #aeb0c2;
   stroke-width: 0.65;
+  transition: stroke-opacity 0.8s ease;
+}
+.threads line.king-thread {
+  stroke: #d4d7ea;
+  stroke-width: 0.9;
 }
 .glassnote {
   position: absolute;
@@ -734,12 +751,141 @@ header,
   text-overflow: ellipsis;
 }
 .calendar-map .glassnote {
+  left: 0;
+  top: 0;
   width: max-content;
   justify-content: flex-start;
   gap: 2px;
   padding: 3px 12px 8px;
   border-radius: 8px;
   --type: 14px;
+  touch-action: none;
+  user-select: none;
+  will-change: transform;
+}
+.calendar-map .glassnote.pinned {
+  border-color: #ffffff38;
+  border-top-color: #ffffff5c;
+}
+.calendar-map .glassnote.dragging {
+  cursor: grabbing;
+  border-color: #ffffff78;
+  box-shadow: 0 10px 28px #0008;
+  z-index: 4;
+}
+.card-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pin-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tone, #c7ccde);
+  opacity: 0.72;
+  box-shadow: 0 0 6px var(--tone, #c7ccde);
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+.glassnote:hover .pin-dot,
+.glassnote:focus-visible .pin-dot {
+  opacity: 1;
+  transform: scale(1.25);
+}
+.unpin-note {
+  margin-right: auto;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+.engine-meta {
+  padding: 4px 8px 2px;
+  color: var(--muted);
+  font: 10px/1.4 Menlo, monospace;
+}
+.settings-panel {
+  position: absolute;
+  z-index: 3;
+  right: 18px;
+  top: 46px;
+  width: 268px;
+  padding: 14px;
+  border-radius: 12px;
+  display: grid;
+  gap: 14px;
+  font-size: 12px;
+  box-shadow: 0 14px 48px #0007;
+}
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.settings-head b {
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--text);
+}
+.settings-head > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.settings-head button {
+  padding: 4px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+.settings-reset {
+  font-size: 11px;
+  padding: 3px 7px !important;
+  border: 1px solid var(--line);
+}
+.setting-group {
+  display: grid;
+  gap: 6px;
+}
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--body);
+}
+.setting-value {
+  color: #c7ccde;
+  font: 11px/1 Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.setting-hint {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.settings-panel input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: #ffffff1f;
+  outline: none;
+  cursor: pointer;
+}
+.settings-panel input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #d9dde9;
+  border: 1px solid #ffffff70;
+  box-shadow: 0 0 8px #c7ccde55;
+  cursor: grab;
+}
+.settings-panel input[type="range"]::-webkit-slider-thumb:active {
+  cursor: grabbing;
+  transform: scale(1.1);
 }
 .calendar-map .cardtext {
   max-height: none;
@@ -958,8 +1104,11 @@ header,
 header.calendar-header {
   justify-content: flex-start;
 }
-.calendar-header .more {
+.calendar-header .header-actions {
   margin-left: auto;
+}
+.calendar-header .more {
+  margin-left: 0;
 }
 .calendar-header .datebutton {
   padding-inline: 4px;
@@ -1031,6 +1180,50 @@ header.calendar-header {
   border-left: 1px solid var(--line);
   margin-left: 8px;
   padding: 3px 12px;
+}
+.auto-place-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  border-left: 1px solid var(--line);
+  margin-left: 4px;
+  padding: 3px 12px;
+  border-radius: 0 7px 7px 0;
+}
+.auto-place-button.active {
+  color: #e4e6f0;
+}
+.king-indicator {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+  transition: opacity 0.2s ease, box-shadow 0.2s ease;
+}
+.king-indicator.ready {
+  background: #c7ccde;
+  opacity: 0.9;
+  box-shadow: 0 0 6px #c7ccde;
+}
+.auto-place-button.active .king-indicator {
+  background: #e4e6f0;
+  opacity: 1;
+  box-shadow: 0 0 8px #e4e6f0;
+  animation: king-pulse 1.2s ease-in-out infinite;
+}
+@keyframes king-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  50% {
+    transform: scale(1.35);
+    opacity: 1;
+  }
 }
 .cell-target {
   position: absolute;

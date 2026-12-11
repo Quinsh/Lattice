@@ -5,7 +5,9 @@ import {
   type TopicCluster,
   type AtomicNote,
   type SemanticEdge,
+  type AutoPlaceRequest,
 } from "./engine/semanticEngine";
+
 export type MapProps = {
   clusters: TopicCluster[];
   nodes: AtomicNote[];
@@ -16,9 +18,21 @@ export type MapProps = {
   stars: boolean;
   zoom: number;
   reset: number;
+  nodeDistance?: number;
+  kingDistance?: number;
   pick: (n: AtomicNote) => void;
+  onPinNote?: (id: string, date: string, x: number, y: number) => void;
+  onUnpinNote?: (id: string) => void;
+  onPositionsSettled?: (positions: Record<string, { x: number; y: number }>) => void;
+  autoPlaceRequest?: AutoPlaceRequest | null;
+  onKingAutoPlaceSettled?: (
+    kingUpdates: Array<{ id: string; date: string; x: number; y: number }>,
+    autoPositions: Record<string, { x: number; y: number }>,
+  ) => void;
 };
+
 export const Space3D = lazy(() => import("./Space3D"));
+
 export function Graph(
   p: MapProps & {
     mode: string;

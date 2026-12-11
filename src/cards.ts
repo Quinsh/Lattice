@@ -1,7 +1,35 @@
 import type { AtomicNote } from "./engine/semanticEngine";
+import { calendarPreview } from "./calendarPreview.ts";
 
 export const cardSize = 68;
 type SizedNote = AtomicNote & { width?: number; height?: number };
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * Estimates engine-unit card dimensions from note text before DOM measurement,
+ * matching `.calendar-map .glassnote` preview wrapping scaled by `1 / 2`.
+ */
+export function estimateCardDimensions(text: string): {
+  width: number;
+  height: number;
+} {
+  const preview = calendarPreview(text);
+  const lines = preview ? preview.split("\n") : [""];
+  let maxCols = 0;
+  for (const line of lines) {
+    let cols = 0;
+    for (const _ of graphemes.segment(line)) cols++;
+    if (cols > maxCols) maxCols = cols;
+  }
+  const lineCount = Math.max(1, lines.length);
+  const pxWidth = Math.max(56, Math.min(360, maxCols * 7.5 + 32));
+  const pxHeight = Math.max(52, Math.min(280, lineCount * 22 + 34));
+  return {
+    width: pxWidth / 2,
+    height: pxHeight / 2,
+  };
+}
 
 // Keep each note near its engine coordinate while leaving room for its text.
 export function spaceCards<T extends SizedNote>(notes: T[]) {

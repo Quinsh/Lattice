@@ -2,7 +2,10 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { toString } from "mdast-util-to-string";
 import type { Nodes } from "mdast";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { samples, type AtomicNote } from "./engine/semanticEngine";
+import { samples } from "./engine/semanticEngine.ts";
+import type { AtomicNote } from "./engine/types.ts";
+
+const memoryDays = new Map<string, string>();
 export function day(offset = 0, base = new Date()) {
   const d = new Date(base);
   d.setDate(d.getDate() + offset);
@@ -41,20 +44,26 @@ function multilineText(node: Nodes): string {
 }
 
 function documentNote(id: string, markdown: string): AtomicNote {
-  const firstTask = /^\s*[-*+]\s+\[([ xX])\]\s+/.exec(markdown);
+  const firstTask = /^\s*[-*+]\s+\[([ xX])\](?:\s+|$)/.exec(markdown);
   const document = fromMarkdown(markdown);
   const plain = document.children
     .map((block) => toString(block))
     .join(" ")
-    .replace(/^\[[ xX]\]\s+/, "")
+    .replace(/^\[[ xX]\](?:\s+|$)/, "")
     .replace(/\s+/g, " ")
+    .trim();
+  const fallback = markdown
+    .replace(/^\s*[-*+]\s+\[[ xX]\](?:\s+|$)/, "")
+    .trim();
+  const preview = multilineText(document)
+    .trim()
+    .replace(/^\[[ xX]\](?:\s+|$)/, "")
     .trim();
   return {
     id,
     date: id.slice(0, 10),
-    text: plain || markdown.trim() || "Untitled note",
-    previewText:
-      multilineText(document).trim().replace(/^\[[ xX]\]\s+/, "") || undefined,
+    text: plain || fallback || "Untitled note",
+    previewText: preview || undefined,
     markdown,
     isTask: !!firstTask,
     isCompleted: firstTask?.[1].toLowerCase() === "x",
@@ -83,9 +92,19 @@ export function parse(files: Files): AtomicNote[] {
 export function excerpt(text: string) {
   return text.length <= 140 ? text : text.slice(0, 137).trimEnd() + "…";
 }
+function hasLocalStorage(): boolean {
+  return (
+    typeof localStorage !== "undefined" &&
+    typeof localStorage.getItem === "function" &&
+    typeof localStorage.setItem === "function"
+  );
+}
+
 export async function load(dir: string) {
   if (isTauri()) return invoke<Files>("read_days", { dir });
-  const raw = localStorage.getItem("lattice-days");
+  const raw = hasLocalStorage()
+    ? localStorage.getItem("lattice-days")
+    : memoryDays.get(dir);
   return raw ? (JSON.parse(raw) as Files) : {};
 }
 export async function save(dir: string, date: string, body: string) {
@@ -93,6 +112,11 @@ export async function save(dir: string, date: string, body: string) {
   else {
     const f = await load(dir);
     f[date] = body;
-    localStorage.setItem("lattice-days", JSON.stringify(f));
+    const serialized = JSON.stringify(f);
+    if (hasLocalStorage()) {
+      localStorage.setItem("lattice-days", serialized);
+    } else {
+      memoryDays.set(dir, serialized);
+    }
   }
 }

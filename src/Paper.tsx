@@ -8,12 +8,22 @@ type Props = {
   date: string;
   markdown: string;
   isNew: boolean;
+  isPinned?: boolean;
+  onUnpin?: () => void;
   save: (body: string) => Promise<void>;
   close: (destination: Destination) => void;
 };
 const taskPrefix = /^(\s*[-*+]\s+\[)([ xX])(\]\s+)/;
 
-export default function Paper({ date, markdown, isNew, save, close }: Props) {
+export default function Paper({
+  date,
+  markdown,
+  isNew,
+  isPinned,
+  onUnpin,
+  save,
+  close,
+}: Props) {
   const [write, setWrite] = useState(isNew);
   const [draft, setDraft] = useState(markdown);
   const [saving, setSaving] = useState(false);
@@ -168,6 +178,17 @@ export default function Paper({ date, markdown, isNew, save, close }: Props) {
           </article>
         )}
         <div className="paper-foot">
+          {isPinned && onUnpin && (
+            <button
+              type="button"
+              className="unpin-note"
+              disabled={saving}
+              title="Release manual drop position so this note can float with related notes"
+              onClick={onUnpin}
+            >
+              Let float
+            </button>
+          )}
           {task && (
             <button disabled={saving} onClick={toggleTask}>
               {task[2] === " " ? "Mark complete" : "Mark incomplete"}

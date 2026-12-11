@@ -11,6 +11,7 @@ import ForceGraph from "react-force-graph-3d";
 import { cardBounds, cardSize } from "./cards";
 import * as THREE from "three";
 import type { MapProps } from "./Map";
+import type { SemanticEdge } from "./engine/semanticEngine";
 export default function Space3D(p: MapProps) {
   const box = useRef<HTMLDivElement>(null),
     ref = useRef<any>(null),
@@ -196,7 +197,10 @@ export default function Space3D(p: MapProps) {
           })
         }
         linkColor={() => "#aeb0c2"}
-        linkOpacity={0.25}
+        linkWidth={(link) =>
+          0.6 + ((link as Partial<SemanticEdge>).similarity ?? 0.3) * 1.4
+        }
+        linkOpacity={0.28}
         onNodeClick={(n) => p.pick(n)}
       />
       <div className="spatial-labels">
@@ -218,7 +222,9 @@ export default function Space3D(p: MapProps) {
             }
             style={
               {
-                "--tone": p.clusters.find((c) => c.id === n.clusterId)?.color,
+                "--tone":
+                  p.clusters.find((c) => c.id === n.clusterId)?.color ||
+                  "#c7ccde",
               } as React.CSSProperties
             }
             onClick={() => p.pick(n)}
