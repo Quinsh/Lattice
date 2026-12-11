@@ -1,8 +1,10 @@
 # Lattice
 
+[Website and download for Apple silicon Macs](https://quinsh.github.io/Lattice/)
+
 A local-first macOS notebook. Each Space has its own unbounded 2D canvas of Markdown notes and tasks.
 
-## Run on macOS
+## Build from source on macOS
 
 Install a current Node.js LTS version (22.12 or later), Rust stable via rustup, and Xcode Command Line Tools. From this directory run:
 
