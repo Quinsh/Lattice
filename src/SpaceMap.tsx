@@ -9,6 +9,7 @@ import type {
   AtomicNote,
   AutoPlaceRequest,
   SemanticEdge,
+  PinCandidates,
   TopicCluster,
 } from "./engine/semanticEngine";
 import {
@@ -32,6 +33,7 @@ type MapProps = {
   notes: AtomicNote[];
   emptySpace: boolean;
   edges: SemanticEdge[];
+  pinCandidates?: PinCandidates;
   selected: string;
   preview?: AtomicNote;
   panelLeft?: number;
@@ -369,9 +371,9 @@ export default function SpaceMap(p: MapProps) {
         if (prev.text !== n.text) {
           changedIds.add(n.id);
         }
+        if (prev.pinned !== isPinned) changedIds.add(n.id);
         if (prev.pinned && !isPinned) {
           justUnpinnedIds.add(n.id);
-          changedIds.add(n.id);
         }
         if (
           isPinned &&
@@ -559,13 +561,17 @@ export default function SpaceMap(p: MapProps) {
       }
     }
 
-    // Expand active neighborhood to 1-hop semantic neighbors of changed cards
+    // A pin change can reassign any floating card, including ones with no
+    // visible edge to the changed pin. Only ordinary edits stay local.
+    const pinsChanged = justUnpinnedIds.size > 0 ||
+      p.notes.some(n => n.pinned && changedIds.has(n.id)) ||
+      [...prevSnap].some(([id, prev]) => prev.pinned && !nextSnap.has(id));
     let activeIds: Set<string> | undefined;
-    if (!isInitialMount && changedIds.size > 0) {
+    if (!isInitialMount && !pinsChanged && changedIds.size > 0) {
       activeIds = new Set(changedIds);
       for (const e of edges) {
-        if (changedIds.has(e.source)) activeIds.add(e.target);
-        if (changedIds.has(e.target)) activeIds.add(e.source);
+        if (changedIds.has(e.source) && !nextSnap.get(e.target)?.pinned) activeIds.add(e.target);
+        if (changedIds.has(e.target) && !nextSnap.get(e.source)?.pinned) activeIds.add(e.source);
       }
     }
 
@@ -603,8 +609,9 @@ export default function SpaceMap(p: MapProps) {
       typeof matchMedia === "function" &&
       matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    if (isInitialMount || reducedMotion || changedIds.size === 0) {
+    if (isInitialMount || reducedMotion || (!pinsChanged && changedIds.size === 0)) {
       const sim = new SpaceSimulation(physicsNodes, edges, {
+        pinCandidates: p.pinCandidates,
         mode: "instant",
         nodeDistanceScale: p.nodeDistance ?? 1,
         activeIds,
@@ -621,6 +628,7 @@ export default function SpaceMap(p: MapProps) {
     setSettlingIds(new Set(activeIds ?? changedIds));
 
     const sim = new SpaceSimulation(physicsNodes, edges, {
+      pinCandidates: p.pinCandidates,
       mode: "space",
       nodeDistanceScale: p.nodeDistance ?? 1,
       activeIds,
@@ -650,7 +658,7 @@ export default function SpaceMap(p: MapProps) {
         cancelAnimationFrame(simFrameRef.current);
       }
     };
-  }, [p.notes, edges, p.emptySpace]);
+  }, [p.notes, edges, p.pinCandidates, p.emptySpace]);
 
   useLayoutEffect(() => {
     const req = p.autoPlaceRequest;
@@ -703,6 +711,7 @@ export default function SpaceMap(p: MapProps) {
       matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const sim = new SpaceSimulation(physicsNodes, edges, {
+      pinCandidates: p.pinCandidates,
       mode: reducedMotion ? "instant" : "space",
       nodeDistanceScale: p.nodeDistance ?? 1,
       kingAutoPlace: {
@@ -847,6 +856,7 @@ export default function SpaceMap(p: MapProps) {
       matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const sim = new SpaceSimulation(physicsNodes, edges, {
+      pinCandidates: p.pinCandidates,
       mode: reducedMotion ? "instant" : "space",
       nodeDistanceScale: nextDist,
       rebalanceSpacing: true,
@@ -1124,9 +1134,11 @@ export default function SpaceMap(p: MapProps) {
                 onPointerDown={(e) => {
                   if (e.button !== 0 || i >= p.notes.length) return;
                   e.stopPropagation();
-                  kingSimActiveRef.current = false;
-                  setActiveKingEdges([]);
-                  cancelAnimationFrame(simFrameRef.current);
+                  if (kingSimActiveRef.current) {
+                    kingSimActiveRef.current = false;
+                    setActiveKingEdges([]);
+                    cancelAnimationFrame(simFrameRef.current);
+                  }
                   const cur = center?.pos ?? { x: 0, y: 0 };
                   dragRef.current = {
                     id: n.id,
@@ -1161,7 +1173,9 @@ export default function SpaceMap(p: MapProps) {
                   drag.lastX = Math.round(nextX * 100) / 100;
                   drag.lastY = Math.round(nextY * 100) / 100;
                   if (!drag.moved) {
+                    // Inspecting a note should never stop an in-flight settle.
                     drag.moved = true;
+                    cancelAnimationFrame(simFrameRef.current);
                     setManual(cameraRef.current);
                     setDraggingId(n.id);
                     drag.sim = new SpaceSimulation(
@@ -1169,8 +1183,8 @@ export default function SpaceMap(p: MapProps) {
                       edges,
                       {
                         mode: "space",
+                        pinCandidates: p.pinCandidates,
                         nodeDistanceScale: p.nodeDistance ?? 1,
-                        activeIds: new Set([n.id]),
                         existingAnchor: 0.00015,
                       },
                     );

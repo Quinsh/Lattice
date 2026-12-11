@@ -16,6 +16,7 @@ import type {
   CachedEmbeddingEntry,
   LinkEvidence,
   PhysicsSpacingSettings,
+  PinCandidates,
   Point,
   SemanticCacheFile,
   SemanticEdge,
@@ -387,6 +388,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       rawCosine: number,
       evidence: LinkEvidence,
     ) => void,
+    pinCandidates?: PinCandidates,
   ): void {
     const n = groupNotes.length;
     if (n < 2) return;
@@ -473,6 +475,13 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
     for (const [i, candidates] of candidatesByIdx.entries()) {
       const self = groupNotes[i].id;
+      // Pin choices must survive graph pruning and sub-decimal score
+      // differences. Reuse the scored pairs without touching graph edges.
+      if (pinCandidates && candidates.length) {
+        pinCandidates.set(self, candidates.map(c => ({
+          id: c.otherId, similarity: c.attraction, rawCosine: c.rawCosine,
+        })));
+      }
       for (const c of candidates) {
         if (!c.bypassTopK) {
           if (!nominations.get(self)!.has(c.otherId)) continue;
@@ -526,7 +535,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     return this.scoreSpace(kingNotes);
   }
 
-  private scoreSpace(notes: AtomicNote[]): SemanticEdge[] {
+  private scoreSpace(notes: AtomicNote[], pinCandidates?: PinCandidates): SemanticEdge[] {
     const threshold = this.getThreshold();
     const edgesMap = new Map<string, SemanticEdge>();
 
@@ -551,7 +560,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       }
     };
 
-    this.scoreGroupIntoEdges(notes, threshold, upsertEdge);
+    this.scoreGroupIntoEdges(notes, threshold, upsertEdge, pinCandidates);
 
     return [...edgesMap.values()].sort((a, b) => {
       const s = a.source.localeCompare(b.source);
@@ -637,7 +646,8 @@ export class LatticeSemanticEngine implements SemanticEngine {
     });
 
     // Each engine instance owns exactly one Space, regardless of capture dates.
-    const edges = this.scoreSpace(workingNotes);
+    const pinCandidates: PinCandidates = new Map();
+    const edges = this.scoreSpace(workingNotes, pinCandidates);
 
     // 2. Connected components -> emergent TopicClusters (size >= 2)
     const adj = new Map<string, string[]>();
@@ -789,6 +799,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     });
 
     const settled = settleSpace2D(physicsNodes, edges, {
+      pinCandidates,
       nodeDistanceScale: this.spacing.nodeDistance,
       ...(activeIdsHint && activeIdsHint.size > 0
         ? { activeIds: activeIdsHint }
@@ -860,6 +871,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
     return {
       nodes: finalNodes,
+      pinCandidates,
       edges,
       clusters: clustersResult,
       modelRevision: this.getActiveModelRevision(),

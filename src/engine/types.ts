@@ -91,7 +91,12 @@ export interface SemanticEngineConfig {
   enableContextRules: boolean;
 }
 
+// All qualifying matches at full precision, indexed by note before graph nomination.
+// Only held for the current Space, never part of the embedding cache.
+export type PinCandidates = Map<string, { id: string; similarity: number; rawCosine: number }[]>;
+
 export interface SemanticGraphResult {
+  pinCandidates?: PinCandidates;
   nodes: AtomicNote[];
   edges: SemanticEdge[];
   clusters: TopicCluster[];

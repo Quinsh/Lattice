@@ -20,12 +20,11 @@ import SpaceSearch, { type SearchFocus } from "./SpaceSearch";
 import { WebWorkerEmbedder } from "./engine/embedder";
 import { createSpace, listSpaces, type Space } from "./spaces";
 import {
-  type TopicCluster,
+  type SemanticGraphResult,
   LatticeSemanticEngine,
   type AtomicNote,
   type AutoPlaceRequest,
   type PhysicsSpacingSettings,
-  type SemanticEdge,
   type WorkspaceLayoutFile,
 } from "./engine/semanticEngine";
 import {
@@ -165,11 +164,9 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     ),
     [spacing, setSpacing] = useState<PhysicsSpacingSettings>(loadPhysicsSettings),
     [indexedNotes, setIndexedNotes] = useState<AtomicNote[] | null>(null),
-    [graph, setGraph] = useState<{
-      nodes: AtomicNote[];
-      edges: SemanticEdge[];
-      clusters: TopicCluster[];
-    }>({ nodes: [], edges: [], clusters: [] });
+    [graph, setGraph] = useState<Pick<SemanticGraphResult,
+      "nodes" | "edges" | "clusters" | "pinCandidates"
+    >>({ nodes: [], edges: [], clusters: [] });
   const queue = useRef(Promise.resolve());
   const layoutQueue = useRef(Promise.resolve());
   const cacheQueue = useRef(Promise.resolve());
@@ -257,7 +254,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     }
     engine.processNotes(all, ordered.layout).then((g) => {
       if (!active) return;
-      setGraph({ nodes: g.nodes, edges: g.edges, clusters: g.clusters });
+      setGraph(g);
       setIndexedNotes(all);
       setEngineInfo(engine.getStatus());
       persistCacheAsync();
@@ -378,20 +375,14 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
       layoutRef.current = nextLayout;
       setLayout(nextLayout);
       persistLayoutAsync(nextLayout);
-      const target = allRef.current.find((n) => n.id === id);
-      if (!target) return;
-      const others = allRef.current.filter((n) => n.id !== id);
-      engine
-        .onNoteAdded({ ...target, pinned: false }, others, nextLayout)
-        .then(() =>
-          engine.processNotes(allRef.current, nextLayout).then((g) => {
-            setGraph({ nodes: g.nodes, edges: g.edges, clusters: g.clusters });
-            setEngineInfo(engine.getStatus());
-            persistCacheAsync();
-          }),
-        );
+      // Pinning changes forces only. Keep the same graph and let the
+      // visible simulation settle the released note from its live position.
+      setGraph((prev) => ({
+        ...prev,
+        nodes: prev.nodes.map((n) => n.id === id ? { ...n, pinned: false } : n),
+      }));
     },
-    [persistLayoutAsync, persistCacheAsync],
+    [persistLayoutAsync],
   );
 
   const handlePositionsSettled = useCallback(
@@ -508,7 +499,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     setPop("");
     await clearSemanticCache(dir);
     const g = await engine.rebuildCache(allRef.current, layoutRef.current);
-    setGraph({ nodes: g.nodes, edges: g.edges, clusters: g.clusters });
+    setGraph(g);
     setEngineInfo(engine.getStatus());
     persistCacheAsync();
     setStatus("Semantic cache rebuilt");
@@ -669,6 +660,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                 notes={filtered}
                 emptySpace={indexedNotes !== null && graph.nodes.length === 0}
                 edges={edges}
+                pinCandidates={graph.pinCandidates}
                 preview={pop === "search" && searchFocus
                   ? graph.nodes.find((note) => note.id === searchFocus.id)
                   : undefined}

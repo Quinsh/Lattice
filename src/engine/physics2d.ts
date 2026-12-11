@@ -1,4 +1,4 @@
-import type { CardDimensions } from "./types.ts";
+import type { CardDimensions, PinCandidates } from "./types.ts";
 
 export interface PhysicsCardNode {
   id: string;
@@ -28,6 +28,7 @@ export interface KingAutoPlaceConfig {
 }
 
 export interface PhysicsOptions {
+  pinCandidates?: PinCandidates;
   mode?: "instant" | "space";
   gap?: number;
   extraSpace?: number;
@@ -366,8 +367,51 @@ export function seedPosition(
   return { x: bestX, y: bestY };
 }
 
+type PinPull = { pin: PhysicsCardNode; score: number; cosine: number };
+
+// Select exactly one live pin per floating card. Position and nomination
+// order have no influence, even when the top two scores are nearly equal.
+function buildPinPulls(
+  nodes: PhysicsCardNode[],
+  edges: PhysicsEdge[],
+  candidates?: PinCandidates,
+): Map<string, PinPull> {
+  const pulls = new Map<string, PinPull>();
+  const pins = new Map(nodes.filter(n => n.pinned).map(n => [n.id, n]));
+  if (!pins.size) return pulls;
+
+  function consider(id: string, pinId: string, score: number, cosine: number) {
+    const pin = pins.get(pinId);
+    if (!pin || pins.has(id)) return;
+    const best = pulls.get(id);
+    if (!best || score > best.score ||
+        (score === best.score && (cosine > best.cosine ||
+          (cosine === best.cosine && pinId < best.pin.id)))) {
+      pulls.set(id, { pin, score, cosine });
+    }
+  }
+
+  if (candidates) {
+    for (const note of nodes) {
+      if (note.pinned) continue;
+      // Lists are sorted by decreasing attraction. Visit all exact ties.
+      for (const match of candidates.get(note.id) ?? []) {
+        if (match.similarity < (pulls.get(note.id)?.score ?? 0)) break;
+        consider(note.id, match.id, match.similarity, match.rawCosine);
+      }
+    }
+  } else {
+    // Standalone physics callers can supply just the sparse graph.
+    for (const { source, target, similarity } of edges) {
+      consider(source, target, similarity, similarity);
+      consider(target, source, similarity, similarity);
+    }
+  }
+  return pulls;
+}
+
 /**
- * 2D Settled Gravity simulation for daily card layouts.
+ * 2D Settled Gravity simulation for one Space.
  * Combines semantic springs, short-range repulsion, remembered anchors,
  * active-neighborhood gating, and iterative AABB collision resolution.
  */
@@ -396,7 +440,11 @@ export class SpaceSimulation {
   private settleSpeed: number;
   private maxTicks: number;
   private linkedPairs: Set<string>;
-  private pinnedLinkedFloatingIds: Set<string>;
+  private pinPulls: Map<string, PinPull>;
+  private pins: PhysicsCardNode[];
+  private peerScale = new Map<string, number>();
+  private activeNeighbors = new Set<string>();
+  private adaptiveSpeed: boolean;
   private spaceCenterX: number;
   private spaceCenterY: number;
   private kingAutoPlace?: KingAutoPlaceConfig;
@@ -421,20 +469,26 @@ export class SpaceSimulation {
     this.edges = edges.filter(
       (e) => e.source !== e.target && e.similarity > 0,
     );
+    this.adaptiveSpeed = options.maxStep === undefined;
     this.linkedPairs = new Set<string>();
-    const pinnedSet = new Set(
-      this.nodes.filter((n) => n.pinned).map((n) => n.id),
-    );
-    this.pinnedLinkedFloatingIds = new Set<string>();
-    for (const e of this.edges) {
-      const key =
-        e.source < e.target ? `${e.source}::${e.target}` : `${e.target}::${e.source}`;
-      this.linkedPairs.add(key);
-      if (pinnedSet.has(e.source) && !pinnedSet.has(e.target)) {
-        this.pinnedLinkedFloatingIds.add(e.target);
-      } else if (pinnedSet.has(e.target) && !pinnedSet.has(e.source)) {
-        this.pinnedLinkedFloatingIds.add(e.source);
-      }
+    this.pinPulls = buildPinPulls(this.nodes, this.edges, options.pinCandidates);
+    this.pins = this.nodes.filter(n => n.pinned);
+    const pins = new Set(this.pins.map(n => n.id));
+    const degrees = new Map<string, number>();
+    for (const { source, target } of this.edges) {
+      if (options.activeIds?.has(source)) this.activeNeighbors.add(target);
+      if (options.activeIds?.has(target)) this.activeNeighbors.add(source);
+      if (pins.has(source) || pins.has(target)) continue;
+      degrees.set(source, (degrees.get(source) ?? 0) + 1);
+      degrees.set(target, (degrees.get(target) ?? 0) + 1);
+      this.linkedPairs.add(source < target ? source + "::" + target : target + "::" + source);
+    }
+    for (const [id, { pin }] of this.pinPulls) {
+      // Bound total peer attraction so a dense cluster cannot hold a note
+      // against its preferred pin. Repulsion and collisions stay full strength.
+      this.peerScale.set(id, 0.5 / Math.max(1, degrees.get(id) ?? 0));
+      if (options.activeIds?.has(pin.id)) this.activeNeighbors.add(id);
+      this.linkedPairs.add(id < pin.id ? id + "::" + pin.id : pin.id + "::" + id);
     }
 
     let dxSum = 0;
@@ -539,9 +593,11 @@ export class SpaceSimulation {
     this.settleSpeed =
       options.settleSpeed ??
       (isSpace ? SPACE_PHYSICS_DEFAULTS.settleSpeed : 0.08);
-    this.maxTicks =
-      options.maxTicks ??
-      (isSpace ? SPACE_PHYSICS_DEFAULTS.maxTicks : DEFAULT_MAX_TICKS);
+    // Multiple followers may still be sliding around their pin after the
+    // usual travel budget. Allow a longer tail, with a hard stop for cycles.
+    const regrouping = this.pinPulls.size > 0 && !this.kingAutoPlace;
+    const motionBudget = SPACE_PHYSICS_DEFAULTS.maxTicks * (regrouping ? 2 : 1);
+    this.maxTicks = options.maxTicks ?? (isSpace ? motionBudget : DEFAULT_MAX_TICKS);
   }
 
   private computeMovableMask(): boolean[] {
@@ -575,21 +631,13 @@ export class SpaceSimulation {
       }
     }
 
-    // Wake unpinned nodes directly linked by semantic edges to any active node.
-    for (const edge of this.edges) {
-      if (this.activeIds.has(edge.source) || this.activeIds.has(edge.target)) {
-        for (let i = 0; i < n; i++) {
-          const id = this.nodes[i].id;
-          if ((id === edge.source || id === edge.target) && !this.nodes[i].pinned) {
-            canMove[i] = true;
-          }
-        }
-      }
-    }
-
     for (let i = 0; i < n; i++) {
       if (canMove[i] || this.nodes[i].pinned) continue;
       const ni = this.nodes[i];
+      if (this.activeNeighbors.has(ni.id)) {
+        canMove[i] = true;
+        continue;
+      }
       for (const aIdx of activeIndices) {
         const na = this.nodes[aIdx];
         const { d, ux, uy } = unitVector(
@@ -639,6 +687,7 @@ export class SpaceSimulation {
     const canMove = this.computeMovableMask();
     const fx = new Float64Array(count);
     const fy = new Float64Array(count);
+    const pinTravel = new Float64Array(count);
     const prevX = new Float64Array(count);
     const prevY = new Float64Array(count);
     const indexById = new Map<string, number>();
@@ -661,6 +710,7 @@ export class SpaceSimulation {
         const kingA = kings?.kingIds.has(a.id);
         const kingB = kings?.kingIds.has(b.id);
         if (Boolean(kingA && kingB) !== kingPairs) continue;
+        if (!kingPairs && (a.pinned || b.pinned)) continue;
 
         const score = clamp(edge.similarity, 0, 1);
         const { d, ux, uy } = unitVector(a.x, a.y, b.x, b.y, a.id, b.id);
@@ -672,18 +722,57 @@ export class SpaceSimulation {
         const stiffness = kingPairs && this.mode === "space" ? 0.0022 : this.stiffness;
         const limit = this.mode === "space" ? 120 : 220;
         const force = stiffness * gain * limit * Math.tanh(delta / limit);
-        if (kingPairs || !kingA) {
-          fx[i] += force * ux;
-          fy[i] += force * uy;
+        // A chain of peers must not pull two different pin groups back
+        // together. Preserve short-range separation and within-group links.
+        if (force > 0 && !kingPairs) {
+          const pinA = this.pinPulls.get(a.id)?.pin;
+          const pinB = this.pinPulls.get(b.id)?.pin;
+          if (pinA && pinB && pinA !== pinB) continue;
         }
-        if (kingPairs || !kingB) {
-          fx[j] -= force * ux;
-          fy[j] -= force * uy;
-        }
+        const pullA = force > 0 ? force * (this.peerScale.get(a.id) ?? 1) : force;
+        const pullB = force > 0 ? force * (this.peerScale.get(b.id) ?? 1) : force;
+        fx[i] += pullA * ux;
+        fy[i] += pullA * uy;
+        fx[j] -= pullB * ux;
+        fy[j] -= pullB * uy;
       }
     };
     if (kings) springs(kings.kingEdges, true);
     springs(this.edges, false);
+
+    // Only the winner attracts. Other fixed cards remain obstacles.
+    for (const [id, { pin, score }] of this.pinPulls) {
+      const i = indexById.get(id)!;
+      if (!canMove[i]) continue;
+      const n = this.nodes[i];
+      const { d, ux, uy } = unitVector(n.x, n.y, pin.x, pin.y, id, pin.id);
+      const preferred = directionalAllowance(n, pin, ux, uy, this.gap)
+        + this.extraSpace * (0.15 + 3 * Math.exp(-4.5 * score));
+      let dx = (d - preferred) * ux;
+      let dy = (d - preferred) * uy;
+      // A card exactly behind a fixed rectangle can otherwise get stuck
+      // pushing straight into it. Steer toward the nearer free side.
+      const travel = Math.hypot(dx, dy);
+      if (travel > 0) {
+        const ux = dx / travel, uy = dy / travel;
+        for (const pin of this.pins) {
+          const x = pin.x - n.x, y = pin.y - n.y;
+          const ahead = x * ux + y * uy;
+          if (ahead <= 0 || ahead >= travel) continue;
+          const side = x * uy - y * ux;
+          const clearance = directionalAllowance(n, pin, -uy, ux, this.gap);
+          if (Math.abs(side) >= clearance ||
+              ahead > directionalAllowance(n, pin, ux, uy, this.gap) + clearance) continue;
+          const steer = (Math.sign(side) || hashSign(id, pin.id, "y")) * (clearance - Math.abs(side));
+          dx -= uy * steer;
+          dy += ux * steer;
+        }
+      }
+      const gain = score ** 2 / (score ** 2 + 0.22 ** 2);
+      fx[i] += this.stiffness * gain * dx;
+      fy[i] += this.stiffness * gain * dy;
+      pinTravel[i] = travel;
+    }
 
     // 2. Separate unrelated neighbors by free space between card boundaries.
     // Wide cards need the same breathing room as narrow cards.
@@ -797,8 +886,11 @@ export class SpaceSimulation {
             wj = 0.5;
           }
 
-          const stiffness =
-            this.kingAutoPlace && kingI && kingJ ? 0.0048 : this.overlapStiffness;
+          // Several notes can share a preferred position. Give them a
+          // firmer cushion near pins while preserving gentle free drift.
+          const crowded = this.pinPulls.has(ni.id) || this.pinPulls.has(nj.id);
+          const stiffness = kingI && kingJ ? 0.0048
+            : this.overlapStiffness * (crowded ? 6 : 1);
           const pushMag = stiffness * Math.min(ox, oy);
           fx[i] -= bx * pushMag * (wi * 2);
           fy[i] -= by * pushMag * (wi * 2);
@@ -812,6 +904,13 @@ export class SpaceSimulation {
     for (let i = 0; i < count; i++) {
       if (!canMove[i]) continue;
       const ni = this.nodes[i];
+      if (this.pinPulls.has(ni.id)) {
+        // Remember small offsets, never tether a migrant to a distant origin.
+        const memory = ni.isNew ? this.newAnchor : this.existingAnchor;
+        fx[i] += memory * clamp((ni.savedX ?? ni.x) - ni.x, -48, 48);
+        fy[i] += memory * clamp((ni.savedY ?? ni.y) - ni.y, -48, 48);
+        continue;
+      }
       if (this.kingAutoPlace) {
         if (this.kingAutoPlace.kingIds.has(ni.id)) {
           const centerK =
@@ -832,12 +931,10 @@ export class SpaceSimulation {
         continue;
       }
       if (this.rebalanceSpacing && !ni.isNew) {
-        if (!this.pinnedLinkedFloatingIds.has(ni.id)) {
-          const centerK =
-            (this.mode === "space" ? 0.00026 : 0.014) / this.nodeDistanceScale;
-          fx[i] += centerK * (this.spaceCenterX - ni.x);
-          fy[i] += centerK * (this.spaceCenterY - ni.y);
-        }
+        const centerK =
+          (this.mode === "space" ? 0.00026 : 0.014) / this.nodeDistanceScale;
+        fx[i] += centerK * (this.spaceCenterX - ni.x);
+        fy[i] += centerK * (this.spaceCenterY - ni.y);
         continue;
       }
       const sx = ni.savedX ?? ni.x;
@@ -859,8 +956,12 @@ export class SpaceSimulation {
       let vx = ((ni.vx ?? 0) + fx[i] * dt) * decay;
       let vy = ((ni.vy ?? 0) + fy[i] * dt) * decay;
       const speed = Math.hypot(vx, vy);
-      if (speed > this.maxStep) {
-        const scale = this.maxStep / speed;
+      // Allow very long trips within the tick budget, then brake to the
+      // usual glide near the destination. Honor explicit speed limits.
+      const extra = this.adaptiveSpeed ? Math.max(0, pinTravel[i] - 120) : 0;
+      const limit = this.maxStep + extra * (this.mode === "space" ? 0.03 : 0.2);
+      if (speed > limit) {
+        const scale = limit / speed;
         vx *= scale;
         vy *= scale;
       }
@@ -962,7 +1063,10 @@ export class SpaceSimulation {
     }
 
     this.ticks += dt;
-    const overlapCeiling = this.mode === "space" ? 0.35 : 0.1;
+    // The soft cushion can compress slightly at equilibrium. A stationary
+    // group with space between the actual card boundaries is safe to stop.
+    const overlapCeiling = this.mode === "instant" ? 0.1
+      : this.pinPulls.size && !this.kingAutoPlace ? this.gap * 0.5 : 0.35;
     if (
       (this.ticks >= this.minTicks &&
         maxSpeed < this.settleSpeed &&
