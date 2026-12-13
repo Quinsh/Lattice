@@ -48,6 +48,15 @@ function installHost({ gate }) {
         case "plugin:window|destroy": host.closed++; return;
         case "plugin:dialog|open": return host.cancel ? null : "/temp/base";
         case "list_spaces": return [["Other", "/temp/other"]];
+        case "create_space": {
+          host.creation = args;
+          if (!folders[args.activeDir] || args.opened !== folders[args.activeDir].identity) {
+            throw Error("The Space folder moved or was replaced. Reopen it before making changes.");
+          }
+          const dir = "/temp/new";
+          folders[dir] = make("New Space note", "1:103");
+          return dir;
+        }
         case "read_space": return [{ ...f.files }, [], f.identity, f.layout, null];
         case "write_day":
           if (args.opened !== f.identity || (f.files[args.date] ?? null) !== args.expected) throw Error("Stale");
@@ -666,4 +675,22 @@ it("restores the camera by Mac folder identity when the default path is selected
   await page.waitForFunction(() => host.calls.filter(name => name === "read_space").length === 3);
   await page.locator(".glassnote").waitFor();
   assert.notEqual(await camera(), before);
+});
+
+it("checks the active folder identity when creating a Space and keeps the picker on conflict", async t => {
+  const { page, button, capture } = await open(t, { records: { "lattice-current-space:": "/temp/other" } });
+  await capture.waitFor();
+  await page.locator(".space-picker").filter({hasText:"Other"}).click();
+  await page.getByLabel("New Space name").fill("Design");
+  await page.evaluate(() => { window.host.folders["/temp/other"].identity = "1:202"; });
+  await button("Create").click();
+  await page.getByText(/folder moved or was replaced/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.host.creation), {
+    dir:"", activeDir:"/temp/other", opened:"1:102", name:"Design",
+  });
+  assert.equal(await page.evaluate(() => window.host.folders["/temp/new"]),undefined);
+  await page.evaluate(() => { window.host.folders["/temp/other"].identity = "1:102"; });
+  await button("Create").click();
+  await page.locator(".space-picker").filter({hasText:"Design"}).waitFor();
+  await page.getByRole("button",{name:"New Space note",exact:true}).waitFor();
 });

@@ -42,7 +42,9 @@ export async function listSpaces(root: string, bootstrap = false): Promise<Space
   ];
 }
 
-export async function createSpace(root: string, input: string): Promise<Space> {
+export async function createSpace(
+  root: string, input: string, active?: { dir: string; opened?: string },
+): Promise<Space> {
   const name = input.trim().normalize();
   if (!validName(name)) throw new Error("Use 1–64 characters without slashes, colons or a leading dot.");
   const check = (names: string[]) => {
@@ -51,8 +53,11 @@ export async function createSpace(root: string, input: string): Promise<Space> {
     }
   };
   if (isTauri()) {
+    if (!active?.opened) throw new Error("Reopen the notes folder before creating another Space.");
     check((await listSpaces(root)).map(s => s.name));
-    const dir = await invoke<string>("create_space", { dir: root, name });
+    const dir = await invoke<string>("create_space", {
+      dir: root, name, activeDir: active.dir, opened: active.opened,
+    });
     return { name, dir };
   }
   const dir = crypto.randomUUID();

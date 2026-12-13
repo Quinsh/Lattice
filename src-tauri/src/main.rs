@@ -106,15 +106,32 @@ fn discover_spaces(root: PathBuf, bootstrap: bool) -> Result<Vec<(String, String
 }
 
 #[tauri::command]
-async fn create_space(app: tauri::AppHandle, dir: String, name: String) -> Result<String, String> {
-    on_disk(move || create_in(&directory(&app, &dir)?, &name)).await
+async fn create_space(
+    app: tauri::AppHandle,
+    dir: String,
+    active_dir: String,
+    opened: String,
+    name: String,
+) -> Result<String, String> {
+    on_disk(move || {
+        let root = directory(&app, &dir)?;
+        let active = directory(&app, &active_dir)?;
+        create_in(&root, &active, &opened, &name)
+    })
+    .await
 }
 
-fn create_in(root: &Path, name: &str) -> Result<String, String> {
+fn create_in(root: &Path, active: &Path, opened: &str, name: &str) -> Result<String, String> {
     if !valid_space_name(name) {
         return Err("Invalid Space name".into());
     }
+    // The current Space can be the notes root itself or a direct child
+    // of Spaces. Its path may now point to an unrelated notebook.
     let spaces = root.join("Spaces");
+    if active != root && active.parent() != Some(spaces.as_path()) {
+        return Err("Reopen the notes folder before creating another Space.".into());
+    }
+    persistence::check_folder(active, opened)?;
     if spaces.is_symlink() {
         return Err("The Spaces folder cannot be a symbolic link.".into());
     }
@@ -123,7 +140,9 @@ fn create_in(root: &Path, name: &str) -> Result<String, String> {
     }
     let path = spaces.join(name);
     let value = path.to_str().ok_or("Unsupported folder name.")?;
+    persistence::check_folder(active, opened)?;
     fs::create_dir(&path).map_err(|e| e.to_string())?;
+    persistence::check_folder(active, opened)?;
     Ok(value.to_owned())
 }
 
@@ -309,9 +328,10 @@ mod tests {
         assert!(discover_spaces(root.clone(), false).is_err());
         assert!(!root.exists());
         assert!(discover_spaces(root.clone(), true).unwrap().is_empty());
-        let path = create_in(&root, "Research 研究").unwrap();
-        assert!(create_in(&root, "Research 研究").is_err());
-        assert!(create_in(&root, "../Wrong").is_err());
+        let opened = persistence::read_snapshot(&root).unwrap().2;
+        let path = create_in(&root, &root, &opened, "Research 研究").unwrap();
+        assert!(create_in(&root, &root, &opened, "Research 研究").is_err());
+        assert!(create_in(&root, &root, &opened, "../Wrong").is_err());
         fs::create_dir(root.join("Spaces/.hidden")).unwrap();
         fs::write(root.join("Spaces/Regular"), "file").unwrap();
         let entries = discover_spaces(root, false).unwrap();
@@ -338,8 +358,48 @@ mod tests {
         fs::rename(&spaces, root.join("Original")).unwrap();
         symlink(&other, &spaces).unwrap();
         assert!(discover_spaces(root.clone(), false).unwrap().is_empty());
-        assert!(create_in(&root, "Wrong").is_err());
+        let opened = persistence::read_snapshot(&root).unwrap().2;
+        assert!(create_in(&root, &root, &opened, "Wrong").is_err());
         assert!(!other.join("Wrong").exists());
+    }
+
+    #[test]
+    fn creation_checks_the_opened_root_and_child_before_using_a_replaced_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Root");
+        let child = root.join("Spaces/First");
+        fs::create_dir_all(&child).unwrap();
+        let opened = persistence::read_snapshot(&root).unwrap().2;
+        let first = persistence::read_snapshot(&child).unwrap().2;
+        create_in(&root, &child, &first, "Sibling").unwrap();
+        let old = tmp.path().join("Old");
+        fs::rename(&root, &old).unwrap();
+        fs::create_dir(&root).unwrap();
+        assert!(create_in(&root, &root, &opened, "Wrong").is_err());
+        assert!(!root.join("Spaces").exists());
+        fs::create_dir_all(&child).unwrap();
+        assert!(create_in(&root, &child, &first, "Wrong").is_err());
+        assert!(create_in(&root, &old, &opened, "Other").is_err());
+        assert_eq!(fs::read_dir(root.join("Spaces")).unwrap().count(), 1);
+        let new = persistence::read_snapshot(&child).unwrap().2;
+        create_in(&root, &child, &new, "New").unwrap();
+        assert!(root.join("Spaces/New").is_dir());
+        assert!(old.join("Spaces/Sibling").is_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn creation_does_not_follow_a_replacement_root_alias() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Root");
+        let other = tmp.path().join("Other");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&other).unwrap();
+        let opened = persistence::read_snapshot(&root).unwrap().2;
+        fs::rename(&root, tmp.path().join("Old")).unwrap();
+        std::os::unix::fs::symlink(&other, &root).unwrap();
+        assert!(create_in(&root, &root, &opened, "Wrong").is_err());
+        assert!(!other.join("Spaces").exists());
     }
 
     #[test]

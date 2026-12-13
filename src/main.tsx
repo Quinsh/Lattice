@@ -450,7 +450,7 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
     setSpaceError("");
     try {
       await flushWrites();
-      const next = target ?? await createSpace(root, spaceName);
+      const next = target ?? await createSpace(root, spaceName, { dir, opened: session.folderIdentity });
       selectSpace(next);
       setPop("");
     } catch (err) {

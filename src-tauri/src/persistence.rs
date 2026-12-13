@@ -45,7 +45,7 @@ fn folder_id(folder: &Path) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
-fn check_folder(folder: &Path, expected: &str) -> Result<(), String> {
+pub(super) fn check_folder(folder: &Path, expected: &str) -> Result<(), String> {
     if folder_id(folder)? != expected {
         return Err(MOVED.into());
     }
