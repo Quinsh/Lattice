@@ -79,6 +79,10 @@ export class SpaceSession {
       const notes = parse(data.files, undefined, damaged ? undefined : snapshot.layout);
       const ordered = ensureCaptureOrders(notes, damaged ? emptyLayout() : snapshot.layout);
       const bound = bindLegacyLines(data.files, ordered.layout);
+      // A preexisting numbered file may have acquired its original row
+      // fingerprint just now. Give links and drafts that identity on first
+      // open, reusing every note whose binding was already current.
+      const boundNotes = bound.layout === ordered.layout ? notes : parse(data.files, notes, bound.layout);
       const readOnlyLayout = damaged || bound.conflicts.length > 0;
       this.scratchpads = bound.days;
       this.unavailable = bound.unavailable;
@@ -90,7 +94,7 @@ export class SpaceSession {
       this.files = data.files;
       this.identity.opened = data.native?.opened;
       this.publish({
-        notes, layout: bound.layout, warnings: data.warnings, readOnlyLayout, legacyConflicts: bound.conflicts,
+        notes: boundNotes, layout: bound.layout, warnings: data.warnings, readOnlyLayout, legacyConflicts: bound.conflicts,
         layoutError: damaged ? snapshot.error : bound.conflicts.length
           ? "A daily scratchpad changed. Check the affected lines before restoring the original layout." : "", ready: true,
       });

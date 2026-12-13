@@ -419,3 +419,15 @@ it("retains a concurrent pin while confirming the first scratchpad write", async
   assert.ok(reloaded.layout.notes[line].legacyOverride);
   assert.equal(reloaded.active.find(n => n.id === line)?.text,"Revised");
 });
+
+it("gives a preexisting numbered revision its original fingerprint on the first open", async () => {
+  const dir = "scratchpad-first-binding";
+  writeBrowserFiles(dir,JSON.stringify({[date]:source,[line]:"Previously revised"}));
+  const first = (await open(dir)).snapshot();
+  const row = first.active.find(n => n.id === line)!;
+  const again = (await open(dir)).snapshot().active.find(n => n.id === line)!;
+  assert.match(row.journalHash!,/^[a-f0-9]{16}$/);
+  assert.equal(row.journalHash,first.layout.notes[line].legacyLineHash);
+  assert.equal(again.journalHash,row.journalHash);
+  assert.equal(row.markdown,"Previously revised");
+});
