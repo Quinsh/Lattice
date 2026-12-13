@@ -1,0 +1,265 @@
+{
+  "cpu": "Apple M5 Pro",
+  "chromium": "153.0.8010.12",
+  "viewport": {
+    "width": 1240,
+    "height": 800
+  },
+  "reducedMotion": true,
+  "backend": "fallback",
+  "query": "exact",
+  "builds": {
+    "before": "4a0458b",
+    "asynchronous": "4a0458b with only the search changes from 1a841e9",
+    "after": "4a0458b with only the search changes from 1a841e9 and c84f059"
+  },
+  "harness": "benchmarks/performance/search.mjs",
+  "samples": "Three fresh browser contexts per size and production build. Baseline first, then asynchronous windowing, then the final version. No off-origin requests.",
+  "timing": "Keydown through two animation frames after the selected result or reader appears. Wheel uses a 6400 CSS pixel jump and ends one frame after a row is visible at the destination.",
+  "before": {
+    "1000": {
+      "medians": {
+        "firstUpMs": 25.7,
+        "rendered": 1000,
+        "priorMs": 20.2,
+        "openMs": 32.1,
+        "backMs": 34.3,
+        "wrapMs": 31.9,
+        "wheelMs": 37.4
+      },
+      "runs": [
+        {
+          "firstUpMs": 25.7,
+          "rendered": 1000,
+          "priorMs": 20.2,
+          "openMs": 32.1,
+          "backMs": 33.7,
+          "wrapMs": 31.9,
+          "wheelMs": 37.9
+        },
+        {
+          "firstUpMs": 26,
+          "rendered": 1000,
+          "priorMs": 25.3,
+          "openMs": 31.1,
+          "backMs": 34.9,
+          "wrapMs": 31.9,
+          "wheelMs": 34.1
+        },
+        {
+          "firstUpMs": 25.6,
+          "rendered": 1000,
+          "priorMs": 19.2,
+          "openMs": 33,
+          "backMs": 34.3,
+          "wrapMs": 32.8,
+          "wheelMs": 37.4
+        }
+      ]
+    },
+    "5000": {
+      "medians": {
+        "firstUpMs": 147.8,
+        "rendered": 5000,
+        "priorMs": 30.9,
+        "openMs": 105,
+        "backMs": 169.3,
+        "wrapMs": 36.4,
+        "wheelMs": 37.4
+      },
+      "runs": [
+        {
+          "firstUpMs": 149,
+          "rendered": 5000,
+          "priorMs": 30.5,
+          "openMs": 101.8,
+          "backMs": 169.3,
+          "wrapMs": 36.8,
+          "wheelMs": 37.4
+        },
+        {
+          "firstUpMs": 147.8,
+          "rendered": 5000,
+          "priorMs": 30.9,
+          "openMs": 105,
+          "backMs": 173.8,
+          "wrapMs": 36.4,
+          "wheelMs": 38.1
+        },
+        {
+          "firstUpMs": 143,
+          "rendered": 5000,
+          "priorMs": 38.6,
+          "openMs": 107.5,
+          "backMs": 160.9,
+          "wrapMs": 31.6,
+          "wheelMs": 36.5
+        }
+      ]
+    }
+  },
+  "asynchronous": {
+    "1000": {
+      "medians": {
+        "firstUpMs": 30.9,
+        "rendered": 28,
+        "priorMs": 29.9,
+        "openMs": 31.9,
+        "backMs": 30.6,
+        "wrapMs": 32.1,
+        "wheelMs": 50
+      },
+      "runs": [
+        {
+          "firstUpMs": 28.7,
+          "rendered": 28,
+          "priorMs": 29.9,
+          "openMs": 31.9,
+          "backMs": 30.4,
+          "wrapMs": 31.9,
+          "wheelMs": 50
+        },
+        {
+          "firstUpMs": 31.5,
+          "rendered": 28,
+          "priorMs": 29.9,
+          "openMs": 32.1,
+          "backMs": 30.7,
+          "wrapMs": 32.1,
+          "wheelMs": 49.8
+        },
+        {
+          "firstUpMs": 30.9,
+          "rendered": 28,
+          "priorMs": 29.9,
+          "openMs": 31.9,
+          "backMs": 30.6,
+          "wrapMs": 32.1,
+          "wheelMs": 66.6
+        }
+      ]
+    },
+    "5000": {
+      "medians": {
+        "firstUpMs": 33.9,
+        "rendered": 32,
+        "priorMs": 24.8,
+        "openMs": 94.8,
+        "backMs": 63.5,
+        "wrapMs": 30.2,
+        "wheelMs": 49.8
+      },
+      "runs": [
+        {
+          "firstUpMs": 21.4,
+          "rendered": 32,
+          "priorMs": 25,
+          "openMs": 98.5,
+          "backMs": 62.6,
+          "wrapMs": 30.2,
+          "wheelMs": 66.2
+        },
+        {
+          "firstUpMs": 34.4,
+          "rendered": 32,
+          "priorMs": 20.2,
+          "openMs": 94.8,
+          "backMs": 63.5,
+          "wrapMs": 21.4,
+          "wheelMs": 49.7
+        },
+        {
+          "firstUpMs": 33.9,
+          "rendered": 32,
+          "priorMs": 24.8,
+          "openMs": 94.6,
+          "backMs": 65.3,
+          "wrapMs": 31.7,
+          "wheelMs": 49.8
+        }
+      ]
+    }
+  },
+  "after": {
+    "1000": {
+      "medians": {
+        "firstUpMs": 26.6,
+        "rendered": 28,
+        "priorMs": 29.8,
+        "openMs": 32,
+        "backMs": 30.6,
+        "wrapMs": 32,
+        "wheelMs": 35.9
+      },
+      "runs": [
+        {
+          "firstUpMs": 26.6,
+          "rendered": 28,
+          "priorMs": 29.8,
+          "openMs": 31.9,
+          "backMs": 30.6,
+          "wrapMs": 32,
+          "wheelMs": 36.5
+        },
+        {
+          "firstUpMs": 24.9,
+          "rendered": 28,
+          "priorMs": 29.4,
+          "openMs": 32.1,
+          "backMs": 31.8,
+          "wrapMs": 32.1,
+          "wheelMs": 35.2
+        },
+        {
+          "firstUpMs": 30.8,
+          "rendered": 28,
+          "priorMs": 30.2,
+          "openMs": 32,
+          "backMs": 30.4,
+          "wrapMs": 31.5,
+          "wheelMs": 35.9
+        }
+      ]
+    },
+    "5000": {
+      "medians": {
+        "firstUpMs": 21,
+        "rendered": 32,
+        "priorMs": 19.3,
+        "openMs": 93.9,
+        "backMs": 62.3,
+        "wrapMs": 25.3,
+        "wheelMs": 37.2
+      },
+      "runs": [
+        {
+          "firstUpMs": 21,
+          "rendered": 32,
+          "priorMs": 25.2,
+          "openMs": 93.9,
+          "backMs": 62.3,
+          "wrapMs": 25.3,
+          "wheelMs": 37.2
+        },
+        {
+          "firstUpMs": 21.8,
+          "rendered": 32,
+          "priorMs": 19.3,
+          "openMs": 93.2,
+          "backMs": 66.1,
+          "wrapMs": 20.6,
+          "wheelMs": 38.1
+        },
+        {
+          "firstUpMs": 21,
+          "rendered": 32,
+          "priorMs": 19.1,
+          "openMs": 106.2,
+          "backMs": 60.8,
+          "wrapMs": 32.8,
+          "wheelMs": 36.8
+        }
+      ]
+    }
+  }
+}
