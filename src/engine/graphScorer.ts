@@ -216,7 +216,8 @@ function reusableRows(
     const prev = memo.notes[i], note = notes[i];
     if (prev && prev.id !== note.id) return;
     if (!prev || memo.vectors[i] !== vectors[i] || prev.text !== note.text ||
-        prev.markdown !== note.markdown || prev.captureOrder !== note.captureOrder) changed.add(i);
+        prev.markdown !== note.markdown || prev.previewText !== note.previewText ||
+        prev.captureOrder !== note.captureOrder) changed.add(i);
   }
   const dirty = new Set(changed);
   memo.nominations.forEach((list, i) => {

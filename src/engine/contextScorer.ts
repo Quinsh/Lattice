@@ -89,6 +89,7 @@ const CAPITALIZED_STOPWORDS = new Set([
   "Tell",
   "Remind",
   "Meet",
+  "See",
   "Visit",
   "Message",
   "Ping",
@@ -255,9 +256,16 @@ function recipientScore(outreach: AtomicNote, contact: AtomicNote, count: number
 
 const GENERIC_ACRONYMS = new Set(["AM", "PM", "OK", "TODO", "FIXME", "TBD", "FYI", "TBA"]);
 
-function extractSpecificReferences(text: string): Map<string, string> {
+// A paragraph, quoted sentence or checklist can begin well after offset 0.
+// The whitespace around headings/lists is meaningful here, unlike embedding.
+function startsThought(prose: string, at: number) {
+  const before = prose.slice(Math.max(0, at - 64), at);
+  return /(?:^|[.!?。！？:\r\n])[ \t"'“‘(]*(?:\[[ xX]\][ \t]*)?$/.test(before);
+}
+
+function extractSpecificReferences(text: string) {
   const refs = new Map<string, string>();
-  if (!text) return refs;
+  const individual = new Set<string>();
 
   // 1. Exact email addresses
   for (const match of text.match(EMAIL_RE) ?? []) {
@@ -291,14 +299,13 @@ function extractSpecificReferences(text: string): Map<string, string> {
     .replace(URL_RE, " ")
     .replace(TAG_RE, " ");
 
-  // 4. Multi-word capitalized names/entities (e.g. "Henry Kim", "New York")
-  const multiCapRe = /\b([A-Z][a-z]{1,}(?:\s+[A-Z][a-z]{1,}){1,3})\b/g;
-  let mm: RegExpExecArray | null;
-  while ((mm = multiCapRe.exec(prose)) !== null) {
-    const words = mm[1].split(/\s+/);
-    while (words.length > 0 && CAPITALIZED_STOPWORDS.has(words[0])) {
-      words.shift();
-    }
+  // 4. Keep complete names and pairs, and record whether a given word
+  // occurs independently. "Jordan Park" and "Jordan Lee" can be different
+  // people. Never turn two consecutive paragraphs into a single entity.
+  const names = /\b[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+){0,3}\b/g;
+  for (const match of prose.matchAll(names)) {
+    const words = match[0].split(/[ \t]+/);
+    while (words.length && CAPITALIZED_STOPWORDS.has(words[0])) words.shift();
     if (words.length >= 2) {
       const phrase = words.join(" ");
       refs.set(`entity:${phrase.toLowerCase()}`, phrase);
@@ -307,18 +314,17 @@ function extractSpecificReferences(text: string): Map<string, string> {
         refs.set(`entity:${pair.toLowerCase()}`, pair);
       }
     }
+    for (const word of words) {
+      if (word.length < 3 || CAPITALIZED_STOPWORDS.has(word)) continue;
+      const key = `proper:${word.toLowerCase()}`;
+      refs.set(key, word);
+      if (words.length !== 1) continue;
+      const at = match.index! + match[0].length - word.length;
+      if (prose === word || !startsThought(prose, at)) individual.add(key);
+    }
   }
 
-  // 5. Single capitalized proper nouns (excluding common sentence-starter stopwords)
-  const singleCapRe = /\b([A-Z][a-z]{2,})\b/g;
-  let sm: RegExpExecArray | null;
-  while ((sm = singleCapRe.exec(prose)) !== null) {
-    const word = sm[1];
-    if (CAPITALIZED_STOPWORDS.has(word)) continue;
-    refs.set(`proper:${word.toLowerCase()}`, word);
-  }
-
-  // 6. Specific uppercase acronyms (2+ letters, e.g. MIT, NYC, API)
+  // 5. Specific uppercase acronyms (2+ letters, e.g. MIT, NYC, API)
   const acronymRe = /\b([A-Z]{2,6})\b/g;
   let am: RegExpExecArray | null;
   while ((am = acronymRe.exec(prose)) !== null) {
@@ -327,7 +333,7 @@ function extractSpecificReferences(text: string): Map<string, string> {
     refs.set(`acronym:${acr.toLowerCase()}`, acr);
   }
 
-  return refs;
+  return { refs, individual };
 }
 
 // The bundled English tokenizer collapses many unrelated script runs to
@@ -345,10 +351,13 @@ function scriptCues(text: string) {
   return cues;
 }
 
-function describe(text: string) {
+function describe(text: string, preview?: string) {
   const tags = new Set<string>();
   for (const [, tag] of text.matchAll(TAG_RE)) tags.add(tag.normalize().toLowerCase());
-  return { text, tags, role: contactRole(text), refs: extractSpecificReferences(text), cues: scriptCues(text) };
+  // Borrow paragraph breaks only when the words agree. Keep wikilink
+  // aliases in the display layer and out of the underlying references.
+  const prose = preview?.includes("\n") && preview.replace(/\s+/g, " ") === text ? preview : text;
+  return { text, preview, tags, role: contactRole(text), ...extractSpecificReferences(prose), cues: scriptCues(text) };
 }
 
 type Description = ReturnType<typeof describe>;
@@ -359,9 +368,8 @@ function reference(a: Description, b: Description) {
   for (const [key, display] of a.refs) {
     if (!b.refs.has(key)) continue;
     if (key.startsWith("proper:")) {
-      // Sentence-initial capitalization alone is not evidence of a name.
-      const initialOnly = (text: string) => text.length > display.length && text.lastIndexOf(display) === 0;
-      if (initialOnly(a.text) && initialOnly(b.text)) continue;
+      // Require one independent mid-sentence use or a standalone name.
+      if (!a.individual.has(key) && !b.individual.has(key)) continue;
     } else if (!key.startsWith("acronym:")) {
       return display;
     }
@@ -387,7 +395,9 @@ function match(
 export function createContextIndex(notes: readonly AtomicNote[], prior?: readonly Description[]) {
   const facts = notes.map((note, i) => {
     const text = noteRawText(note);
-    return prior?.[i]?.text === text ? prior[i] : describe(text);
+    const previous = prior?.[i];
+    return previous?.text === text && previous.preview === note.previewText
+      ? previous : describe(text, note.previewText);
   });
   const links = notes.some((n) => (n.markdown ?? n.text).includes("[["))
     ? createWikilinkIndex(notes) : undefined;

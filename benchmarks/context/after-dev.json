@@ -1,0 +1,494 @@
+{
+  "split": "dev",
+  "hash": "a15951f8fbb1993d313188feaced7aeb32803d452adff5e9d8e95a5045574dec",
+  "chromium": "153.0.8010.12",
+  "size": 50,
+  "judgments": {
+    "strong": 26,
+    "adjacent": 10,
+    "redundant": 2,
+    "authored": 3
+  },
+  "results": {
+    "Xenova/all-MiniLM-L6-v2": {
+      "explicit": 3,
+      "unjudgedLinks": [],
+      "inferred": {
+        "total": 31,
+        "useful": 15,
+        "redundant": 2,
+        "distracting": 14
+      },
+      "references": {
+        "total": 5,
+        "useful": 5,
+        "redundant": 0,
+        "distracting": 0
+      },
+      "top1": {
+        "total": 38,
+        "useful": 18,
+        "redundant": 4,
+        "distracting": 16,
+        "readers": 38,
+        "onlyUnhelpful": 20,
+        "onlyHelpful": 18
+      },
+      "top3": {
+        "total": 62,
+        "useful": 30,
+        "redundant": 4,
+        "distracting": 28,
+        "readers": 38,
+        "onlyUnhelpful": 18,
+        "onlyHelpful": 14
+      },
+      "pairs": [
+        [
+          "c1 c2",
+          "strong",
+          "embedding",
+          0.2653
+        ],
+        [
+          "r1 r2",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "r1 r3",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "r1 t2",
+          "distracting",
+          "embedding",
+          0.1521
+        ],
+        [
+          "r1 r5",
+          "adjacent",
+          "embedding",
+          0.2122
+        ],
+        [
+          "k1 k3",
+          "strong",
+          "embedding",
+          0.5161
+        ],
+        [
+          "a1 a2",
+          "strong",
+          "embedding",
+          0.2045
+        ],
+        [
+          "a1 a3",
+          "strong",
+          "embedding",
+          0.2222
+        ],
+        [
+          "a1 a4",
+          "redundant",
+          "embedding",
+          0.9773
+        ],
+        [
+          "o1 o3",
+          "distracting",
+          "embedding",
+          0.2106
+        ],
+        [
+          "i1 o1",
+          "distracting",
+          "embedding",
+          0.1642
+        ],
+        [
+          "b1 b2",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "b1 b4",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "t1 t2",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "j1 x5",
+          "distracting",
+          "embedding",
+          0.516
+        ],
+        [
+          "h1 h2",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "h1 h3",
+          "strong",
+          "embedding",
+          0.4383
+        ],
+        [
+          "o2 o4",
+          "redundant",
+          "embedding",
+          1
+        ],
+        [
+          "a2 a4",
+          "strong",
+          "embedding",
+          0.2344
+        ],
+        [
+          "a2 x9",
+          "distracting",
+          "embedding",
+          0.1452
+        ],
+        [
+          "k2 v1",
+          "distracting",
+          "embedding",
+          0.1533
+        ],
+        [
+          "b2 b4",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "h2 h3",
+          "adjacent",
+          "embedding",
+          0.216
+        ],
+        [
+          "s1 v1",
+          "distracting",
+          "embedding",
+          0.1171
+        ],
+        [
+          "e1 s1",
+          "distracting",
+          "embedding",
+          0.1106
+        ],
+        [
+          "n1 t2",
+          "distracting",
+          "embedding",
+          0.2191
+        ],
+        [
+          "a3 a4",
+          "strong",
+          "embedding",
+          0.2305
+        ],
+        [
+          "c4 v1",
+          "distracting",
+          "embedding",
+          0.1244
+        ],
+        [
+          "h3 x2",
+          "distracting",
+          "embedding",
+          0.1963
+        ],
+        [
+          "i1 o3",
+          "distracting",
+          "embedding",
+          0.1002
+        ],
+        [
+          "o3 x6",
+          "distracting",
+          "embedding",
+          0.1152
+        ],
+        [
+          "c4 c5",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "r4 r5",
+          "strong",
+          "tag",
+          0.15
+        ],
+        [
+          "x1 x7",
+          "distracting",
+          "embedding",
+          0.1203
+        ]
+      ]
+    },
+    "local-hybrid-v2": {
+      "explicit": 3,
+      "unjudgedLinks": [],
+      "inferred": {
+        "total": 31,
+        "useful": 8,
+        "redundant": 2,
+        "distracting": 21
+      },
+      "references": {
+        "total": 5,
+        "useful": 5,
+        "redundant": 0,
+        "distracting": 0
+      },
+      "top1": {
+        "total": 25,
+        "useful": 9,
+        "redundant": 4,
+        "distracting": 12,
+        "readers": 25,
+        "onlyUnhelpful": 16,
+        "onlyHelpful": 9
+      },
+      "top3": {
+        "total": 58,
+        "useful": 16,
+        "redundant": 4,
+        "distracting": 38,
+        "readers": 25,
+        "onlyUnhelpful": 16,
+        "onlyHelpful": 7
+      },
+      "pairs": [
+        [
+          "r1 r2",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "r1 r3",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "r1 r4",
+          "strong",
+          "tag",
+          0.15
+        ],
+        [
+          "r1 r5",
+          "adjacent",
+          "tag",
+          0.15
+        ],
+        [
+          "a1 a4",
+          "redundant",
+          "embedding",
+          1
+        ],
+        [
+          "a1 x9",
+          "distracting",
+          "embedding",
+          0.3625
+        ],
+        [
+          "b1 b2",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "b1 b4",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "c2 h1",
+          "distracting",
+          "embedding",
+          0.287
+        ],
+        [
+          "c2 p1",
+          "distracting",
+          "embedding",
+          0.251
+        ],
+        [
+          "c2 x6",
+          "distracting",
+          "embedding",
+          0.3534
+        ],
+        [
+          "c2 x8",
+          "distracting",
+          "embedding",
+          0.3347
+        ],
+        [
+          "a2 t1",
+          "distracting",
+          "embedding",
+          0.1441
+        ],
+        [
+          "t1 t2",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "t1 x2",
+          "distracting",
+          "embedding",
+          0.3185
+        ],
+        [
+          "h1 h2",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "h1 x6",
+          "distracting",
+          "embedding",
+          0.278
+        ],
+        [
+          "h1 x8",
+          "distracting",
+          "embedding",
+          0.2365
+        ],
+        [
+          "k2 o2",
+          "distracting",
+          "embedding",
+          0.3809
+        ],
+        [
+          "l1 o2",
+          "distracting",
+          "embedding",
+          0.1633
+        ],
+        [
+          "o2 o4",
+          "redundant",
+          "embedding",
+          1
+        ],
+        [
+          "a2 x2",
+          "distracting",
+          "embedding",
+          0.1455
+        ],
+        [
+          "k2 l1",
+          "distracting",
+          "embedding",
+          0.1813
+        ],
+        [
+          "k2 o4",
+          "distracting",
+          "embedding",
+          0.3809
+        ],
+        [
+          "b2 b4",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "b4 p1",
+          "distracting",
+          "embedding",
+          0.2247
+        ],
+        [
+          "p1 x6",
+          "distracting",
+          "embedding",
+          0.4021
+        ],
+        [
+          "p1 x8",
+          "distracting",
+          "embedding",
+          0.2776
+        ],
+        [
+          "a3 o3",
+          "distracting",
+          "embedding",
+          0.1538
+        ],
+        [
+          "c4 c5",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "r4 r5",
+          "strong",
+          "tag",
+          0.15
+        ],
+        [
+          "a4 x9",
+          "distracting",
+          "embedding",
+          0.3625
+        ],
+        [
+          "l1 o4",
+          "distracting",
+          "embedding",
+          0.1633
+        ],
+        [
+          "x6 x8",
+          "distracting",
+          "embedding",
+          0.3614
+        ]
+      ]
+    }
+  }
+}
