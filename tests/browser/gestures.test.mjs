@@ -794,3 +794,33 @@ for (const manual of [false,true]) it("zooms from the visible search target with
   const after = await center(card(1));
   assert.ok(Math.hypot(after.x-at.x, after.y-at.y) < 2);
 });
+
+for (const motion of ["reduce","no-preference"]) it("offers to show a distant new note without moving the current view, " + motion, async t => {
+  const {page, key, save, button, card} = await open(t, ["# West orchard","# East gate"], [[-540,0],[540,0]], motion);
+  await key("ArrowLeft");
+  await key("ArrowLeft");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.noteId),id(0));
+  for (let i=0; i<6; i++) await key("Meta+=");
+  const camera = () => page.locator(".space-content").evaluate(el => el.style.transform);
+  const before = await camera();
+  await key("Meta+n");
+  await save("East photo walk [[East gate]]");
+  const action = button("Show");
+  await action.waitFor();
+  assert.equal(await camera(), before);
+  const photo = page.locator(".glassnote").filter({hasText:"East photo walk"});
+  assert.ok((await center(photo)).x > 850);
+  await action.click();
+  await action.waitFor({state:"hidden"});
+  assert.ok(Math.abs((await center(photo)).x - 425) < 1);
+  assert.ok(await photo.evaluate(el => document.activeElement === el));
+  await key("Enter");
+  await page.getByRole("article").getByText("East photo walk", {exact:false}).first().waitFor();
+  await key("Escape");
+  await key("Meta+0");
+  await card(0).waitFor();
+  await key("Meta+n");
+  await save("West notes");
+  await page.locator(".glassnote").filter({hasText:"West notes"}).waitFor();
+  assert.equal(await action.count(),0);
+});

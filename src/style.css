@@ -1247,7 +1247,19 @@ header.space-header {
   color: var(--muted);
   line-height: 1.6;
 }
-.archive-row button, .savefeedback button {
+.capture-confirmation {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 12px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.archive-row button, .savefeedback button, .capture-confirmation button {
   padding: 4px 8px;
   border-radius: 6px;
   color: #c0ccff;

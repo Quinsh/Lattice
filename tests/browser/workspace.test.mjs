@@ -1997,3 +1997,17 @@ it("keeps a generated alias and its neighbor in separate GFM cells through edit,
   await page.getByText("Read the original.",{exact:true}).waitFor();
   assert.deepEqual(await stored(),all);
 });
+
+it("keeps Undo available after opening the full options menu in a small window", async t => {
+  const {page, card, button, key} = await open(t,{files:sample, fallback:true});
+  await card(second).click();
+  await button("Archive note").click();
+  await button("Undo").waitFor();
+  await button("Workspace options").click();
+  await button("Archived notes (1)").waitFor();
+  assert.equal(await button("Undo").count(),0);
+  await page.getByLabel("Grid").check();
+  await key("Escape");
+  await button("Undo").click();
+  await card(second).waitFor();
+});

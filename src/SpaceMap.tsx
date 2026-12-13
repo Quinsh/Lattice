@@ -52,6 +52,7 @@ type MapProps = {
   layoutReadOnly: boolean;
   arranging: boolean;
   allowPeek: boolean;
+  createdId?: string;
   onArranging: (active: boolean) => void;
   onDragStart?: () => void;
   onAutoPlaceCancelled: (seq: number) => void;
@@ -877,6 +878,28 @@ export default function SpaceMap(p: MapProps) {
       const pos = byId.get(n.id)?.pos;
       return pos && cardInView(manual, pos, measuredDimsRef.current.get(n.id), size);
     });
+  // A new note can settle near a distant pin. Preserve the view and
+  // check once at settlement, never when the user later pans away.
+  const created = p.createdId ? byId.get(p.createdId) : undefined;
+  const checkedCapture = useRef("");
+  const [offer, setOffer] = useState("");
+  const outside = !!(manual && created &&
+    !cardInView(manual, created.pos, measuredDimsRef.current.get(created.n.id), size));
+  useLayoutEffect(() => {
+    if (!created || !p.allowPeek || pendingMotion.current || arranging || draggingId) return;
+    // An immediate solve updates the live map in an earlier layout effect.
+    // Wait for the corresponding rendered positions before checking bounds.
+    if (livePositionsRef.current.get(created.n.id) !== created.pos) return;
+    if (checkedCapture.current !== created.n.id) {
+      checkedCapture.current = created.n.id;
+      setOffer(outside ? created.n.id : "");
+    } else if (offer && !outside) setOffer("");
+  }, [created, p.allowPeek, arranging, draggingId, outside, offer]);
+  useEffect(() => {
+    if (!offer) return;
+    const timer = window.setTimeout(() => setOffer(""), 7000);
+    return () => clearTimeout(timer);
+  }, [offer]);
   const peek = overview && p.allowPeek && !arranging && !draggingId && inspection
     ? byId.get(inspection.id)?.n
     : undefined;
@@ -1280,6 +1303,17 @@ export default function SpaceMap(p: MapProps) {
         {p.stars && <RegionGlows byId={byId} clusters={p.clusters} />}
         <div ref={cardList}>{visibleCards}</div>
       </CameraLayer>
+      {offer && p.allowPeek && outside && created?.n.id === offer && !draggingId && (
+        <div className="capture-confirmation panel" role="status"
+          onPointerDown={event => event.stopPropagation()}>
+          Note saved outside this view
+          <button onClick={() => {
+            setOffer("");
+            focusCard(created.index);
+            setManual({ ...created.pos, zoom: 1 });
+          }}>Show</button>
+        </div>
+      )}
     </div>
   );
 }

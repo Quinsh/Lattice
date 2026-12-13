@@ -183,6 +183,7 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
   const previousResultsTop = useRef(0);
   const searchOpener = useRef<HTMLElement | null>(null);
   const [spaceError, setSpaceError] = useState("");
+  const [createdId, setCreatedId] = useState("");
   const eraseDialog = useRef<HTMLDialogElement>(null);
   const eraseStarted = useRef(false);
   const [erasing, setErasing] = useState(false);
@@ -257,12 +258,13 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
   const savingLayout = !!status?.change && session.hasUnsavedLayout && !layoutError;
   const statusText = status?.change && layoutError ? status.change + " not saved"
     : savingLayout ? "Saving changes…" : status?.text;
+  const optionsOpen = pop === "options";
   useEffect(() => {
-    if (!feedback || savingLayout) return;
+    if (!feedback || savingLayout || optionsOpen) return;
     const duration = feedback.archive || feedback.placement ? 10000 : 3600;
     const timer = window.setTimeout(() => setFeedback(undefined), duration);
     return () => clearTimeout(timer);
-  }, [feedback, savingLayout]);
+  }, [feedback, savingLayout, optionsOpen]);
 
   const newNote = useCallback(() => {
     if (!ready || switching || pop === "editor") return;
@@ -387,7 +389,10 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
     await session.write(id, value);
     if (!creating) return;
     const saved = session.snapshot().notes.find(n => n.id === id);
-    if (saved) revealCategory(saved);
+    if (saved) {
+      revealCategory(saved);
+      setCreatedId(saved.id);
+    }
   }
 
   const handlePinNote = useCallback(
@@ -529,7 +534,7 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
         <header data-tauri-drag-region className="space-header">
           <button
             className="space-picker"
-            title="Switch or create a Space"
+            title={space.name + " · Switch or create a Space"}
             aria-expanded={pop === "spaces"}
             onClick={() => {
               setSpaceError("");
@@ -626,6 +631,7 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
                 allNotes={graph.nodes}
                 arranging={arranging}
                 allowPeek={!pop}
+                createdId={index.indexing || notices.length ? undefined : createdId}
                 onArranging={setArranging}
                 layoutReadOnly={readOnlyLayout || !ready}
                 onDragStart={searching ? () => setPop("") : undefined}
@@ -966,7 +972,7 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
             {draftCount} unsaved {draftCount === 1 ? "draft" : "drafts"}
             <button onClick={reviewDraft} aria-label="Review next draft">Review</button>
           </div>
-        ) : (status || (index.indexing && graph.nodes.length > 0)) && (
+        ) : !optionsOpen && (status || (index.indexing && graph.nodes.length > 0)) && (
           <div className="savefeedback" role="status">
             {statusText || indexingMessage}
             {(status?.archive || status?.placement) && (
