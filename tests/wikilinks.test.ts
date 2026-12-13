@@ -37,6 +37,29 @@ it("prefers IDs and exact headings, resolves unique word prefixes and deduplicat
   assert.deepEqual(index.incoming(notes[2].id), []);
 });
 
+it("matches document IDs by exact case without changing title matching", () => {
+  const upper = "2026-01-11@ABCD", lower = "2026-01-11@abcd", memo = "2026-01-11@20";
+  const [grant, travel, source] = parse({
+    [upper]: "# Grant applications", [lower]: "# Travel costs", [memo]: "See [[" + upper + "|Grant]]",
+  });
+  const links = createWikilinkIndex([grant, travel, source]);
+  assert.equal(links.resolve(upper), grant);
+  assert.equal(links.resolve(lower), travel);
+  assert.equal(links.resolve("GRANT APPLICATIONS"), grant);
+  assert.deepEqual(links.incoming(upper), [source]);
+  assert.deepEqual(links.incoming(lower), []);
+  assert.deepEqual(links.outgoing(memo), [grant]);
+  assert.ok(links.layoutKey);
+  const archived = createWikilinkIndex([travel, source], [grant]);
+  assert.equal(archived.isArchived(upper), true);
+  assert.equal(archived.isArchived(lower), false);
+  assert.equal(archived.resolve(lower), travel);
+  const missing = createWikilinkIndex([travel, source]);
+  assert.equal(missing.resolve(upper), undefined);
+  assert.deepEqual(missing.outgoing(memo), []);
+  assert.equal(createWikilinkIndex([grant]).layoutKey, undefined);
+});
+
 it("never chooses arbitrarily between duplicate or ambiguous titles", () => {
   const notes = parse({
     "2026-01-12@1": "Book orders", "2026-01-12@2": "Book recommendations",

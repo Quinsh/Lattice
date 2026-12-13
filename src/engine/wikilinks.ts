@@ -93,14 +93,20 @@ function normalize(value: string) {
   return value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+// Document IDs identify file stems. A case-sensitive Space may contain
+// both @ABCD and @abcd, even though ordinary titles match without case.
+function targetKey(value: string) {
+  const key = value.normalize("NFKC").trim();
+  return documentTarget.test(key) ? key : normalize(key);
+}
+
 function clean(value: string) {
   return value.trim().replace(/^(?:[-*+]\s+)?(?:\[[ xX]\]\s+)|^[-*+]\s+|^#{1,6}\s+/, "");
 }
 
 type Lookup = Map<string, AtomicNote | null>;
 
-function register(index: Lookup, value: string, note: AtomicNote) {
-  const key = normalize(value);
+function register(index: Lookup, key: string, note: AtomicNote) {
   if (!key) return;
   if (!index.has(key)) index.set(key, note);
   else if (index.get(key)?.id !== note.id) index.set(key, null);
@@ -108,15 +114,18 @@ function register(index: Lookup, value: string, note: AtomicNote) {
 
 function destinations(notes: readonly AtomicNote[]) {
   const ids: Lookup = new Map();
+  const caseVariants = new Set<string>();
   const titles: Lookup = new Map();
   const fullText: Lookup = new Map();
   const prefixes: Lookup = new Map();
 
   for (const note of notes) {
-    register(ids, note.id, note);
+    const id = targetKey(note.id);
+    register(ids, id, note);
+    if (/[A-F]/.test(id)) caseVariants.add(id.toLowerCase());
     const firstLine = (note.previewText || note.markdown || note.text).trim().split(/\r?\n/, 1)[0];
-    register(titles, clean(firstLine), note);
-    if (note.text !== firstLine) register(fullText, clean(note.text), note);
+    register(titles, normalize(clean(firstLine)), note);
+    if (note.text !== firstLine) register(fullText, normalize(clean(note.text)), note);
   }
 
   function shorthand(key: string) {
@@ -143,7 +152,7 @@ function destinations(notes: readonly AtomicNote[]) {
     if (journalTarget(key)) {
       const [id, hash] = key.split("#");
       const row = ids.get(id);
-      return row?.journalHash === hash ? row : undefined;
+      return row?.journalHash === hash.toLowerCase() ? row : undefined;
     }
     // A missing document ID must not silently become a title or prefix.
     if (documentTarget.test(key)) return;
@@ -152,7 +161,7 @@ function destinations(notes: readonly AtomicNote[]) {
     return shorthand(key);
   }
 
-  return { find, titles };
+  return { find, titles, caseVariants };
 }
 
 export type WikilinkIndex = ReturnType<typeof createWikilinkIndex>;
@@ -171,15 +180,18 @@ export function createWikilinkIndex(notes: readonly AtomicNote[], archived: read
   const outgoing = new Map<string, Map<string, { note: AtomicNote; target: string }>>();
   const suppressed = new Map<string, string[]>();
   const missingRows = new Set<string>();
-  let bomLinks = false, escapedAliases = false, missingIds = false;
+  let bomLinks = false, escapedAliases = false, missingIds = false, caseLinks = false;
   for (const note of notes) {
     const source = note.markdown ?? note.text;
     const parsed = parseWikilinks(source);
     if (parsed.length && source.startsWith("\uFEFF")) bomLinks = true;
     if (parsed.length && source.includes("\\|")) escapedAliases = true;
     for (const { target } of parsed) {
-      const key = normalize(target);
+      const key = targetKey(target);
       const resolved = all().find(key);
+      // Retire positions from the old folded-ID resolver only where an
+      // explicit target or its former match used uppercase letters.
+      if (/[A-F]/.test(key) || all().caseVariants.has(key)) caseLinks = true;
       if (!resolved && journalTarget(key)) missingRows.add(key);
       else if (!resolved && documentTarget.test(key)) missingIds = true;
       const destination = active(resolved);
@@ -209,12 +221,13 @@ export function createWikilinkIndex(notes: readonly AtomicNote[], archived: read
   if (bomLinks) layoutChanges.push(["bom-links"]);
   if (escapedAliases) layoutChanges.push(["escaped-aliases"]);
   if (missingIds) layoutChanges.push(["missing-ids"]);
+  if (caseLinks) layoutChanges.push(["case-sensitive-ids"]);
   // A raw bullet or indentation change can leave preview text identical.
   if (missingRows.size) layoutChanges.push(["missing-rows", ...Array.from(missingRows).sort()]);
   return {
-    resolve: (target: string) => active(all().find(normalize(target))),
+    resolve: (target: string) => active(all().find(targetKey(target))),
     isArchived: (target: string) => {
-      const note = all().find(normalize(target));
+      const note = all().find(targetKey(target));
       return !!note && hidden.has(note.id);
     },
     layoutKey: layoutChanges.length ? layoutChanges.sort() : undefined,

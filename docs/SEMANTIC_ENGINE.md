@@ -55,7 +55,7 @@ For unquoted search, [`rankByRelevance`](../src/engine/lexicalSearch.ts) combine
 
 4. An exact document scores 1. A phrase scores $0.8+0.2\max(0,s)$. When any phrase matches, all other notes score $0.8h$. Otherwise they score $h$. Exact and phrase matches win ties, then note ID breaks remaining ties. A query with no lexical matches keeps its cosine order.
 
-At the UI layer, [title navigation](../benchmarks/navigation/README.md) places a single unambiguous normalized full-title match first for an unquoted query. This also works in text mode. In ranked results only, an [interrupted first line](../benchmarks/navigation/prefixes/README.md) can also go first if the query ends mid-word, contains at least three letters or numbers, identifies one title and has no whole phrase match in the text, displayed aliases or Markdown. Ambiguous starts, code-like queries and CJK substrings keep their ranked order. A hyphen, underscore or period joining two parts of a longer identifier prevents a partial phrase hit. The UI shows “Title” instead of a score. Neither lookup changes engine scores, pin gravity or link resolution. A [code-like query](../src/engine/lexicalSearch.ts) with no exact phrase or title match can still return ranked suggestions. The camera stays put until a selection. Return pressed during ranking cannot open an unseen suggestion for a missing code.
+At the UI layer, [title navigation](../benchmarks/navigation/README.md) places a single unambiguous normalized full-title match first for an unquoted query. This also works in text mode. In ranked results only, an [interrupted first line](../benchmarks/navigation/prefixes/README.md) can also go first if the query ends mid-word, contains at least three letters or numbers, identifies one title and has no whole phrase match in the text, displayed aliases or Markdown. Ambiguous starts, code-like queries and CJK substrings keep their ranked order. A hyphen, underscore or period joining two parts of a longer identifier prevents a partial phrase hit. A Korean particle may follow the code without a space. Its numeric portion must still match exactly. The UI shows “Title” instead of a score. Neither lookup changes engine scores, pin gravity or link resolution. A [code-like query](../src/engine/lexicalSearch.ts) with no exact phrase or title match can still return ranked suggestions. The camera stays put until a selection. Return pressed during ranking cannot open an unseen suggestion for a missing code.
 
 The [independent Unicode and alias tests](../benchmarks/canonical/blind/README.md) cover visible title ambiguity, phrasing across aliases and composed and decomposed Korean. Written cues use NFC before extracting character pairs. Authored Markdown keeps its original spelling.
 
@@ -88,7 +88,7 @@ Single English capitalized words need at least one standalone or independent mid
 
 The Markdown walker ignores ordinary link nodes, code, escaped openers and pathological inputs that require plain-text fallback. It resolves the target within the Space in this order. Archived names and IDs participate in disambiguation. Only active notes can be link destinations, sources of backlinks or graph endpoints.
 
-1. An exact normalized ID.
+1. An exact document ID, preserving filename case. Titles remain case-insensitive.
 2. A unique cleaned first line, including a plain Markdown heading.
 3. Unique full text.
 4. A unique title prefix of at least three characters ending at a word boundary.

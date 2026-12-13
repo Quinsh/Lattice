@@ -143,6 +143,33 @@ it("selects a literal tail match once, then respects the author's selection and 
     [el.selectionStart, el.selectionEnd, el.selectionDirection, el.scrollTop]), [1, 7, "backward", 35]);
 });
 
+it("keeps a completed ID link on the chosen case and leaves it inactive if that file goes missing", async t => {
+  const grant = "2026-12-01@ABCD", travel = "2026-12-01@abcd";
+  const files = { [first]: "# Memo", [grant]: "# Grant applications", [travel]: "# Travel costs" };
+  const { page, field, card, key } = await open(t, files);
+  await card.click();
+  await key("Meta+e");
+  await field.fill("# Memo\n\nSee [[Grant");
+  await key("Tab");
+  const source = "# Memo\n\nSee [[" + grant + "|Grant applications]]";
+  assert.equal(await field.inputValue(), source);
+  await key("Shift+Enter");
+  await field.waitFor({state:"detached"});
+  await card.click();
+  const link = page.locator("article .paper-link");
+  assert.equal(await link.count(), 1);
+  await link.click();
+  await page.getByRole("heading", {name:"Grant applications"}).waitFor();
+  await key("Escape");
+  await page.evaluate(files => localStorage.setItem("lattice-days", JSON.stringify(files)), {
+    [first]: source, [travel]: files[travel],
+  });
+  await page.reload();
+  await card.click();
+  assert.equal(await link.count(), 0);
+  assert.equal(await page.locator("article p").textContent(), "See [[" + grant + "|Grant applications]]");
+});
+
 it("opens bracketed addresses locally while preserving examples and external confirmation", async t => {
   const email = "research@example.org", site = "https://example.org/books";
   const source = [
