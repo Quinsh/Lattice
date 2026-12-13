@@ -75,6 +75,18 @@ it("reserves absent IDs and keeps new links on the chosen destination after a re
   assert.equal(createWikilinkIndex(collision).resolve(choice.id), undefined);
 });
 
+it("recognizes a first header cell without a leading pipe while keeping existing aliases untouched", () => {
+  const header = "[[臺 | Owner\n:--- | ---:\n1 | Anna";
+  const range = openLinkRange(header, 3, 3)!;
+  assert.equal(range.cell, true);
+  const [choice] = matchingTitles(notes, layout, "", "臺北");
+  const change = completeLink(range, choice);
+  assert.equal(change.insert, "[[" + choice.id + "\\|臺北]]");
+  assert.equal(header.slice(change.to), " | Owner\n:--- | ---:\n1 | Anna");
+  assert.equal(openLinkRange("[[臺|Alias]] | Owner\n---|---", 3, 3), undefined);
+  assert.equal(openLinkRange("[[臺 | unfinished alias\nNext sentence", 3, 3), undefined);
+});
+
 it("protects table cells without escaping each following link in ordinary text", () => {
   const [choice] = matchingTitles(notes, layout, "", "臺北");
   for (const before of ["| [[臺", "Document | Author\n---|---\n[[臺", "| Doc | Person |\r\n|---|---|\r\n| a | b |\r\n[[臺"]) {

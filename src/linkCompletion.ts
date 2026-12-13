@@ -21,6 +21,10 @@ export function linkProbe() {
   };
 }
 
+function tableDelimiter(row: string) {
+  return row.includes("|") && row.includes("-") && /^[\t >|:-]+$/.test(row);
+}
+
 function tableAbove(value: string, line: number) {
   // First cells need not have a leading pipe. Walk back to the delimiter
   // row, stopping at a blank line. Keep this scan linear on long documents.
@@ -30,7 +34,7 @@ function tableAbove(value: string, line: number) {
     line = end ? value.lastIndexOf("\n", end - 1) + 1 : 0;
     const row = value.slice(line, end).trim();
     if (!row) break;
-    if (row.includes("|") && row.includes("-") && /^[\t >|:-]+$/.test(row)) return true;
+    if (tableDelimiter(row)) return true;
   }
   return false;
 }
@@ -44,12 +48,13 @@ export function openLinkRange(value: string, start: number, end: number, check =
   const closed = value.startsWith("]]", start);
   const to = closed ? start + 2 : start;
   // Pipes delimit GFM cells, including when the user has not finished
-  // the current row. Protect an alias in this row or under a table header.
+  // the current row. A first header cell can have its first pipe to
+  // the right of the caret and the delimiter immediately below it.
   const line = value.lastIndexOf("\n", from - 1) + 1;
   const next = value.indexOf("\n", start);
   const rest = value.slice(start, next < 0 ? undefined : next);
   const cell = value.slice(line, from).replace(/\[\[[^\[\]\n]*\]\]/g, "").includes("|") ||
-    tableAbove(value, line);
+    tableAbove(value, line) || (next >= 0 && tableDelimiter(value.slice(next + 1).split("\n", 1)[0].trim()));
   // Never consume an existing title or alias to the right of the caret.
   if (!closed) {
     const tail = rest.split("[", 1)[0];

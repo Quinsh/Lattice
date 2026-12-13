@@ -2016,6 +2016,20 @@ it("keeps a selected link after saving a draft with the very same title", async 
   await page.getByLabel("Backlinks").getByRole("button",{name:"Weekly notes"}).waitFor();
 });
 
+it("completes an existing first table header without a leading pipe", async t => {
+  const { page, key, field } = await open(t, { files: sample, fallback: true });
+  await key("Meta+n");
+  await field.fill(" | Owner\n--- | ---\nSession | Anna");
+  await field.evaluate(el => el.setSelectionRange(0, 0));
+  await page.keyboard.type("[[Mar");
+  await key("Tab");
+  assert.equal(await field.inputValue(), "[[" + second + "\\|Markov chains]] | Owner\n--- | ---\nSession | Anna");
+  await key("Meta+e");
+  assert.deepEqual(await page.getByRole("columnheader").allTextContents(), ["Markov chains", "Owner"]);
+  assert.deepEqual(await page.getByRole("cell").allTextContents(), ["Session", "Anna"]);
+  await page.locator("th .paper-link").waitFor();
+});
+
 it("keeps a generated alias and its neighbor in separate GFM cells through edit, save and reload", async t => {
   const destination = "2026-12-12@11111111-0000-4000-aaaa-111122223333";
   const files = {[destination]:"# Use ~~strikethrough~~\n\nRead the original."};
