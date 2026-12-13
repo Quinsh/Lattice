@@ -1367,3 +1367,50 @@ it("recovers a single stored draft into only one of two simultaneously opening w
   await page.reload();
   assert.equal(await page.locator("textarea").inputValue(), "One recovery");
 });
+
+it("keeps unrelated categories hidden when undoing archive and restoring from the list", async t => {
+  const { page, button, key, card } = await open(t, { fallback: true, files: {
+    [first]: "- [ ] Pack bag", [second]: "Travel notes", "2026-12-01@3": "- [x] Buy lunch",
+  } });
+  await card(first).waitFor();
+  await button("Workspace options").click();
+  const notes = page.getByLabel("Notes", { exact: true });
+  const completed = page.getByLabel("Completed tasks", { exact: true });
+  await notes.uncheck();
+  await completed.uncheck();
+  await key("Escape");
+  for (const shortcut of [true, false]) {
+    await card(first).click();
+    await button("Archive note").click();
+    await button("Undo").waitFor();
+    if (shortcut) await key("Meta+z");
+    else {
+      await button("Workspace options").click();
+      await button("Archived notes (1)").click();
+      await button("Restore").click();
+    }
+    await card(first).waitFor();
+    assert.equal(await page.locator(".glassnote").count(), 1);
+    await button("Workspace options").click();
+    assert.ok(!(await notes.isChecked()) && !(await completed.isChecked()));
+    await key("Escape");
+  }
+});
+
+it("enters the map with arrows from Fit and capture, with a reliable shortcut for writing", async t => {
+  const { page, key, field, card, button } = await open(t, { files: { [first]: "Dinner" }, fallback: true });
+  await card(first).waitFor();
+  assert.equal(await button("Write a note").locator("kbd").textContent(), "⌘ N");
+  for (const action of ["Fit all notes", "Write a note"]) {
+    await button(action).focus();
+    await key("ArrowDown");
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.noteId), first);
+    await key("Enter");
+    await page.locator(".paper-text").waitFor();
+    await key("Escape");
+    await key("Meta+n");
+    await field.waitFor();
+    assert.equal(await field.inputValue(), "");
+    await key("Escape");
+  }
+});

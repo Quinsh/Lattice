@@ -304,7 +304,9 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
       )
         return;
       const command = e.metaKey || e.ctrlKey;
-      if (!pop && !command && !e.altKey && !e.shiftKey && e.target === document.body &&
+      if (!pop && !command && !e.altKey && !e.shiftKey &&
+          (e.target === document.body || (e.target instanceof HTMLElement &&
+            e.target.matches("header button, .capture-action"))) &&
           ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
         e.preventDefault();
         mapControls.current?.focusCenter();
@@ -391,17 +393,20 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     setNotes(true);
   }
 
+  function revealCategory(note: AtomicNote) {
+    if (note.isTask) {
+      setTasks(true);
+      if (note.isCompleted) setCompleted(true);
+    } else setNotes(true);
+  }
+
   async function write(id: string, value: string) {
     cancelAutoPlace();
     const creating = !session.snapshot().notes.some(n => n.id === id);
     await session.write(id, value);
     if (!creating) return;
     const saved = session.snapshot().notes.find(n => n.id === id);
-    if (!saved) return;
-    if (saved.isTask) {
-      setTasks(true);
-      if (saved.isCompleted) setCompleted(true);
-    } else setNotes(true);
+    if (saved) revealCategory(saved);
   }
 
   const cancelAutoPlace = useCallback(() => {
@@ -566,15 +571,17 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
 
   const toggle = (s: string) => setPop(pop === s ? "" : s);
 
-  function restore(id: string) {
+  function restore(id: string, reveal = true) {
     if (!session.archive(id, false)) return;
-    showAll();
+    cancelAutoPlace();
+    const note = session.snapshot().active.find(n => n.id === id);
+    if (reveal && note) revealCategory(note);
     setPop("");
     notify("Note restored");
   }
 
   function undo() {
-    if (status?.archive) return restore(status.archive);
+    if (status?.archive) return restore(status.archive, false);
     if (!status?.placement) return;
     cancelAutoPlace();
     const latest = session.snapshot().layout;
@@ -924,9 +931,9 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
           disabled={!ready}
           onClick={newNote}
           aria-label="Write a note"
-          aria-keyshortcuts="Enter"
+          aria-keyshortcuts="Meta+N Control+N"
         >
-          Write a note… <kbd aria-hidden="true">Enter</kbd>
+          Write a note… <kbd aria-hidden="true">⌘ N</kbd>
         </button>
         <dialog
           ref={eraseDialog}
