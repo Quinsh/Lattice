@@ -289,12 +289,14 @@ it("does not flash through camera previews while typing but previews a pause or 
     assert.equal(await transform(), initial);
   }
   await page.clock.runFor(350);
-  assert.equal(await card.innerText(), "Another mention");
+  // A unique mid-word title wins over the tied reference notes.
+  assert.equal(await card.innerText(), "Mention");
+  assert.equal(await selected.locator(".search-score").innerText(), "Title");
   assert.notEqual(await transform(), initial);
   await box.fill("menti");
   await page.clock.runFor(180);
   await key("ArrowDown");
-  assert.equal(await card.innerText(), "Any mention");
+  assert.equal(await card.innerText(), "Another mention");
   await key("Enter");
-  assert.equal(await reader.innerText(), "Any mention");
+  assert.equal(await reader.innerText(), "Another mention");
 });
