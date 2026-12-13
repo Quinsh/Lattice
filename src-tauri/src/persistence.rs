@@ -249,6 +249,17 @@ fn preserve_access(
     Ok(())
 }
 
+// A shared directory can add inherited ACL entries even when the requested
+// creation mode is 0600. Keep staged bytes owner-only, including on failure.
+// Only replacements regain the original document's explicit sharing rules.
+pub fn private_temp(folder: &Path) -> Result<tempfile::NamedTempFile, String> {
+    let tmp = tempfile::NamedTempFile::new_in(folder).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    macos::prepare_private_temp(tmp.as_file())
+        .map_err(|e| format!("Cannot create a private temporary file. {e}"))?;
+    Ok(tmp)
+}
+
 fn write_authored<'a>(
     folder: &Path,
     opened: &str,
@@ -258,7 +269,7 @@ fn write_authored<'a>(
     legacy: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
 ) -> Result<(), String> {
     check_folder(folder, opened)?;
-    let mut tmp = tempfile::NamedTempFile::new_in(folder).map_err(|e| e.to_string())?;
+    let mut tmp = private_temp(folder)?;
     let recovery = if name == LAYOUT {
         ""
     } else {
@@ -267,10 +278,6 @@ fn write_authored<'a>(
     #[cfg(unix)]
     let metadata_error =
         |e| format!("Cannot preserve permissions or metadata for {name}. {e}{recovery}");
-    #[cfg(target_os = "macos")]
-    if expected.is_some() {
-        macos::prepare_replacement(tmp.as_file()).map_err(metadata_error)?;
-    }
     tmp.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
     if expected.is_none() {
         tmp.as_file().sync_all().map_err(|e| e.to_string())?;
@@ -800,6 +807,30 @@ mod tests {
             fs::read_to_string(dir.join("2026-12-11@abc1.md")).unwrap(),
             "edit"
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_new_notes_and_layout_are_readable_and_private_under_inherited_rules() {
+        for rule in ["allow read", "deny read", "deny delete"] {
+            let root = tempfile::tempdir().unwrap();
+            let dir = root.path();
+            mac_tool(
+                "/bin/chmod",
+                &["+a", &format!("everyone {rule},file_inherit,only_inherit")],
+                dir,
+            );
+            write_note(dir, NOTE, "private", None, None).unwrap();
+            write_layout(dir, "private", None).unwrap();
+            assert!(write_note(dir, NOTE, "competing", None, None).is_err());
+            assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
+            for name in [FILE, LAYOUT] {
+                let path = dir.join(name);
+                assert_eq!(fs::read_to_string(&path).unwrap(), "private");
+                assert_eq!(path.metadata().unwrap().mode() & 0o077, 0);
+                assert_eq!(mac_tool("/bin/ls", &["-lne"], &path).lines().count(), 1);
+            }
+        }
     }
 
     #[cfg(target_os = "macos")]

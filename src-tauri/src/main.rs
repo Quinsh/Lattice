@@ -225,7 +225,7 @@ async fn write_semantic_cache(
 ) -> Result<(), String> {
     on_disk(move || {
         let (cache_dir, cache_path) = semantic_cache_path(&app, &dir)?;
-        let mut tmp = tempfile::NamedTempFile::new_in(&cache_dir).map_err(|e| e.to_string())?;
+        let mut tmp = persistence::private_temp(&cache_dir)?;
         tmp.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
         tmp.persist(&cache_path).map_err(|e| e.to_string())?;
         Ok(())

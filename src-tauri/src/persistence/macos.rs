@@ -98,9 +98,7 @@ impl Acl {
     }
 }
 
-// A directory can give the 0600 temporary file extra readers through an
-// inherited ACL. Clear that ACL before writing any bytes of a replacement.
-pub(super) fn prepare_replacement(tmp: &File) -> io::Result<()> {
+pub(super) fn prepare_private_temp(tmp: &File) -> io::Result<()> {
     if Acl::read(tmp)?.is_some() {
         // SAFETY: zero requests an empty ACL. Check allocation before use.
         let empty = unsafe { acl_init(0) };
