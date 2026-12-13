@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import { eraseSpaceNotes, load, loadSpace, parse, save } from "../src/storage.ts";
+import { SpaceSession } from "../src/spaceSession.ts";
 import {
   emptyLayout,
   ensureCaptureOrders,
@@ -74,6 +75,10 @@ it("legacy line revisions check the backing scratchpad and keep separate files a
   values.set(filesKey, JSON.stringify(after));
   await assert.rejects(save(dir, line, "edited", before), /changed/);
   assert.deepEqual(await load(dir), after);
+  await assert.rejects(save(dir, line, "unprotected", after), /Save as copy/);
+  const session = new SpaceSession(dir);
+  await session.open();
+  await session.flush();
   await save(dir, line, "新筆記", after);
   const files = await load(dir);
   assert.deepEqual(files, { ...after, [line]: "新筆記" });
@@ -84,6 +89,121 @@ it("legacy line revisions check the backing scratchpad and keep separate files a
   assert.notEqual(updated[1], notes[1]);
   assert.equal(updated[1].isCompleted, true);
   assert.equal(updated[2], notes[2]);
+});
+
+it("requires the saved fingerprint for just the overridden row, including after layout replacement", async () => {
+  const line = date + "@1";
+  const files = { [date]: "- First\r\n  - [ ] 臺北 🍃\t\r\n", [id]: "Other" };
+  values.set(filesKey, JSON.stringify(files));
+  const session = new SpaceSession(dir);
+  await session.open();
+  await session.flush();
+  const { layout } = await loadLayoutSnapshot(dir);
+  assert.equal(layout.notes[line].legacyLineHash, "f73ca79c10c0b2ab");
+  const changed = (fields: object) => JSON.stringify({
+    ...layout, notes: { ...layout.notes, [line]: { ...layout.notes[line], ...fields } },
+  });
+  const good = JSON.stringify(layout);
+  for (const invalid of [
+    null, "{", JSON.stringify(emptyLayout()), JSON.stringify({ ...layout, version: 2 }),
+    changed({ legacyLineHash: undefined }), changed({ legacyLineHash: "cbf29ce484222325" }),
+    changed({ date: "2025-12-11" }), changed({ id: second }), changed({ pinned: true }),
+    good.replace('"notes":', '"notes":{},"notes":'),
+  ]) {
+    if (invalid === null) values.delete(layoutKey);
+    else values.set(layoutKey, invalid);
+    await assert.rejects(session.write(line, "Override"), /Save as copy/);
+    assert.deepEqual(await load(dir), files);
+    assert.equal(localStorage.getItem(layoutKey), invalid);
+  }
+  // An unsupported layout can contain a plausible hash. The temporary v1
+  // projection created for reading its notes must not authorize a first save.
+  const future = JSON.stringify({ ...layout, version: 2 });
+  values.set(layoutKey, future);
+  const incompatible = new SpaceSession(dir);
+  await incompatible.open();
+  assert.equal(incompatible.snapshot().readOnlyLayout, true);
+  await assert.rejects(incompatible.write(line, "Override"), /Save as copy/);
+  assert.deepEqual(await load(dir), files);
+  assert.equal(values.get(layoutKey), future);
+  // Unrelated pin edits are allowed, even when the full layout no longer matches.
+  const newer = JSON.stringify(pinNote(layout, id, date, 17, -12));
+  values.set(layoutKey, newer);
+  await session.write(line, "Override");
+  assert.deepEqual(await load(dir), { ...files, [line]: "Override" });
+  assert.equal(values.get(layoutKey), newer);
+});
+
+it("keeps a journal line visible after its first layout write fails and a new row is inserted", async () => {
+  const line = date + "@1";
+  const files = { [date]: "- First\n- Original", [second]: "Existing" };
+  values.set(filesKey, JSON.stringify(files));
+  localStorage.setItem = (key, value) => {
+    if (key === layoutKey) throw new Error("Read-only layout");
+    browserStorage.setItem(key, value);
+  };
+  const session = new SpaceSession(dir);
+  await session.open();
+  await session.flush();
+  assert.equal(session.snapshot().readOnlyLayout, true);
+  await assert.rejects(session.write(line, "Edited separately"), /Save as copy/);
+  await session.write(id, "Edited separately");
+  await session.write(second, "Existing revision");
+  assert.deepEqual(await load(dir), { ...files, [id]: "Edited separately", [second]: "Existing revision" });
+  localStorage.setItem = browserStorage.setItem;
+  await save(dir, date, "- First\n- Inserted\n- Original");
+  const next = new SpaceSession(dir);
+  await next.open();
+  await next.flush();
+  assert.equal(next.snapshot().notes.find(note => note.id === line)?.text, "Inserted");
+  assert.equal(next.snapshot().legacyConflicts.length, 0);
+});
+
+it("does not create a recovered numbered document until its empty row reservation succeeds", async () => {
+  const line = date + "@1";
+  await assert.rejects(save(dir, line, "Missing snapshot"), /Save as copy/);
+  const session = new SpaceSession(dir);
+  await session.open();
+  localStorage.setItem = () => { throw new Error("No layout space"); };
+  await assert.rejects(session.write(line, "Recovered"), /Save as copy/);
+  assert.equal(values.has(filesKey), false);
+  assert.equal(values.has(layoutKey), false);
+  const writes: string[] = [];
+  localStorage.setItem = (key, value) => { writes.push(key); browserStorage.setItem(key, value); };
+  const next = new SpaceSession(dir);
+  await next.open();
+  await next.write(line, "Recovered");
+  await next.flush();
+  assert.deepEqual(writes, [layoutKey, filesKey]);
+  assert.equal((await loadLayoutSnapshot(dir)).layout.notes[line].legacyLineHash, "cbf29ce484222325");
+  values.set(layoutKey, "{");
+  const damaged = new SpaceSession(dir);
+  await damaged.open();
+  await damaged.write(line, "Existing revision");
+  await damaged.write(id, "Independent");
+  assert.deepEqual(await load(dir), { [line]: "Existing revision", [id]: "Independent" });
+  assert.equal(values.get(layoutKey), "{");
+});
+
+it("recovers after one failed reservation without locking out later pin edits", async () => {
+  const session = new SpaceSession(dir);
+  await session.open();
+  const a = date + "@0", b = date + "@1";
+  localStorage.setItem = (key, value) => {
+    localStorage.setItem = browserStorage.setItem;
+    if (key === layoutKey) throw new Error("Temporary failure");
+    browserStorage.setItem(key, value);
+  };
+  const first = session.write(a, "One");
+  const second = session.write(b, "Two");
+  await assert.rejects(first, /Save as copy/);
+  await second;
+  assert.deepEqual(await load(dir), { [b]: "Two" });
+  assert.equal(session.snapshot().readOnlyLayout, false);
+  await session.write(a, "One");
+  session.updateLayout(pinNote(session.snapshot().layout, a, date, 4, 8));
+  await session.flush();
+  assert.equal((await loadLayoutSnapshot(dir)).layout.notes[a].x, 4);
 });
 
 it("damaged, partial, and future layouts are never silently replaced with an empty one", async () => {
@@ -162,7 +282,6 @@ it("uses the same task markers as the reader and separates list items in search 
 });
 
 it("never vetoes close for automatic capture order alone, but protects manual pin failures", async () => {
-  const { SpaceSession } = await import("../src/spaceSession.ts");
   const { CloseGuard } = await import("../src/closeGuard.ts");
   const close = new CloseGuard();
   const attach = (session: InstanceType<typeof SpaceSession>) => close.attach({

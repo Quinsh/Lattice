@@ -1,7 +1,7 @@
 import { loadSpace, parse, save, eraseSpaceNotes, type Files } from "./storage.ts";
 import { emptyLayout, ensureCaptureOrders, loadLayoutSnapshot, saveLayout } from "./layoutStore.ts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
-import { bindLegacyLines, numberedDocument, type LegacyConflict } from "./legacy.ts";
+import { bindLegacyLines, numberedRow, unverifiedLine, type LegacyConflict } from "./legacy.ts";
 
 export function message(reason: unknown) {
   return reason instanceof Error ? reason.message : String(reason);
@@ -86,6 +86,17 @@ export class SpaceSession {
 
   write(id: string, value: string) {
     const snapshot = this.files;
+    const firstOverride = !Object.hasOwn(snapshot, id) && numberedRow(id) !== undefined;
+    // A recovered standalone draft can predate its journal. Reserve the empty
+    // row before creating the document, so a failed write or crash cannot
+    // leave an untracked override for a future journal entry.
+    if (firstOverride && this.state.ready && !this.state.readOnlyLayout &&
+        !this.state.layoutError && !this.state.layout.notes[id]) {
+      const ordered = ensureCaptureOrders(parse({ [id]: value }), this.state.layout);
+      const reserved = bindLegacyLines({ ...snapshot, [id]: value }, ordered.layout).layout;
+      this.publish({ layout: reserved });
+      this.persistLayout(reserved, true);
+    }
     const writing = this.pending.then(async () => {
       if (!this.state.ready) throw new Error("This Space is unavailable.");
       if (this.state.layout.notes[id]?.archivedAt) {
@@ -94,18 +105,15 @@ export class SpaceSession {
       if (this.state.legacyConflicts.some(c => !c.document && c.date + "@" + (c.line - 1) === id)) {
         throw new Error("This scratchpad line moved. Save a copy to protect the original.");
       }
+      if (firstOverride && !this.layoutRaw) throw new Error(unverifiedLine);
       const files = { ...this.files, [id]: value };
       const notes = parse(files, this.state.notes);
       await save(this.dir, id, value, snapshot, this.opened);
       // A pin may have moved while the native write was in progress.
       const ordered = ensureCaptureOrders(notes, this.state.layout);
-      // A recovered numbered document can predate any daily file with this
-      // name. Protect its row now, before the next open has a chance to see it.
-      const layout = numberedDocument.test(id) && !this.state.layout.notes[id]
-        ? bindLegacyLines(files, ordered.layout).layout : ordered.layout;
       this.files = files;
-      this.publish({ notes, layout });
-      if (ordered.dirty && !this.state.readOnlyLayout) this.persistLayout(layout);
+      this.publish({ notes, layout: ordered.layout });
+      if (ordered.dirty && !this.state.readOnlyLayout) this.persistLayout(ordered.layout);
     });
     // Paper presents any error and keeps its draft open for retry.
     this.pending = writing.catch(() => {});
@@ -138,15 +146,16 @@ export class SpaceSession {
     if (!this.state.readOnlyLayout && this.state.layoutError) this.persistLayout(this.state.layout);
   };
 
-  private persistLayout(layout: WorkspaceLayoutFile) {
+  private persistLayout(layout: WorkspaceLayoutFile, beforeOverride = false) {
     this.pending = this.pending.then(async () => {
-      // A complete newer snapshot includes all changes in this one.
-      if (layout !== this.state.layout) return;
+      // A newer snapshot includes these changes, but may be queued *after*
+      // the numbered document that needs its reservation first.
+      if (!beforeOverride && layout !== this.state.layout) return;
       try {
         this.layoutRaw = await saveLayout(this.dir, layout, this.layoutRaw, this.opened, this.scratchpads);
         const completed = layout === this.state.layout && this.manualLayoutPending;
         if (completed) this.manualLayoutPending = false;
-        if (completed || this.state.layoutError) this.publish({ layoutError: "" });
+        if (completed || this.state.layoutError) this.publish({ layoutError: "", readOnlyLayout: false });
       } catch (reason) {
         // Generating capture order can fail on first open of a read-only
         // folder. Never trap the user here for automatic metadata alone.

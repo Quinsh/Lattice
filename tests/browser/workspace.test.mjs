@@ -1172,6 +1172,35 @@ it("shows the displaced daily line and the separate revision without rewriting e
   assert.equal(await page.locator(".pinned").count(),0);
 });
 
+it("keeps a scratchpad edit for Save as copy when its layout disappears during a save", async t => {
+  const date = first.slice(0, 10);
+  const files = { [date]: "- First\n- Original" };
+  const { page, card, field, key, stored, button, backups } = await open(t, { files, fallback: true });
+  await card(first).click();
+  await button("Edit Markdown").click();
+  await field.fill("My edit");
+  const release = await holdWriter(page);
+  await key("Shift+Enter");
+  await page.getByText("Saving…", { exact: true }).waitFor();
+  await page.evaluate(() => localStorage.removeItem("lattice-layout:"));
+  await release();
+  await page.locator(".paper-warning").getByText(/scratchpad line/).waitFor();
+  assert.equal(await field.inputValue(), "My edit");
+  assert.equal(await backups(), 1);
+  assert.deepEqual(await stored(), files);
+  await button("Save as copy").click();
+  await field.waitFor({ state: "hidden" });
+  const saved = await stored();
+  assert.equal(saved[first], undefined);
+  assert.deepEqual(Object.values(saved).sort(), [files[date], "My edit"].sort());
+  assert.equal(await backups(), 0);
+  saved[date] = "- First\n- Inserted\n- Original";
+  await page.evaluate(data => localStorage.setItem("lattice-days", JSON.stringify(data)), saved);
+  await page.reload();
+  await card(first).getByText("Inserted").waitFor();
+  await page.locator(".glassnote").getByText("My edit").waitFor();
+});
+
 it("guards browser reload only while manual pins are uncommitted", async t => {
   const {page, key, card} = await open(t,{files:sample,fallback:true});
   await card(first).waitFor();

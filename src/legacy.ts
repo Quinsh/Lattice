@@ -11,6 +11,25 @@ export type LegacyConflict = {
 
 export const numberedDocument = /^\d{4}-\d\d-\d\d@(?:0|[1-9]\d*)$/;
 const absentLineHash = hashContent("");
+export const unverifiedLine = "Couldn’t verify the saved scratchpad line. Reload this Space or use Save as copy.";
+
+// Use the original journal line, including its bullet and indentation. Blank
+// and missing rows share the reservation used by standalone numbered files.
+function lineHash(line?: string) {
+  return line?.trim() ? hashContent(line.replace(/\r$/, "")) : absentLineHash;
+}
+
+export function numberedRow(id: string) {
+  if (!numberedDocument.test(id)) return;
+  const index = Number(id.slice(11));
+  if (Number.isSafeInteger(index)) return index;
+}
+
+export function expectedLineHash(id: string, journal: string | null) {
+  const index = numberedRow(id);
+  if (index === undefined) throw new Error(unverifiedLine);
+  return lineHash(journal?.split("\n")[index]);
+}
 
 // Early daily scratchpads used the physical, zero-based line number as an ID.
 // Inserting a row can silently give another thought an override, pin or archive.
@@ -27,7 +46,7 @@ export function bindLegacyLines(files: Files, layout: WorkspaceLayoutFile) {
       const id = date + "@" + i;
       const record = layout.notes[id];
       if (!record) return;
-      const hash = hashContent(line.replace(/\r$/, ""));
+      const hash = lineHash(line);
       if (record.legacyLineHash === hash) return;
       if (next === layout) next = { ...layout, notes: { ...layout.notes } };
       const overridden = Object.hasOwn(files, id);

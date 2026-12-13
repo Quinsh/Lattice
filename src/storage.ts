@@ -6,6 +6,7 @@ import { toString } from "mdast-util-to-string";
 import type { Nodes } from "mdast";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { browserFiles, writeBrowserFiles } from "./browserFiles.ts";
+import { expectedLineHash, unverifiedLine } from "./legacy.ts";
 import type { AtomicNote } from "./engine/types.ts";
 import {
   assertActiveDocument,
@@ -142,10 +143,13 @@ export async function save(dir: string, date: string, body: string, snapshot?: F
   }
   await withBrowserWriteLock(dir, () => {
     const files = browserFiles(dir);
-    if (snapshot) assertActiveDocument(dir, date);
     if (snapshot && ((files[date] ?? null) !== expected ||
         (legacy && (files[legacy] ?? null) !== expectedLegacy))) {
       throw new Error("This note changed outside Lattice. Reopen the Space to see the latest copy.");
+    }
+    if (legacy && !snapshot && !Object.hasOwn(files, date)) throw new Error(unverifiedLine);
+    if (snapshot || legacy) {
+      assertActiveDocument(dir, date, legacy && snapshot ? expectedLineHash(date, expectedLegacy) : undefined);
     }
     const serialized = JSON.stringify({ ...files, [date]: body });
     writeBrowserFiles(dir, serialized);

@@ -2,6 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { parseAuthoredJson } from "./authoredJson.ts";
 import { browserFiles, hasLocalStorage } from "./browserFiles.ts";
 import { waitForCache } from "./cacheQueue.ts";
+import { unverifiedLine } from "./legacy.ts";
 import { usableCoordinate } from "./engine/coordinates.ts";
 import type {
   AtomicNote,
@@ -128,12 +129,22 @@ function ensureCurrentLayout(actual: string | null, expected: string | null) {
 
 // Called inside the write lock. A concurrent archive protects its own
 // document without making edits depend on unrelated pin or ordering changes.
-export function assertActiveDocument(dir: string, id: string) {
+export function assertActiveDocument(dir: string, id: string, lineHash?: string) {
   const raw = readBrowserLayout(dir);
-  if (!raw || (!raw.includes("archivedAt") && !raw.includes("\\u"))) return;
   let archivedAt: unknown;
-  try { archivedAt = JSON.parse(raw)?.notes?.[id]?.archivedAt; }
-  catch { return; } // A malformed layout is read-only, Markdown remains editable.
+  if (lineHash !== undefined) {
+    // A first override hides the journal row. Verify its *durable* identity,
+    // even if the in-memory projection already contains a generated hash.
+    let row: NoteLayoutRecord | undefined;
+    try { if (raw) row = normalizeLayout(parseAuthoredJson(raw)).notes[id]; }
+    catch { /* Missing and damaged bindings require the same recovery. */ }
+    if (row?.date !== id.slice(0, 10) || row.legacyLineHash !== lineHash) throw new Error(unverifiedLine);
+    archivedAt = row.archivedAt;
+  } else {
+    if (!raw || (!raw.includes("archivedAt") && !raw.includes("\\u"))) return;
+    try { archivedAt = JSON.parse(raw)?.notes?.[id]?.archivedAt; }
+    catch { return; } // Existing documents remain editable with a damaged layout.
+  }
   if (typeof archivedAt === "number" && archivedAt > 0) {
     throw new Error("This note was archived in another window. Save a copy or reload the Space to restore it.");
   }

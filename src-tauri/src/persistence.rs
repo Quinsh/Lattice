@@ -9,6 +9,7 @@ use std::{
     path::Path,
 };
 
+mod legacy;
 #[cfg(target_os = "macos")]
 mod macos;
 
@@ -319,6 +320,11 @@ fn write_authored<'a>(
                 "{day}.md changed on disk. Reopen this Space before editing."
             ));
         }
+        if let Some(stem) = name.strip_suffix(".md") {
+            // Only first numbered overrides have a journal precondition.
+            // This lock also protects the layout from competing writers.
+            legacy::verify_row(folder, stem, snapshot)?;
+        }
     }
     if let Some(expected) = expected {
         let original = target.symlink_metadata().map_err(|e| match e.kind() {
@@ -505,6 +511,17 @@ mod tests {
 
     const NOTE: &str = "2026-12-11@abc";
     const FILE: &str = "2026-12-11@abc.md";
+    const LINE: &str = "2026-12-11@1";
+
+    fn line_layout(hash: &str) -> serde_json::Value {
+        serde_json::json!({
+            "version": 1, "nextCaptureOrder": 2,
+            "notes": { (LINE): {
+                "id": LINE, "date": "2026-12-11", "captureOrder": 1,
+                "pinned": false, "legacyLineHash": hash
+            }}
+        })
+    }
 
     fn read_space(dir: &Path) -> Result<(Files, Vec<String>), String> {
         read_snapshot(dir).map(|(files, warnings, ..)| (files, warnings))
@@ -678,9 +695,109 @@ mod tests {
         fs::write(&legacy, changed).unwrap();
         assert!(write_note(dir, line, "edited", None, Some("- First\n- Original")).is_err());
         assert!(write_note(dir, line, "edited", None, None).is_err());
+        assert!(write_note(dir, line, "edited", None, Some(changed)).is_err());
+        fs::write(
+            dir.join(LAYOUT),
+            line_layout("df6b0c7430785b94").to_string(),
+        )
+        .unwrap();
         write_note(dir, line, "edited", None, Some(changed)).unwrap();
         assert_eq!(fs::read_to_string(legacy).unwrap(), changed);
         assert_eq!(read_space(dir).unwrap().0[line], "edited");
+    }
+
+    #[test]
+    fn first_override_checks_the_saved_row_and_rejects_ambiguous_layouts() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let day = "- First\r\n  - [ ] 臺北 🍃\t\r\n";
+        fs::write(dir.join("2026-12-11.md"), day).unwrap();
+        // Shared with the browser test. Hash the raw line excluding its CR.
+        let mut valid = line_layout("f73ca79c10c0b2ab");
+        valid["extra"] = serde_json::json!([{"example": "a:b\\\"c"}]);
+        let raw = valid.to_string();
+        for invalid in [
+            "{".to_owned(),
+            r#"{"version":1,"nextCaptureOrder":1,"notes":{}}"#.to_owned(),
+            line_layout("cbf29ce484222325").to_string(),
+            raw.replace("\"version\":1", "\"version\":2"),
+            raw.replace("\"pinned\":false", "\"pinned\":true"),
+            raw.replace("\"date\":\"2026-12-11\"", "\"date\":\"2026-12-10\""),
+            raw.replace("\"notes\":", r#""not\u0065s":{},"notes":"#),
+            raw.replace(
+                "\"legacyLineHash\":",
+                r#""legacyLineHash":"bad","legacyLineHash":"#,
+            ),
+        ] {
+            fs::write(dir.join(LAYOUT), &invalid).unwrap();
+            let err = write_note(dir, LINE, "override", None, Some(day)).unwrap_err();
+            assert!(err.contains("Save as copy"), "{invalid}");
+            assert_eq!(fs::read_to_string(dir.join(LAYOUT)).unwrap(), invalid);
+            assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
+        }
+        fs::write(dir.join(LAYOUT), &raw).unwrap();
+        write_note(dir, LINE, "override", None, Some(day)).unwrap();
+        assert_eq!(fs::read_to_string(dir.join(LAYOUT)).unwrap(), raw);
+        assert_eq!(fs::read_to_string(dir.join("2026-12-11.md")).unwrap(), day);
+    }
+
+    #[test]
+    fn recovered_numbered_documents_need_a_durable_empty_row_before_creation_only() {
+        for day in [
+            None,
+            Some("First"),
+            Some("First\n  \t\r\nThird"),
+            Some("First\n\u{feff}"),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let dir = root.path();
+            if let Some(content) = day {
+                fs::write(dir.join("2026-12-11.md"), content).unwrap();
+            }
+            assert!(write_note(dir, LINE, "recovery", None, day).is_err());
+            fs::write(
+                dir.join(LAYOUT),
+                line_layout("cbf29ce484222325").to_string(),
+            )
+            .unwrap();
+            write_note(dir, LINE, "recovery", None, day).unwrap();
+            fs::write(dir.join(LAYOUT), "{").unwrap();
+            write_note(dir, LINE, "edited", Some("recovery"), None).unwrap();
+            write_note(dir, NOTE, "independent", None, None).unwrap();
+            assert_eq!(read_space(dir).unwrap().0[LINE], "edited");
+            assert_eq!(fs::read_to_string(dir.join(LAYOUT)).unwrap(), "{");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_layout_reset_while_waiting_for_the_writer_lock_blocks_the_override() {
+        use std::{sync::mpsc, thread, time::Duration};
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let day = "- First\n- Original";
+        fs::write(dir.join("2026-12-11.md"), day).unwrap();
+        fs::write(
+            dir.join(LAYOUT),
+            line_layout("474390f274f431c7").to_string(),
+        )
+        .unwrap();
+        let opened = folder_id(dir).unwrap();
+        let lock = lock_folder(dir, true).unwrap();
+        let (started, ready) = mpsc::sync_channel(0);
+        thread::scope(|scope| {
+            let writer = scope.spawn(|| {
+                started.send(()).unwrap();
+                super::write_note(dir, &opened, LINE, "override", None, Some(day))
+            });
+            ready.recv().unwrap();
+            thread::sleep(Duration::from_millis(60));
+            fs::remove_file(dir.join(LAYOUT)).unwrap();
+            drop(lock);
+            assert!(writer.join().unwrap().unwrap_err().contains("Save as copy"));
+        });
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+        assert_eq!(fs::read_to_string(dir.join("2026-12-11.md")).unwrap(), day);
     }
 
     #[test]

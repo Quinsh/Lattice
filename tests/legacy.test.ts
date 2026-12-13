@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { SpaceSession } from "../src/spaceSession.ts";
+import { writeBrowserFiles } from "../src/browserFiles.ts";
 import { load, save } from "../src/storage.ts";
 import { loadLayoutSnapshot, pinNote } from "../src/layoutStore.ts";
 
@@ -80,8 +81,7 @@ it("allows unchanged lines across newlines and safe append after existing overri
 
 it("protects a blank or absent row already occupied by a separate document", async () => {
   for (const [dir, day] of [["before-blank", "- First\n  \r\n- Third"], ["before-end", "- First"]]) {
-    await save(dir, date, day);
-    await save(dir, line, "Standalone");
+    writeBrowserFiles(dir, JSON.stringify({ [date]: day, [line]: "Standalone" }));
     const original = await open(dir);
     original.archive(line, true);
     await original.flush();
@@ -103,8 +103,7 @@ it("protects a blank or absent row already occupied by a separate document", asy
 it("protects a numbered standalone document even before its daily scratchpad exists", async () => {
   const dir = "before-day";
   const modern = date + "@7fd4399c-d799-4835-ae69-89a8b78db607";
-  await save(dir, line, "Standalone");
-  await save(dir, modern, "Unrelated");
+  writeBrowserFiles(dir, JSON.stringify({ [line]: "Standalone", [modern]: "Unrelated" }));
   const session = await open(dir);
   session.archive(line, true);
   await session.flush();
@@ -130,4 +129,16 @@ it("also reserves a recovered numbered document written into an empty Space", as
   const reopened = await open(dir);
   assert.equal(reopened.snapshot().legacyConflicts[0]?.document, line + ".md");
   assert.deepEqual(await load(dir), { [date]: source, [line]: "Recovered" });
+});
+
+it("does not coalesce a reservation past its numbered save when another write arrives", async () => {
+  const dir = "parallel-recovery";
+  const session = await open(dir);
+  const first = date + "@0";
+  await Promise.all([session.write(first, "One"), session.write(line, "Two")]);
+  await session.flush();
+  assert.deepEqual(await load(dir), { [first]: "One", [line]: "Two" });
+  await save(dir, date, source);
+  const reopened = await open(dir);
+  assert.deepEqual(reopened.snapshot().legacyConflicts.map(c => c.line), [1, 2]);
 });
