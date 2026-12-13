@@ -28,3 +28,15 @@ At `c212669`, 32 of 40 pairs had the expected evidence kind. All 14 written refe
 The first change retained paragraph structure independent of display aliases. It left source and searchable text intact, but excluded inline code, blocks of code and raw HTML nodes from the inference of contacts, URLs, tags and names. It corrected seven development errors. A second change matched Unicode capitalized names as a whole, including hyphens and apostrophes. This corrected the incomplete name explanation without changing the development score. See [candidate development results](candidate-dev.json).
 
 The [focused unit tests](../../tests/contextReferences.test.ts) also check full labels, equivalent accented spellings and different people whose names share a fragment. Both changes are frozen before opening the test split. Shared words with distinct meanings remain a risk. Intentionally quoting a contact in backticks now hides that contact from inferred references. It remains searchable.
+
+## Fixed evaluation
+
+One run per revision on the reserved 40 pairs after freezing `26c2f48`.
+
+| Measure | [c212669](baseline-test.json) | [26c2f48](candidate-test.json) |
+| --- | ---: | ---: |
+| Correct evidence type | 33/40 | 39/40 |
+| Intended references, links, tags | 20/20 | 20/20 |
+| Unwanted evidence | 7/20 | 1/20 |
+
+Three alias cases and three code examples accounted for the six corrections. “Apple” used in two senses still produced an unwanted connection. The development and reserved sets share failure patterns. These are rule checks, not evidence of improved multilingual retrieval, pin assignment or general user relevance. Code can still contribute to text similarity through the model.
