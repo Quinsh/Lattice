@@ -20,7 +20,7 @@
 body { margin: 0; }
 #stars { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 main { position: relative; max-width: 1160px; margin: auto; padding: 0 clamp(24px, 6vw, 80px) 48px; }
-.intro { min-height: min(77svh, 730px); display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 5%; padding: 72px 0; }
+.intro { min-height: min(77svh, 730px); display: grid; grid-template-columns: minmax(335px, 1fr) minmax(0, 1fr); align-items: center; gap: 5%; padding: 72px 0; }
 h1 { color: var(--pearl); }
 h1 { font: 50 clamp(48px, 6.2vw, 80px)/1.02 "Lattice Funkis", "Outfit", sans-serif; letter-spacing: -.035em; margin: 0 0 20px; }
 p { font-size: 14px; line-height: 1.7; margin: 0; max-width: 42ch; }
@@ -36,44 +36,193 @@ a span { color: var(--accent); }
 .install { color: #b9b3c3; font-size: 13px; max-width: none; }
 .install a { white-space: nowrap; }
 ::selection { color: #fff; background: #503966; }
-figure { margin: 0; position: relative; height: clamp(340px, 42vw, 510px); }
-.note { position: absolute; width: min(27%, clamp(92px, 9vw, 124px)); aspect-ratio: 1; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; border: 1px solid #ffffff2c; border-top-color: #ffffff48; border-radius: 12%; backdrop-filter: blur(1px); font-size: clamp(11px, 1vw, 14px); line-height: 1.4; }
-.note i { width: 3px; height: 3px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 7px #b58ce6a6; }
-.creek { right: 61%; top: 18%; translate: 0 -50%; }
-.heron { left: 49%; top: 30%; translate: 0 -50%; }
-.piano { right: 0; bottom: 17%; }
-.note { opacity: 0; }
-.note.visible { opacity: 1; transition: opacity 240ms ease-out, transform 1100ms cubic-bezier(.22,.72,.18,1); }
-.creek { transform: translate(-6%, -15%); }
-.heron { transform: translate(32%, -27%); }
-.constellation.grouped > .creek, .constellation.grouped > .heron { transform: none; }
-.henry-pair { position: absolute; inset: 0; pointer-events: none; }
-.email { right: 71%; top: 71%; translate: 0 -50%; transform: translateY(-12%); }
-.availability { left: 36%; top: 82%; translate: 0 -50%; transform: translate(16%, 8%); }
-.henry-pair.grouped .note { transform: none; }
-.connection { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.connection line { visibility: hidden; stroke: #ddc9f9cc; stroke-width: 1; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: top left; }
-.linked > .connection line { visibility: visible; animation: draw-connection 850ms ease-in-out both; }
-@keyframes draw-connection {
-  from { transform: scale(0); }
-  to { transform: scale(1); }
+
+/* The opposite corners of a pair are the centers of its two notes.
+   Moving this box carries the thread and both endpoints together. */
+.constellation {
+  container-type: inline-size;
+  position: relative;
+  margin: 0;
+  aspect-ratio: 1.1;
+  width: 100%;
+  min-height: 366px;
+  min-width: 0;
 }
-.typing span::after { content: ""; display: inline-block; height: .9em; width: 1px; margin-left: 1px; background: var(--accent); vertical-align: -.08em; }
-.drifting { animation: drift 9s ease-in-out infinite alternate; }
-.henry-pair.drifting { animation: pair-drift 12s ease-in-out infinite alternate; }
-@keyframes pair-drift {
-  to { transform: translate(4px, -7px); }
+.constellation > div { position: absolute; }
+.pair { transform-style: preserve-3d; }
+.creek { left: 24%; top: 14%; width: 41%; height: 21%; }
+.piano { left: 81%; top: 63%; }
+.henry { left: 14%; top: 56%; width: 30%; height: 28%; }
+
+.pair::before {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 78cqw;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, #bc99ef14, transparent);
+  pointer-events: none;
 }
-@keyframes drift {
-  from { transform: translate(0, 0); }
-  to { transform: translate(-5px, -8px) rotate(1deg); }
+.thread {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  stroke: #ddc9f9a8;
+  transition: stroke .35s;
+  stroke-width: 1;
+  pointer-events: none;
 }
-@media (prefers-reduced-motion: reduce) {
-  .note.visible { transition: none; }
-  .linked > .connection line { animation: none; }
-  .drifting, .henry-pair.drifting { animation: none; }
+.glint {
+  opacity: 0;
+  stroke: var(--pearl);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: .009 1;
+  filter: drop-shadow(0 0 3px var(--accent));
 }
-@media (max-width: 650px) {
-  .intro { grid-template-columns: 1fr; gap: 28px; padding: 48px 0 32px; }
-  figure { width: min(100%, 400px); height: 340px; margin: 0 auto; }
+.note {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  width: max-content;
+  padding: 1.32em .86em .57em;
+  border: 1px solid #ffffff24;
+  border-top-color: #ffffff40;
+  border-radius: 8px;
+  background: #0b0c10;
+  color: #e1dfe5;
+  font-size: clamp(12px, 3.15cqw, 15px);
+  letter-spacing: -.01em;
+  line-height: 1.38;
+  white-space: nowrap;
+  transition: border-color .3s, background-color .3s;
 }
+.note span { position: relative; display: block; width: max-content; }
+.follower { left: 100%; top: 100%; }
+.pinned { border-color: #ffffff38; border-top-color: #ffffff5c; }
+.pinned::after, .task::before {
+  content: "";
+  position: absolute;
+  top: .55em;
+  width: .42em;
+  height: .42em;
+}
+.pinned::after {
+  right: .86em;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 7px #bc99efaa;
+}
+.task::before {
+  left: .86em;
+  border: 1px solid #ddc9f9c9;
+  box-shadow: 0 0 6px #bc99ef33;
+}
+.note:hover { background: #16171c; border-color: #ffffff66; }
+.pair:has(.note:hover) .thread { stroke: var(--accent); }
+.pair:has(.note:hover) .note { border-color: #bc99ef80; }
+
+/* On narrow screens give each card its own band, including its travel. */
+@container (max-width: 385px) {
+  .creek { left: 26%; width: 39%; }
+  .piano { left: 74%; }
+  .henry { left: 19%; width: 29%; }
+}
+@container (max-width: 330px) {
+  .creek { left: 28%; top: 10%; width: 33%; height: 21%; }
+  .piano { left: 68%; top: 50%; }
+  .henry { left: 22%; top: 70%; width: 34%; height: 21%; }
+}
+@media (max-width: 750px) {
+  .intro { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 48px 0 32px; }
+  .constellation { width: min(100%, 440px); margin: 0 auto; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* One shared timeline. A pin stays put as its related thought glides in. */
+  .creek { --start: .08s; --settle: 2.05s; --drift: -1.4cqw; }
+  .creek .follower { --start: .92s; --write: .84s; --dx: 5cqw; --dy: 6cqw; }
+  .piano { --start: 1.96s; --drift: 2cqw; --phase: -7s; }
+  .henry { --start: 2.94s; --settle: 4.91s; --drift: 1cqw; --phase: -11s; }
+  .henry .pinned { --write: .5s; }
+  .henry .follower { --start: 3.68s; --write: .32s; --dx: 9cqw; --dy: 2cqw; }
+  .henry .follower span + span { --start: 4.04s; --write: .56s; }
+
+  .note {
+    --arrival: arrive .64s cubic-bezier(.2,.72,.22,1) var(--start) backwards;
+    animation: var(--arrival);
+  }
+  .pinned { animation: var(--arrival), var(--level); }
+  .follower {
+    animation: var(--arrival), var(--level), gather 1.3s cubic-bezier(.33,0,.16,1.06) var(--settle) backwards;
+  }
+  .note span {
+    animation: write var(--write, .67s) linear calc(var(--start) + .14s) backwards;
+  }
+  .note span::after {
+    content: "";
+    position: absolute;
+    inset: .16em 0;
+    border-right: 1px solid var(--accent);
+    opacity: 0;
+    animation: cursor var(--write, .67s) linear calc(var(--start) + .14s);
+  }
+
+  .pair {
+    /* Most of the line is underneath the cards. Keep the tip moving
+       gently through the exposed middle of its path. */
+    --draw: 1.05s cubic-bezier(.15,.25,.85,.75) calc(var(--settle) + 1.3s);
+  }
+  .pair::before { animation: bloom 1.6s ease var(--settle) backwards; }
+  .thread line:first-child {
+    vector-effect: non-scaling-stroke;
+    animation: connect var(--draw) backwards;
+  }
+  .glint { animation: trace var(--draw); }
+
+  /* Each pair slowly pivots around its middle. Counter-rotate the notes by
+     the same amount to keep the type level throughout the movement. */
+  .constellation > div {
+    --travel: float 7s ease-in-out var(--phase, 0s) infinite alternate,
+              sway 11s ease-in-out var(--phase, 0s) infinite alternate;
+  }
+  .piano { animation: var(--travel); }
+  .pair {
+    --arc: orbit 10s ease-in-out var(--phase, 0s) infinite;
+    --level: var(--arc) alternate-reverse;
+    animation: var(--travel), var(--arc) alternate;
+  }
+
+  .constellation[data-paused] :is(div, span, line),
+  .constellation[data-paused] .pair::before,
+  .constellation[data-paused] span::after { animation-play-state: paused; }
+}
+
+@keyframes arrive {
+  from { visibility: hidden; opacity: 0; transform: translateY(14px) scale(.95); }
+}
+@keyframes gather {
+  from { translate: calc(-50% + var(--dx)) calc(-50% + var(--dy)); }
+}
+@keyframes write {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 -1px 0 0); }
+}
+@keyframes cursor {
+  from { transform: translateX(-100%); opacity: .9; }
+  90% { opacity: .9; }
+  to { transform: translateX(0); opacity: 0; }
+}
+@keyframes bloom { from { opacity: 0; } }
+@keyframes connect { from { transform: scale(0); opacity: 0; } 40% { opacity: 1; } }
+@keyframes trace {
+  from { stroke-dashoffset: 0; opacity: 0; }
+  40%, 60% { opacity: 1; }
+  to { stroke-dashoffset: -1; opacity: 0; }
+}
+@keyframes float { from { translate: 0 -8px; } to { translate: 0 8px; } }
+@keyframes orbit { from { rotate: -3deg; } to { rotate: 3deg; } }
+@keyframes sway { from { transform: translateX(var(--drift)); } to { transform: translateX(0); } }
