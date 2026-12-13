@@ -339,3 +339,25 @@ it("reserves a missing revision's ID even when a different line shifts into view
   assert.equal(restored.resolve(line)?.text,"Budget");
   assert.equal(restored.incoming(line)[0]?.id,reference);
 });
+
+it("never claims another session's reservation when its numbered revision goes offline", async () => {
+  for (const pinned of [false, true]) {
+    const dir = "other-reservation-" + pinned;
+    await save(dir, date, source);
+    const stale = await open(dir), editor = await open(dir);
+    await editor.write(line, "Edited elsewhere");
+    if (pinned) editor.updateLayout(pinNote(editor.snapshot().layout, line, date, 15, 30));
+    await editor.flush();
+    const original = await load(dir), layout = await loadLayoutSnapshot(dir);
+    assert.ok(layout.layout.notes[line].legacyOverride);
+    writeBrowserFiles(dir, JSON.stringify({ [date]: source }));
+    await assert.rejects(stale.write(line, "Stale edit"), /Save as copy/);
+    await assert.rejects(stale.write(line, "Retry"), /Save as copy/);
+    assert.deepEqual(await load(dir), { [date]: source });
+    assert.equal((await loadLayoutSnapshot(dir)).raw, layout.raw);
+    writeBrowserFiles(dir, JSON.stringify(original));
+    const restored = await open(dir);
+    assert.equal(restored.snapshot().active.find(n => n.id === line)?.text, "Edited elsewhere");
+    assert.equal(restored.snapshot().layout.notes[line].pinned, pinned);
+  }
+});
