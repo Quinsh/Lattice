@@ -1225,3 +1225,38 @@ it("allows Escape to cancel composition in archive search before dismissing the 
   await key("Escape");
   await input.waitFor({state:"hidden"});
 });
+
+it("pauses decorative paints behind the reader, on blur and during Reduce Motion", async t => {
+  const {page, key, card} = await open(t, {files:sample, fallback:true, init:() => {
+    const clear = CanvasRenderingContext2D.prototype.clearRect;
+    window.paints = 0;
+    CanvasRenderingContext2D.prototype.clearRect = function(...args) {
+      if (this.canvas.closest(".space-map")) window.paints++;
+      return clear.apply(this,args);
+    };
+  }});
+  const moving = async () => {
+    const start = await page.evaluate(()=>window.paints);
+    await page.waitForFunction(start=>window.paints >= start + 3, start);
+  };
+  const paused = async () => {
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    const start = await page.evaluate(()=>window.paints);
+    await page.waitForTimeout(160);
+    assert.equal(await page.evaluate(()=>window.paints),start);
+  };
+  await card(first).waitFor();
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  await moving();
+  await card(first).click();
+  await page.getByRole("article").waitFor();
+  await paused();
+  await page.evaluate(()=>window.dispatchEvent(new Event("blur")));
+  await key("Escape");
+  await page.getByRole("article").waitFor({state:"hidden"});
+  await paused();
+  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await moving();
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await paused();
+});

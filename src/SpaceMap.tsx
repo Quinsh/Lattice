@@ -31,13 +31,7 @@ import { cardBounds, estimateCardDimensions } from "./cards";
 import { adjacentCard, cameraBetween, entryCard, frameNote, fullScale, zoomAt, zoomAtCard, type Camera, type Size } from "./camera";
 import { useSpaceCamera } from "./useSpaceCamera";
 import { cardPreview } from "./cardPreview";
-import {
-  createStars,
-  advanceStar,
-  animateStars,
-  createCurrent,
-  wrap,
-} from "./stars";
+import Sky from "./Sky";
 
 export type MapControls = { zoom: (direction: 1 | -1) => void; focusCenter: () => void };
 
@@ -61,6 +55,7 @@ type MapProps = {
   panelLeft?: number;
   grid: boolean;
   stars: boolean;
+  covered: boolean;
   reset: number;
   nodeDistance?: number;
   kingDistance?: number;
@@ -99,47 +94,6 @@ function deferMotion(count: number) {
   return count >= LIVE_MOTION_LIMIT || matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function Sky({
-  size,
-  enabled,
-  pan,
-}: {
-  size: Size;
-  enabled: boolean;
-  pan: PlanePos;
-}) {
-  const dust = useRef<HTMLCanvasElement>(null);
-  const panRef = useRef(pan);
-  panRef.current = pan;
-  useEffect(() => {
-    const canvas = dust.current!,
-      ctx = canvas.getContext("2d")!,
-      { w, h } = size,
-      d = devicePixelRatio;
-    canvas.width = Math.round(w * d);
-    canvas.height = Math.round(h * d);
-    if (!enabled || !w || !h) return;
-    ctx.setTransform(d, 0, 0, d, 0, 0);
-    const stars = createStars(Math.ceil((w * h) / 9200));
-    const current = createCurrent();
-    return animateStars((time, dt) => {
-      const flow = current(time, dt);
-      ctx.clearRect(0, 0, w, h);
-      for (const star of stars) {
-        advanceStar(star, flow, dt, w, h);
-        const parallax = 0.12 + 0.22 * star.depth;
-        const x = wrap(w * star.x + star.dx + panRef.current.x * parallax, w);
-        const y = wrap(h * star.y + star.dy + panRef.current.y * parallax, h);
-        ctx.fillStyle = `rgba(235,237,244,${0.18 + 0.53 * star.depth})`;
-        ctx.beginPath();
-        ctx.arc(x, y, 0.45 + 0.6 * star.depth, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    });
-  }, [size, enabled]);
-  return <canvas ref={dust} aria-hidden="true" />;
-}
-
 // Only this layer re-renders on animation frames. Its children keep their
 // world coordinates, and the simulation never receives a search event.
 function CameraLayer(p: {
@@ -149,6 +103,7 @@ function CameraLayer(p: {
   reset: number;
   current: React.RefObject<Camera>;
   stars: boolean;
+  covered: boolean;
   grid: boolean;
   previewId?: string;
   previewPos?: PlanePos;
@@ -214,7 +169,7 @@ function CameraLayer(p: {
   const gridSize = 64 * Math.pow(2, Math.log2(camera.zoom) % 1);
   return (
     <>
-      <Sky size={size} enabled={p.stars} pan={offset} />
+      {p.stars && <Sky size={size} covered={p.covered} pan={offset} />}
       {p.grid && (
         <div className="space-grid" style={{
           backgroundSize: `${gridSize}px ${gridSize}px`,
@@ -1190,6 +1145,7 @@ export default function SpaceMap(p: MapProps) {
         reset={p.reset}
         current={cameraRef}
         stars={p.stars}
+        covered={p.covered}
         grid={p.grid}
         previewId={p.preview?.id}
         previewPos={p.preview && byId.get(p.preview.id)?.pos}

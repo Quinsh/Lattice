@@ -1,0 +1,210 @@
+{
+  "before": {
+    "cpu": "Apple M5 Pro",
+    "chromium": "153.0.8010.12",
+    "options": {
+      "viewport": {
+        "width": 1240,
+        "height": 800
+      },
+      "deviceScaleFactor": 2,
+      "reducedMotion": "no-preference",
+      "serviceWorkers": "block"
+    },
+    "sampleMs": 1500,
+    "medians": {
+      "map": {
+        "paintsPerSec": 22,
+        "taskMsPerSec": 28.1
+      },
+      "editor": {
+        "paintsPerSec": 22.6,
+        "taskMsPerSec": 23.5
+      },
+      "syntheticBlur": {
+        "paintsPerSec": 22,
+        "taskMsPerSec": 33.9
+      },
+      "resumed": {
+        "paintsPerSec": 22,
+        "taskMsPerSec": 34.4
+      },
+      "reduce": {
+        "paintsPerSec": 0,
+        "taskMsPerSec": 0.3
+      }
+    },
+    "samples": [
+      {
+        "map": {
+          "paintsPerSec": 21.2,
+          "taskMsPerSec": 38
+        },
+        "editor": {
+          "paintsPerSec": 22.6,
+          "taskMsPerSec": 23.5
+        },
+        "syntheticBlur": {
+          "paintsPerSec": 22,
+          "taskMsPerSec": 23
+        },
+        "resumed": {
+          "paintsPerSec": 23.3,
+          "taskMsPerSec": 23.6
+        },
+        "reduce": {
+          "paintsPerSec": 0,
+          "taskMsPerSec": 0.1
+        }
+      },
+      {
+        "map": {
+          "paintsPerSec": 22,
+          "taskMsPerSec": 22
+        },
+        "editor": {
+          "paintsPerSec": 22.6,
+          "taskMsPerSec": 23.7
+        },
+        "syntheticBlur": {
+          "paintsPerSec": 21.3,
+          "taskMsPerSec": 33.9
+        },
+        "resumed": {
+          "paintsPerSec": 22,
+          "taskMsPerSec": 35.7
+        },
+        "reduce": {
+          "paintsPerSec": 0,
+          "taskMsPerSec": 0.4
+        }
+      },
+      {
+        "map": {
+          "paintsPerSec": 22.6,
+          "taskMsPerSec": 28.1
+        },
+        "editor": {
+          "paintsPerSec": 21.3,
+          "taskMsPerSec": 23.4
+        },
+        "syntheticBlur": {
+          "paintsPerSec": 22.6,
+          "taskMsPerSec": 35
+        },
+        "resumed": {
+          "paintsPerSec": 22,
+          "taskMsPerSec": 34.4
+        },
+        "reduce": {
+          "paintsPerSec": 0,
+          "taskMsPerSec": 0.3
+        }
+      }
+    ]
+  },
+  "after": {
+    "cpu": "Apple M5 Pro",
+    "chromium": "153.0.8010.12",
+    "options": {
+      "viewport": {
+        "width": 1240,
+        "height": 800
+      },
+      "deviceScaleFactor": 2,
+      "reducedMotion": "no-preference",
+      "serviceWorkers": "block"
+    },
+    "sampleMs": 1500,
+    "medians": {
+      "map": {
+        "paintsPerSec": 21.9,
+        "taskMsPerSec": 29.8
+      },
+      "editor": {
+        "paintsPerSec": 0,
+        "taskMsPerSec": 1.9
+      },
+      "syntheticBlur": {
+        "paintsPerSec": 0,
+        "taskMsPerSec": 0.3
+      },
+      "resumed": {
+        "paintsPerSec": 21.9,
+        "taskMsPerSec": 31.4
+      },
+      "reduce": {
+        "paintsPerSec": 0,
+        "taskMsPerSec": 0.3
+      }
+    },
+    "samples": [
+      {
+        "map": {
+          "paintsPerSec": 21.9,
+          "taskMsPerSec": 25.9
+        },
+        "editor": {
+          "paintsPerSec": 0,
+          "taskMsPerSec": 1.8
+        },
+        "syntheticBlur": {
+          "paintsPerSec": 0,
+          "taskMsPerSec": 0.3
+        },
+        "resumed": {
+          "paintsPerSec": 21.9,
+          "taskMsPerSec": 28.3
+        },
+        "reduce": {
+          "paintsPerSec": 0,
+          "taskMsPerSec": 0.4
+        }
+      },
+      {
+        "map": {
+          "paintsPerSec": 22,
+          "taskMsPerSec": 35.6
+        },
+        "editor": {
+          "paintsPerSec": 0,
+          "taskMsPerSec": 2.1
+        },
+        "syntheticBlur": {
+          "paintsPerSec": 0,
+          "taskMsPerSec": 0.5
+        },
+        "resumed": {
+          "paintsPerSec": 21.3,
+          "taskMsPerSec": 31.4
+        },
+        "reduce": {
+          "paintsPerSec": 0,
+          "taskMsPerSec": 0.1
+        }
+      },
+      {
+        "map": {
+          "paintsPerSec": 21.3,
+          "taskMsPerSec": 29.8
+        },
+        "editor": {
+          "paintsPerSec": 0,
+          "taskMsPerSec": 1.9
+        },
+        "syntheticBlur": {
+          "paintsPerSec": 0,
+          "taskMsPerSec": 0.3
+        },
+        "resumed": {
+          "paintsPerSec": 22.6,
+          "taskMsPerSec": 32.6
+        },
+        "reduce": {
+          "paintsPerSec": 0,
+          "taskMsPerSec": 0.3
+        }
+      }
+    ]
+  }
+}

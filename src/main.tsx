@@ -756,6 +756,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                 selected={pop === "editor" && activeNote ? selected : ""}
                 grid={grid}
                 stars={stars}
+                covered={["editor", "archive", "spaces", "folder", "shortcuts"].includes(pop)}
                 reset={reset}
                 pick={pop === "search" && searchFocus
                   ? note => pick(note, searchFocus.id === note.id ? searchFocus.query : undefined)
