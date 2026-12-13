@@ -16,7 +16,7 @@ import {
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
-import SpaceMapView from "./SpaceMap";
+import SpaceMapView, { type MapControls } from "./SpaceMap";
 import SpaceSearch, { type SearchFocus } from "./SpaceSearch";
 import { createWikilinkIndex } from "./engine/wikilinks";
 import { SpaceSession, message } from "./spaceSession";
@@ -28,7 +28,7 @@ import {
   type PhysicsSpacingSettings,
 } from "./engine/semanticEngine";
 import { pinNote, pinNotesBatch, unpinNote } from "./layoutStore";
-import { ArchiveDialog, Popover, SpaceDialog } from "./WorkspaceDialogs";
+import { ArchiveDialog, Popover, ShortcutDialog, SpaceDialog } from "./WorkspaceDialogs";
 import { DraftBackup, findDraft, newNoteId, type RecoveredDraft } from "./drafts";
 import "./style.css";
 
@@ -162,6 +162,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     return () => controller.abort();
   }, [session]);
 
+  const mapControls = useRef<MapControls>(null);
   const reloadDialog = useRef<HTMLDialogElement>(null);
   const [recovery, setRecovery] = useState<RecoveredDraft>();
   const [reader, move] = useReducer(readerHistory, openReader(""));
@@ -253,13 +254,25 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
       if (
         eraseDialog.current?.open ||
         reloadDialog.current?.open ||
-        pop === "spaces" || pop === "folder" || pop === "archive" || switching ||
+        pop === "spaces" || pop === "folder" || pop === "archive" || pop === "shortcuts" || switching ||
         pop === "editor" ||
         e.defaultPrevented ||
         e.isComposing ||
         e.keyCode === 229
       )
         return;
+      const command = e.metaKey || e.ctrlKey;
+      if (!pop && !e.altKey && (e.key === "?" || (e.key === "/" && (e.shiftKey || command)))) {
+        e.preventDefault();
+        setPop("shortcuts");
+        return;
+      }
+      if (!pop && command && !e.altKey && ["0", "+", "=", "-"].includes(e.key)) {
+        e.preventDefault();
+        if (e.key === "0") setReset(v => v + 1);
+        else mapControls.current?.zoom(e.key === "-" ? -1 : 1);
+        return;
+      }
       if (
         e.key === "Enter" &&
         !pop &&
@@ -590,7 +603,8 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
           <div className="header-actions">
             <button
               className="settings-trigger"
-              title="Fit all notes"
+              title="Fit all notes (⌘0)"
+              aria-keyshortcuts="Meta+0 Control+0"
               aria-label="Fit all notes"
               onClick={() => { setReset((v) => v + 1); setPop(""); }}
             >
@@ -620,6 +634,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
           <section className="space">
             <div className="maparea">
               <SpaceMap
+                controls={mapControls}
                 dir={dir}
                 clusters={graph.clusters}
                 notes={filtered}
@@ -688,13 +703,16 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                         setPop("");
                       }}
                     >
-                      Fit map
+                      Fit map <kbd>⌘ 0</kbd>
                     </button>
                     <button disabled={autoPlaceDisabled} onClick={() => void handleAutoPlaceKings()}>
                       Auto place pinned notes
                     </button>
                     <button disabled={!ready || !all.length || index.rebuilding} onClick={handleRebuildCache}>
                       Rebuild semantic cache
+                    </button>
+                    <button onClick={() => setPop("shortcuts")}>
+                      Keyboard shortcuts <kbd>?</kbd>
                     </button>
                     <button onClick={() => setPop("settings")}>
                       Settings… <kbd>⌘ ,</kbd>
@@ -922,6 +940,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
           </div>
         )}
       </div>
+      {pop === "shortcuts" && <ShortcutDialog close={() => setPop("")} />}
       {pop === "archive" && (
         <ArchiveDialog notes={archived} restore={note => restore(note.id)} close={() => setPop("")} />
       )}

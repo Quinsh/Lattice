@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
@@ -21,7 +22,7 @@ import {
   type PhysicsCardNode,
 } from "./engine/physics2d";
 import { cardBounds, cardSize, estimateCardDimensions } from "./cards";
-import { cameraBetween, frameNote, fullScale, zoomAt, type Camera, type Size } from "./camera";
+import { adjacentCard, cameraBetween, frameNote, fullScale, zoomAt, type Camera, type Size } from "./camera";
 import { useSpaceCamera } from "./useSpaceCamera";
 import { cardPreview } from "./cardPreview";
 import {
@@ -32,7 +33,10 @@ import {
   wrap,
 } from "./stars";
 
+export type MapControls = { zoom: (direction: 1 | -1) => void };
+
 type MapProps = {
+  controls: React.Ref<MapControls>;
   dir: string;
   clusters: TopicCluster[];
   notes: AtomicNote[]; // Visible cards, in DOM order
@@ -327,6 +331,13 @@ export default function SpaceMap(p: MapProps) {
     simFrame: number;
   } | null>(null);
   const suppressClickIdRef = useRef<string>("");
+  useImperativeHandle(p.controls, () => ({
+    zoom(direction) {
+      if (dragRef.current || pan.current || !p.notes.length) return;
+      const current = cameraRef.current;
+      setManual(prev => zoomAt(prev ?? current, 0, 0, -100 * direction, fitted.zoom));
+    },
+  }), [fitted.zoom, p.notes.length, setManual]);
 
   const edges = p.edges;
 
@@ -901,12 +912,22 @@ export default function SpaceMap(p: MapProps) {
                   (n.pinned ? " pinned" : "") +
                   (isDragging ? " dragging" : "")
                 }
-                aria-keyshortcuts={canPin ? "P" : undefined}
+                aria-keyshortcuts={"ArrowLeft ArrowRight ArrowUp ArrowDown" + (canPin ? " P" : "")}
                 onKeyDown={e => {
-                  if (!canPin || e.currentTarget !== document.activeElement || e.defaultPrevented ||
-                      e.key.toLowerCase() !== "p" || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
-                      e.repeat || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 ||
+                  if (e.currentTarget !== document.activeElement || e.defaultPrevented ||
+                      e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
+                      e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 ||
                       dragRef.current || pan.current) return;
+                  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+                    e.preventDefault();
+                    const next = adjacentCard(n.id, e.key, p.notes, livePositionsRef.current);
+                    if (next !== undefined) {
+                      const card = cardList.current?.children[next] as HTMLButtonElement | undefined;
+                      card?.focus({ preventScroll: true });
+                    }
+                    return;
+                  }
+                  if (!canPin || e.key.toLowerCase() !== "p" || e.repeat) return;
                   e.preventDefault();
                   const live = livePositionsRef.current.get(n.id) ?? center?.pos;
                   if (n.pinned) p.onUnpinNote?.(n.id);

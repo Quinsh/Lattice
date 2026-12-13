@@ -82,3 +82,30 @@ export function savedCamera(raw: string | null, positions: ReadonlyMap<string, P
     return null;
   }
 }
+
+// World Y points up. Prefer the nearest card in the requested direction,
+// penalizing sideways distance so a nearly perpendicular neighbor cannot
+// take focus ahead of a clearly aligned one.
+export function adjacentCard(
+  from: string, key: string, notes: readonly { id: string }[], positions: ReadonlyMap<string, Point>,
+) {
+  const origin = positions.get(from);
+  if (!origin) return;
+  const horizontal = key === "ArrowLeft" || key === "ArrowRight";
+  const sign = key === "ArrowUp" || key === "ArrowRight" ? 1 : -1;
+  let best = Infinity, index: number | undefined;
+  for (let i = 0; i < notes.length; i++) {
+    const pos = positions.get(notes[i].id);
+    if (!pos) continue;
+    const dx = pos.x - origin.x, dy = pos.y - origin.y;
+    const forward = (horizontal ? dx : dy) * sign;
+    if (forward <= 0) continue;
+    const side = horizontal ? dy : dx;
+    const cost = forward + 2 * side ** 2 / forward;
+    if (cost < best) {
+      best = cost;
+      index = i;
+    }
+  }
+  return index;
+}

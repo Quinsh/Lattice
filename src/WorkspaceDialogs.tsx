@@ -162,3 +162,60 @@ export function ArchiveDialog({ notes, restore, close }: {
     </dialog>
   );
 }
+
+const shortcuts = [
+  ["Canvas", [
+    ["New note", "⌘ N"],
+    ["Search this Space", "⌘ F"],
+    ["Focus another card", "← ↑ ↓ →"],
+    ["Open focused card", "Return"],
+    ["Pin or release focused card", "P"],
+    ["Zoom in or out", "⌘ + / −"],
+    ["Fit all visible notes", "⌘ 0"],
+    ["Settings", "⌘ ,"],
+  ]],
+  ["Reading and writing", [
+    ["Edit or preview", "⌘ E"],
+    ["Save and keep writing", "⌘ S"],
+    ["Save and close", "⇧ Return"],
+    ["Bold or italic", "⌘ B / I"],
+    ["Link to a note", "[["],
+    ["Accept a link", "Tab"],
+    ["Go back or forward", "⌘ [ / ]"],
+    ["Close or cancel", "Esc"],
+  ]],
+] as const;
+
+export function ShortcutDialog({close}: { close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog className="modal panel shortcuts" ref={dialog} aria-labelledby="shortcuts-title"
+      onKeyDown={cycleEdges} onCancel={e => { e.preventDefault(); close(); }}
+      onClick={event => {
+        if (event.target !== event.currentTarget) return;
+        const r = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < r.left || event.clientX > r.right ||
+            event.clientY < r.top || event.clientY > r.bottom) close();
+      }}>
+      <div className="modalhead">
+        <b id="shortcuts-title">Keyboard shortcuts</b>
+        <button aria-label="Close shortcuts" onClick={close}><X size={16} /></button>
+      </div>
+      <div className="shortcut-groups">
+        {shortcuts.map(([title, items]) => (
+          <section key={title}>
+            <h3>{title}</h3>
+            <dl>{items.map(([action, keys]) => (
+              <div key={action}><dt>{action}</dt><dd><kbd>{keys}</kbd></dd></div>
+            ))}</dl>
+          </section>
+        ))}
+      </div>
+    </dialog>
+  );
+}

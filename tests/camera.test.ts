@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { bookmark, cameraBetween, frameNote, fullScale, savedCamera } from "../src/camera.ts";
+import { adjacentCard, bookmark, cameraBetween, frameNote, fullScale, savedCamera } from "../src/camera.ts";
 
 const size = { w: 850, h: 560 };
 
@@ -55,4 +55,18 @@ it("ignores malformed or unsafe camera preferences", () => {
     JSON.stringify({ anchor: "card", camera: {x:0,y:0,zoom} }))]) {
     assert.equal(savedCamera(raw, positions, size), null);
   }
+});
+
+it("navigates in world directions while skipping missing, filtered and nearly perpendicular cards", () => {
+  const points = new Map([
+    ["origin",{x:0,y:0}], ["north",{x:14,y:48}], ["east",{x:73,y:-6}],
+    ["west",{x:-80,y:4}], ["south",{x:1,y:-44}], ["hidden",{x:10,y:0}],
+  ]);
+  const notes = ["origin","south","missing","west","north","east"].map(id => ({id}));
+  const index = (key:string) => adjacentCard("origin",key,notes,points);
+  assert.equal(index("ArrowLeft"),3);
+  assert.equal(index("ArrowRight"),5);
+  assert.equal(index("ArrowUp"),4);
+  assert.equal(index("ArrowDown"),1);
+  assert.equal(adjacentCard("east","ArrowRight",notes,points),undefined);
 });

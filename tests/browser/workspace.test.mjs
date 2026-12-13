@@ -794,3 +794,43 @@ it("restores a selected semantic result and forgets the query on ordinary close"
   await key("Meta+f");
   assert.equal(await box.inputValue(),"");
 });
+
+it("navigates by card direction, zooms, fits and explains shortcuts without intercepting text", async t => {
+  const files = {[first]:"West",[second]:"East","2026-12-01@3":"Above"};
+  const notes = Object.fromEntries(Object.keys(files).map((id,i) => [id,{
+    id, date:"2026-12-01", pinned:true, x:[-140,140,0][i], y:[0,0,140][i],
+    captureOrder:i+1, createdAt:1,updatedAt:1,
+  }]));
+  const layout = JSON.stringify({version:1,nextCaptureOrder:4,notes});
+  const {page, card, key, button, field} = await open(t, {files, fallback:true, extra:{"lattice-layout:":layout}});
+  await card(first).focus();
+  await key("ArrowRight");
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.noteId),second);
+  await key("ArrowUp");
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.noteId),"2026-12-01@3");
+  await key("Enter");
+  await page.getByRole("article").getByText("Above").waitFor();
+  await key("Escape");
+  const initial = await card(first).boundingBox();
+  await key("Meta+=");
+  assert.ok((await card(first).boundingBox()).width > initial.width);
+  await key("Meta+-");
+  await key("Meta+0");
+  assert.equal((await card(first).boundingBox()).width, initial.width);
+  await key("Shift+/");
+  const guide = page.getByRole("dialog",{name:"Keyboard shortcuts"});
+  await guide.waitFor();
+  assert.equal(await guide.evaluate(el => el.scrollHeight <= el.clientHeight),true);
+  await key("Tab");
+  assert.ok(await button("Close shortcuts").evaluate(el => document.activeElement === el));
+  await key("Escape");
+  await button("Workspace options").click();
+  await page.getByRole("button", {name:/Keyboard shortcuts/}).click();
+  await guide.waitFor();
+  await key("Escape");
+  await key("Meta+n");
+  await page.keyboard.type("What?");
+  assert.equal(await guide.count(),0);
+  assert.equal(await field.inputValue(),"What?");
+  assert.equal(await page.evaluate(()=>localStorage.getItem("lattice-layout:")),layout);
+});
