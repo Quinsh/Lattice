@@ -1,5 +1,5 @@
 import { estimateCardDimensions } from "../cards.ts";
-import { createContextIndex } from "./contextScorer.ts";
+import { scoreGraph, type GraphMemo } from "./graphScorer.ts";
 import {
   cosineSimilarity,
   EMBEDDING_DIMENSION,
@@ -16,10 +16,8 @@ import { settleSpace2D, type PhysicsCardNode } from "./physics2d.ts";
 import type {
   AtomicNote,
   CachedEmbeddingEntry,
-  LinkEvidence,
   PhysicsSpacingSettings,
   PinCandidates,
-  PinMatch,
   Point,
   SemanticCacheFile,
   SemanticEdge,
@@ -31,10 +29,6 @@ import type {
 } from "./types.ts";
 
 export * from "./types.ts";
-
-// Floors on normalized attraction, after model calibration and context rules.
-const MUTUAL_MIN = 0.10;
-const ONE_WAY_MIN = 0.22;
 
 const CLUSTER_PALETTE = [
   "#b391fc",
@@ -166,6 +160,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
   private pendingCount = 0;
   private incomplete?: IncompleteIndex;
+  private graphMemo?: GraphMemo;
   onProgress?: (completed: number, total: number) => void;
   private spacing: PhysicsSpacingSettings = {
     nodeDistance: 1,
@@ -196,6 +191,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
   loadCache(cache: SemanticCacheFile | null): void {
     this.generation++;
     this.incomplete = undefined;
+    this.graphMemo = undefined;
     this.index = readIndex(cache, this.embedder.activeModelRevision);
   }
 
@@ -350,162 +346,12 @@ export class LatticeSemanticEngine implements SemanticEngine {
     if (changed) this.version++;
   }
 
-  private scoreGroupIntoEdges(
-    groupNotes: AtomicNote[],
-    index: EmbeddingIndex,
-    threshold: number,
-    upsertEdge: (
-      idA: string,
-      idB: string,
-      similarity: number,
-      rawCosine: number,
-      evidence: LinkEvidence,
-    ) => void,
-    pinCandidates?: Map<string, PinMatch[]>,
-  ): void {
-    const n = groupNotes.length;
-    if (n < 2) return;
-
-    const context = this.config.enableContextRules ? createContextIndex(groupNotes) : undefined;
-    type Candidate = {
-      otherId: string;
-      attraction: number;
-      rawCosine: number;
-      evidence: LinkEvidence;
-      bypassTopK: boolean;
-    };
-    const candidatesByIdx: Candidate[][] = Array.from({ length: n }, () => []);
-
-    for (let i = 0; i < n; i++) {
-      const noteI = groupNotes[i];
-      const vecI = index.entries.get(noteI.id)!.vector;
-      for (let j = i + 1; j < n; j++) {
-        const noteJ = groupNotes[j];
-        const vecJ = index.entries.get(noteJ.id)!.vector;
-
-        const rawCosine = cosineSimilarity(vecI, vecJ);
-        const textScore =
-          threshold < 1 && rawCosine > threshold && (!context || context.allowsText(i, j))
-            ? Math.max(0, (rawCosine - threshold) / (1 - threshold))
-            : 0;
-
-        const ctx = context?.pair(i, j) ?? { score: 0 };
-        const contextScore = ctx.score;
-        const attraction = Math.max(textScore, contextScore);
-        const bypassTopK = Boolean(ctx.bypassTopK);
-
-        if (attraction < MUTUAL_MIN && !bypassTopK) continue;
-
-        const evidence: LinkEvidence =
-          (bypassTopK || contextScore > textScore) && ctx.evidence
-            ? {
-                ...ctx.evidence,
-                rawCosine: Math.round(rawCosine * 10000) / 10000,
-                textScore: Math.round(textScore * 10000) / 10000,
-                contextScore: Math.round(contextScore * 10000) / 10000,
-              }
-            : {
-                kind: "embedding",
-                label: "Semantic similarity",
-                rawCosine: Math.round(rawCosine * 10000) / 10000,
-                textScore: Math.round(textScore * 10000) / 10000,
-                contextScore: Math.round(contextScore * 10000) / 10000,
-              };
-
-        candidatesByIdx[i].push({
-          otherId: noteJ.id,
-          attraction,
-          rawCosine,
-          evidence,
-          bypassTopK,
-        });
-        candidatesByIdx[j].push({
-          otherId: noteI.id,
-          attraction,
-          rawCosine,
-          evidence,
-          bypassTopK,
-        });
-      }
-    }
-
-    const cap = Math.max(0, this.config.maxNominationsPerNote);
-    // A weak one-way nomination often joins two otherwise separate topics.
-    // Rank both endpoints first. Explicit links do not consume a neighbor slot.
-    const nominations = new Map<string, Set<string>>();
-    for (const [i, candidates] of candidatesByIdx.entries()) {
-      candidates.sort((a, b) =>
-        b.attraction - a.attraction || a.otherId.localeCompare(b.otherId),
-      );
-      const ids = new Set<string>();
-      for (const c of candidates) {
-        if (ids.size >= cap) break;
-        if (!c.bypassTopK) ids.add(c.otherId);
-      }
-      nominations.set(groupNotes[i].id, ids);
-    }
-
-    for (const [i, candidates] of candidatesByIdx.entries()) {
-      const self = groupNotes[i].id;
-      // Pin choices must survive graph pruning and sub-decimal score
-      // differences. Reuse the scored pairs without touching graph edges.
-      if (pinCandidates && candidates.length) {
-        pinCandidates.set(self, candidates.map(c => ({
-          id: c.otherId, similarity: c.attraction, rawCosine: c.rawCosine,
-        })));
-      }
-      for (const c of candidates) {
-        if (!c.bypassTopK) {
-          if (!nominations.get(self)!.has(c.otherId)) continue;
-          if (c.attraction < ONE_WAY_MIN && !nominations.get(c.otherId)!.has(self)) {
-            continue;
-          }
-        }
-        upsertEdge(self, c.otherId, c.attraction, c.rawCosine, c.evidence);
-      }
-    }
-  }
-
   async computeKingEdges(kingNotes: AtomicNote[]): Promise<SemanticEdge[]> {
     if (kingNotes.length < 2) return [];
     // A filtered Auto place must never prune or replace the full Space index.
     const { index } = await stageIndex(kingNotes, this.index, this.embedder, false);
-    return this.scoreSpace(kingNotes, index);
-  }
-
-  private scoreSpace(
-    notes: AtomicNote[], index: EmbeddingIndex, pinCandidates?: Map<string, PinMatch[]>,
-  ): SemanticEdge[] {
-    const threshold = this.getThreshold(index.revision);
-    const edgesMap = new Map<string, SemanticEdge>();
-
-    const upsertEdge = (
-      idA: string,
-      idB: string,
-      similarity: number,
-      rawCosine: number,
-      evidence: LinkEvidence,
-    ) => {
-      const [source, target] = idA < idB ? [idA, idB] : [idB, idA];
-      const key = `${source}::${target}`;
-      const existing = edgesMap.get(key);
-      if (!existing || similarity > existing.similarity) {
-        edgesMap.set(key, {
-          source,
-          target,
-          similarity: Math.round(similarity * 10000) / 10000,
-          rawCosine: Math.round(rawCosine * 10000) / 10000,
-          evidence,
-        });
-      }
-    };
-
-    this.scoreGroupIntoEdges(notes, index, threshold, upsertEdge, pinCandidates);
-
-    return [...edgesMap.values()].sort((a, b) => {
-      const s = a.source.localeCompare(b.source);
-      return s !== 0 ? s : a.target.localeCompare(b.target);
-    });
+    const graph = await scoreGraph(kingNotes, index, this.getThreshold(index.revision), this.config, false);
+    return graph.edges;
   }
 
   async rebuildCache(
@@ -557,8 +403,10 @@ export class LatticeSemanticEngine implements SemanticEngine {
     });
 
     // Each engine instance owns exactly one Space, regardless of capture dates.
-    const pinCandidates = new Map<string, PinMatch[]>();
-    const edges = this.scoreSpace(workingNotes, index, pinCandidates);
+    const { edges, pinCandidates, memo } = await scoreGraph(
+      workingNotes, index, this.getThreshold(index.revision), this.config, true, signal, this.graphMemo,
+    );
+    signal?.throwIfAborted();
 
     // 2. Connected components -> emergent TopicClusters (size >= 2)
     const adj = new Map<string, string[]>();
@@ -579,8 +427,8 @@ export class LatticeSemanticEngine implements SemanticEngine {
       const queue = [startId];
       visited.add(startId);
       const comp: string[] = [];
-      while (queue.length > 0) {
-        const cur = queue.shift()!;
+      for (let cursor = 0; cursor < queue.length; cursor++) {
+        const cur = queue[cursor];
         comp.push(cur);
         for (const nxt of adj.get(cur) ?? []) {
           if (!visited.has(nxt)) {
@@ -625,15 +473,18 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
     const finalNodeById = new Map(finalNodes.map((n) => [n.id, n]));
 
-    // 4. Compute TopicCluster centroids and labels
+    const edgesByCluster = new Map<string, SemanticEdge[]>();
+    for (const edge of edges) {
+      const id = clusterIdByNote.get(edge.source)!;
+      const group = edgesByCluster.get(id) ?? [];
+      group.push(edge);
+      edgesByCluster.set(id, group);
+    }
     const clustersResult: TopicCluster[] = componentMeta.map((meta) => {
       const members = meta.memberIds
         .map((id) => finalNodeById.get(id)!)
         .filter(Boolean);
-      const memberSet = new Set(meta.memberIds);
-      const compEdges = edges.filter(
-        (e) => memberSet.has(e.source) && memberSet.has(e.target),
-      );
+      const compEdges = edgesByCluster.get(meta.id) ?? [];
 
       let cx = 0;
       let cy = 0;
@@ -663,6 +514,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       });
       if (force || removed || edited.size || moved || this.index.revision !== index.revision) this.version++;
       this.index = index;
+      this.graphMemo = memo;
       this.incomplete = undefined;
     }
     return {

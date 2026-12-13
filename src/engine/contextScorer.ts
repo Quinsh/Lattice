@@ -447,7 +447,20 @@ export function createContextIndex(notes: readonly AtomicNote[]) {
     }
     return NONE;
   }
-  return { allowsText, pair };
+  // A changed title can resolve an old link, even if the linking text
+  // itself is untouched. Include resolved endpoints in the reuse key.
+  const explicit: Array<[number, number]> = [];
+  if (links) {
+    const indices = new Map(notes.map((note, i) => [note.id, i]));
+    notes.forEach(({ id }, i) => {
+      for (const target of links.outgoing(id)) {
+        const j = indices.get(target.id)!;
+        if (i < j || !links.reference(target.id, id)) explicit.push([Math.min(i, j), Math.max(i, j)]);
+      }
+    });
+  }
+  const reuseKey = JSON.stringify([outreachCount, [...tagCounts], explicit]);
+  return { allowsText, pair, reuseKey, explicit };
 }
 
 /** Standalone diagnostic for callers scoring just one pair. */
