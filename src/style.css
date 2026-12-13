@@ -1175,6 +1175,7 @@ header.space-header {
   color: #c0ccff;
 }
 .savefeedback:has(button) {
+  z-index: 4;
   bottom: 24px;
   left: auto;
   right: 22px;

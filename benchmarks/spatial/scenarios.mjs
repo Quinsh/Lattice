@@ -163,7 +163,8 @@ try {
   await page.getByRole("combobox").fill("Reserve the seminar room for Friday");
   await page.locator(`.glassnote.search-focus[data-note-id="${id(3)}"]`).waitFor();
   assert.equal(await page.locator(".glassnote").count(), 8);
-  assert.equal(await card(3).getAttribute("aria-keyshortcuts"), null);
+  assert.equal(await card(3).getAttribute("aria-keyshortcuts"), "ArrowLeft ArrowRight ArrowUp ArrowDown",
+    "search-only cards should allow navigation but never pinning");
   await page.keyboard.press("Escape");
   await card(3).waitFor({state: "detached"});
   await showTasks();
@@ -229,7 +230,8 @@ try {
   await ready();
   await card(2).focus();
   await page.keyboard.press("p");
-  assert.equal(await card(2).getAttribute("aria-keyshortcuts"), null);
+  assert.equal(await card(2).getAttribute("aria-keyshortcuts"), "ArrowLeft ArrowRight ArrowUp ArrowDown",
+    "read-only cards should allow navigation but never pinning");
   const readonly = await card(2).boundingBox();
   await page.mouse.move(readonly.x + 20, readonly.y + 20);
   await page.mouse.down();

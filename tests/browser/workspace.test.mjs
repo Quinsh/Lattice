@@ -856,3 +856,66 @@ it("opens a known title before a reference including when Enter precedes the deb
   assert.equal(await page.getByRole("option").count(),2);
   assert.equal(await page.locator(".search-score").count(),0);
 });
+
+it("undoes Auto place without moving a hidden pin or overwriting later manual changes", async t => {
+  const third = "2026-12-01@3";
+  const files = {[first]:"Research",[second]:"Seminar",[third]:"- [ ] Book a room"};
+  const notes = Object.fromEntries(Object.keys(files).map((id,i) => [id,{
+    id, date:"2026-12-01", pinned:true, x:[-1300.01,1250.456,60.1][i], y:[240.2,160.3,-240.4][i],
+    captureOrder:i+1, createdAt:1,updatedAt:1,
+  }]));
+  const layout = JSON.stringify({version:1,nextCaptureOrder:4,notes});
+  const {page, key, button, card, stored} = await open(t, {files, fallback:true, extra:{"lattice-layout:":layout}});
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("lattice-layout:")).notes);
+  const positions = source => Object.values(source).map(({x,y}) => [x,y]);
+  await card(first).waitFor();
+  await button("Workspace options").click();
+  await page.getByRole("checkbox",{name:"Tasks",exact:true}).uncheck();
+  await key("Escape");
+  await card(third).waitFor({state:"hidden"});
+  await button("Auto place").click();
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].updatedAt !== 1, first);
+  const placed = await saved();
+  assert.notDeepEqual(positions(placed), positions(notes));
+  assert.deepEqual(placed[third], notes[third]);
+  await button("Undo").click();
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].x === -1300.01, first);
+  assert.deepEqual(positions(await saved()), positions(notes));
+  assert.deepEqual((await saved())[third], notes[third]);
+  await page.reload();
+  await card(third).waitFor();
+  assert.deepEqual(positions(await saved()), positions(notes));
+  await button("Auto place").click();
+  await button("Undo").waitFor();
+  await card(first).focus();
+  await key("p");
+  await page.waitForFunction(id => !JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].pinned, first);
+  await button("Undo").waitFor({state:"hidden"});
+  await key("Meta+z");
+  assert.equal((await saved())[first].pinned,false);
+  assert.deepEqual(await stored(),files);
+});
+
+it("coalesces consecutive pinned-distance changes into a single keyboard Undo", async t => {
+  const notes = Object.fromEntries(Object.keys(sample).map((id,i) => [id,{
+    id, date:"2026-12-01", pinned:true, x:[-710,810][i], y:[100,50][i],
+    captureOrder:i+1, createdAt:1,updatedAt:1,
+  }]));
+  const layout = JSON.stringify({version:1,nextCaptureOrder:3,notes});
+  const {page, card, key, button} = await open(t,{files:sample,fallback:true,extra:{"lattice-layout:":layout}});
+  await card(first).waitFor();
+  await key("Meta+,");
+  const slider = page.getByRole("slider",{name:"Pinned note distance"});
+  await slider.focus();
+  for (let i=0; i<2; i++) {
+    const before = await page.evaluate(() => localStorage.getItem("lattice-layout:"));
+    await key("ArrowRight");
+    await page.waitForFunction(previous => localStorage.getItem("lattice-layout:") !== previous, before);
+  }
+  await key("Escape");
+  await button("Undo").waitFor();
+  await key("Meta+z");
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].x === -710,first);
+  await button("Undo").waitFor({state:"hidden"});
+  assert.equal(await page.evaluate(id => JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].x,second),810);
+});

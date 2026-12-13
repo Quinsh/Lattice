@@ -28,6 +28,7 @@ import {
   type PhysicsSpacingSettings,
 } from "./engine/semanticEngine";
 import { pinNote, pinNotesBatch, unpinNote } from "./layoutStore";
+import { placementCurrent, rememberPlacement, undoPlacement, type PlacementUndo } from "./placementUndo";
 import { ArchiveDialog, Popover, ShortcutDialog, SpaceDialog } from "./WorkspaceDialogs";
 import { DraftBackup, findDraft, newNoteId, type RecoveredDraft } from "./drafts";
 import "./style.css";
@@ -35,6 +36,7 @@ import "./style.css";
 const SpaceMap = memo(SpaceMapView);
 const closeGuard = new CloseGuard();
 const PHYSICS_SETTINGS_KEY = "lattice-physics-settings";
+type Feedback = { text: string; archive?: string; placement?: PlacementUndo };
 
 function clampDistance(value: unknown, fallback = 1): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
@@ -175,7 +177,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
   const [erasing, setErasing] = useState(false);
   const [eraseError, setEraseError] = useState("");
   const [switching, setSwitching] = useState(false);
-  const [status, setStatus] = useState(""),
+  const [feedback, setFeedback] = useState<Feedback>(),
     [grid, setGrid] = useState(() => preferred("lattice-grid") === "true"),
     [stars, setStars] = useState(() => preferred("lattice-stars") !== "false"),
     [pop, setPop] = useState(""),
@@ -191,8 +193,8 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     [spacing, setSpacing] = useState<PhysicsSpacingSettings>(loadPhysicsSettings);
   const kingRebalanceTimerRef = useRef<number>(0);
   const autoPlaceSeq = useRef(0);
-  const statusTimer = useRef(0);
-  const [undoId, setUndoId] = useState("");
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const status = feedback?.placement && !placementCurrent(layout, feedback.placement) ? undefined : feedback;
   const activeNote = all.find((n) => n.id === selected);
   const links = useMemo(() => createWikilinkIndex(all), [all]);
   const backup = useMemo(() => recovery?.backup ?? new DraftBackup(dir, selected, activeNote?.markdown),
@@ -218,12 +220,16 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     remember("lattice-grid", String(grid));
   }, [stars, grid]);
 
-  function notify(text: string, undo = "") {
-    setUndoId(undo);
-    clearTimeout(statusTimer.current);
-    setStatus(text);
-    statusTimer.current = window.setTimeout(() => {setStatus(""); setUndoId("");}, undo ? 7000 : 3600);
+  function notify(text: string, archive?: string) {
+    setFeedback({ text, archive });
   }
+
+  useEffect(() => {
+    if (!feedback) return;
+    const duration = feedback.archive || feedback.placement ? 10000 : 3600;
+    const timer = window.setTimeout(() => setFeedback(undefined), duration);
+    return () => clearTimeout(timer);
+  }, [feedback]);
 
   useEffect(() => {
     engine.setSpacing(spacing);
@@ -237,7 +243,6 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
   useEffect(() => {
     return () => {
       clearTimeout(kingRebalanceTimerRef.current);
-      clearTimeout(statusTimer.current);
       autoPlaceSeq.current++;
     };
   }, []);
@@ -262,6 +267,13 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
       )
         return;
       const command = e.metaKey || e.ctrlKey;
+      if (!pop && command && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "z" &&
+          undoButton.current && !(e.target instanceof HTMLElement &&
+            (e.target.isContentEditable || e.target.closest("input, textarea, select")))) {
+        e.preventDefault();
+        if (!e.repeat) undoButton.current.click();
+        return;
+      }
       if (!pop && !e.altKey && (e.key === "?" || (e.key === "/" && (e.shiftKey || command)))) {
         e.preventDefault();
         setPop("shortcuts");
@@ -427,9 +439,14 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
       autoPositions: Record<string, { x: number; y: number }>,
     ) => {
       const latest = session.snapshot().layout;
-      if (kingUpdates.every(u => latest.notes[u.id]?.pinned)) {
-        session.updateLayout(pinNotesBatch(latest, kingUpdates));
+      if (kingUpdates.length && kingUpdates.every(u => latest.notes[u.id]?.pinned)) {
+        const placed = pinNotesBatch(latest, kingUpdates);
+        session.updateLayout(placed);
         index.settled(autoPositions);
+        setFeedback(previous => ({
+          text: "Pins rearranged",
+          placement: rememberPlacement(latest, placed, kingUpdates, previous?.placement),
+        }));
       }
       cancelAutoPlace();
     }, [session, cancelAutoPlace, index.settled],
@@ -503,6 +520,17 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     showAll();
     setPop("");
     notify("Note restored");
+  }
+
+  function undo() {
+    if (status?.archive) return restore(status.archive);
+    if (!status?.placement) return;
+    cancelAutoPlace();
+    const latest = session.snapshot().layout;
+    const restored = undoPlacement(latest, status.placement);
+    if (restored === latest) return setFeedback(undefined);
+    session.updateLayout(restored);
+    notify("Pin positions restored");
   }
 
   async function folder() {
@@ -936,8 +964,10 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
         )}
         {(status || (index.indexing && graph.nodes.length > 0)) && (
           <div className="savefeedback" role="status">
-            {status || indexingMessage}
-            {undoId && <button onClick={() => restore(undoId)}>Undo</button>}
+            {status?.text || indexingMessage}
+            {(status?.archive || status?.placement) && (
+              <button ref={undoButton} onClick={undo} title="Undo (⌘Z)">Undo</button>
+            )}
           </div>
         )}
       </div>
