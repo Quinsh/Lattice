@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Reading } from "./readerHistory";
 import { Search, X } from "lucide-react";
 import type { AtomicNote, LatticeSemanticEngine, WorkspaceLayoutFile } from "./engine/semanticEngine";
@@ -76,7 +77,13 @@ function ResultList({ matches, text, active, select, open, resultTop, restore }:
 
   return (
     <div id="semantic-results" role="listbox" aria-label={text ? "Matching notes" : "Recent captures"}
-      ref={list} onScroll={track}
+      ref={list} onScroll={event => {
+        // A scrollbar jump can land outside the mounted rows. Fill that
+        // window before paint, leaving normal wheel motion asynchronous.
+        const first = Math.floor(event.currentTarget.scrollTop / rowHeight);
+        if (virtual && (first < start || first >= end)) flushSync(track);
+        else track();
+      }}
       style={virtual ? { position: "relative", overflowAnchor: "none" } : undefined}>
       {virtual && <div aria-hidden="true" style={{ height: matches.length * rowHeight }} />}
       {visible.map(({ note, score, direct, parts, i }) => (

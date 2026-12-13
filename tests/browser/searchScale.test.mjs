@@ -95,9 +95,16 @@ it("keeps the active descendant mounted across wheel jumps, hover and resize", a
   const pos = await list.boundingBox();
   const x = pos.x + 40, y = pos.y + 20;
   await page.mouse.move(x, y);
+  await list.evaluate(el => {
+    el.addEventListener("scroll", () => requestAnimationFrame(() => {
+      const { x, y } = el.getBoundingClientRect();
+      const row = document.elementFromPoint(x + 40, y + 20)?.closest('[role="option"]');
+      window.firstFrame = Number(row?.getAttribute("aria-posinset") ?? 0);
+    }), { once: true });
+  });
   await page.mouse.wheel(0, 4500);
-  await page.waitForFunction(({x,y}) => Number(document.elementFromPoint(x,y)
-    ?.closest('[role="option"]')?.getAttribute("aria-posinset")) > 60, {x,y});
+  await page.waitForFunction(() => window.firstFrame !== undefined);
+  assert.ok(await page.evaluate(() => window.firstFrame) > 60, "Wheel jump left an empty frame");
   assert.equal(await box.getAttribute("aria-activedescendant"), "match-0");
   assert.equal(await selected.getAttribute("id"), "match-0");
   await page.setViewportSize({ width: 1240, height: 950 });
