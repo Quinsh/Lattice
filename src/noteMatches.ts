@@ -29,7 +29,7 @@ export function textMirror(input: HTMLTextAreaElement) {
 // through long Markdown. WebKit can paint a custom highlight on the next
 // selectable control instead of this hidden text. Draw the measured line
 // boxes here, without changing the text node or the visible textarea.
-export function sourceSurface(field: HTMLTextAreaElement): FindSurface {
+export function sourceSurface(field: HTMLTextAreaElement, remember: (hit?: TextRange) => void): FindSurface {
   const { value, selectionStart, selectionEnd, selectionDirection, scrollTop } = field;
   const mirror = textMirror(field);
   const text = document.createTextNode(value + "\u200b");
@@ -76,6 +76,7 @@ export function sourceSurface(field: HTMLTextAreaElement): FindSurface {
   return {
     text: value, selectionStart,
     reset() {
+      remember();
       field.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
       field.scrollTop = scrollTop;
     },
@@ -83,6 +84,7 @@ export function sourceSurface(field: HTMLTextAreaElement): FindSurface {
       // An inactive textarea can hide its selection. Paint just the
       // background while the Find field has focus, keeping native undo.
       attach();
+      remember({ start, end });
       field.setSelectionRange(start, end);
       active = document.createRange();
       active.setStart(text, start);
@@ -107,7 +109,7 @@ export function sourceSurface(field: HTMLTextAreaElement): FindSurface {
 
 // Index the visible document once per visit. A match can cross emphasis,
 // links and line breaks. Backlinks and interface copy belong to other notes.
-export function readerSurface(article: HTMLElement): FindSurface {
+export function readerSurface(article: HTMLElement, remember: (hit?: Range) => void): FindSurface {
   const parts: { at: number; node: Text }[] = [];
   let text = "";
   function visit(parent: Element) {
@@ -136,12 +138,13 @@ export function readerSurface(article: HTMLElement): FindSurface {
   const { scrollTop } = article;
   return {
     text,
-    reset() { article.scrollTop = scrollTop; },
+    reset() { remember(); article.scrollTop = scrollTop; },
     show({ start, end }) {
       const a = locate(start), b = locate(end - 1);
       const range = document.createRange();
       range.setStart(a.node, start - a.at);
       range.setEnd(b.node, end - b.at);
+      remember(range);
       const view = article.getBoundingClientRect();
       const hit = range.getBoundingClientRect();
       article.scrollTop += hit.top - view.top + (Math.min(hit.height, view.height) - view.height) / 2;

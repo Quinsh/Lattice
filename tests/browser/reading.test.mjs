@@ -396,3 +396,84 @@ it("lets older WebViews navigate and exit Find without the custom highlight API"
   assert.equal(await field.evaluate(el => el.value.slice(el.selectionStart,el.selectionEnd)), "**early**");
   assert.equal(await page.locator(".find-mirror").count(), 0);
 });
+
+it("follows the latest Find across modes instead of replacing an earlier source match", async t => {
+  const weeks = Array.from({length: 64}, (_, i) => "Week " + (i + 1) + " — journal entry");
+  const source = weeks.join("\r\n\r\n");
+  const { page, card, key, field } = await open(t, {[first]: source});
+  const article = page.locator(".paper-text");
+  const find = async query => {
+    await key("Meta+f");
+    await page.locator(".paper-find input").fill(query);
+    await key("Escape");
+  };
+  await card.click();
+  await article.getByText(weeks[47]).evaluate(el => el.scrollIntoView({block:"center"}));
+  await key("Meta+e");
+  await find("Week 12");
+  await key("Meta+e");
+  const visible = await article.getByText(weeks[11]).evaluate(el => {
+    const bounds = el.closest("article").getBoundingClientRect();
+    const rect = el.getBoundingClientRect();
+    return rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+  });
+  assert.ok(visible, "source Find takes precedence over the previous reader scroll");
+  await find("Week 26");
+  await key("Meta+e");
+  const selected = () => field.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd));
+  assert.equal(await selected(), "Week 26");
+  await page.keyboard.insertText("Change");
+  assert.equal(await field.inputValue(), source.replaceAll("\r\n","\n").replace("Week 26", "Change"));
+  await key("Meta+z");
+  assert.equal(await field.inputValue(), source.replaceAll("\r\n","\n"));
+});
+
+it("carries a repeated Find directly into source and never selects across Markdown delimiters", async t => {
+  const source = "[Index](https://example.test/topic)\r\n\r\nFirst topic\r\n\r\n" +
+    "Other material.\r\n\r\n".repeat(48) + "Last topic\r\n\r\nVisit Cafe\u0301 **서울** in spring";
+  const { page, card, key, field } = await open(t, {[first]: source});
+  const plain = source.replaceAll("\r\n", "\n");
+  await card.click();
+  const query = page.locator(".paper-find input");
+  await key("Meta+f");
+  await query.fill("topic");
+  await key("Enter");
+  await key("Meta+e");
+  await field.waitFor();
+  const selected = () => field.evaluate(el => [el.selectionStart,el.value.slice(el.selectionStart, el.selectionEnd)]);
+  assert.deepEqual(await selected(), [plain.lastIndexOf("topic"), "topic"]);
+  await key("Meta+e");
+  await key("Meta+f");
+  await query.fill("café 서울");
+  await key("Escape");
+  await key("Meta+e");
+  assert.deepEqual(await selected(), [plain.indexOf("Cafe"), ""]);
+  assert.equal(await field.inputValue(), plain);
+});
+
+it("centers a Find deep inside one continuous paragraph and respects later manual selection", async t => {
+  const text = Array.from({length:800}, (_, i) => "Observation " + i + " came from the rain gauge.").join(" ");
+  const { page, card, field, key } = await open(t, { [first]: text });
+  await card.click();
+  await key("Meta+e");
+  await key("Meta+f");
+  await page.locator(".paper-find input").fill("Observation 714");
+  await key("Meta+e");
+  const article = page.locator(".paper-text");
+  const inView = await article.evaluate(el => {
+    const node = el.querySelector("p").firstChild;
+    const index = node.data.indexOf("Observation 714");
+    const range = new Range();
+    range.setStart(node, index);
+    range.setEnd(node, index+15);
+    const hit = range.getBoundingClientRect(), box = el.getBoundingClientRect();
+    return hit.top >= box.top && hit.bottom <= box.bottom;
+  });
+  assert.ok(inView);
+  await key("Meta+e");
+  await field.evaluate(el => { el.setSelectionRange(14, 20, "backward"); el.scrollTop = 10; });
+  await key("Meta+e");
+  await key("Meta+e");
+  assert.deepEqual(await field.evaluate(el => [el.selectionStart, el.selectionEnd, el.selectionDirection, el.scrollTop]),
+    [14, 20, "backward", 10]);
+});

@@ -1,5 +1,5 @@
 import { editorText } from "./lineEndings.ts";
-import { textRange } from "./textRange.ts";
+import { textRange, type TextRange } from "./textRange.ts";
 
 // When switching a scrolled reader into source for the first time, prefer
 // the visible paragraph or list item. A still-visible search hit takes
@@ -38,7 +38,7 @@ export function revealReading(field: HTMLTextAreaElement, caret?: number, query?
   } else centerSelection(field, from, from);
 }
 
-function centerSelection(field: HTMLTextAreaElement, start: number, end: number) {
+export function centerSelection(field: HTMLTextAreaElement, start: number, end: number) {
   field.setSelectionRange(start, end);
   if (field.scrollHeight <= field.clientHeight) return;
   // Textareas don't expose selection geometry. Measure the wrapped prefix
@@ -54,4 +54,73 @@ function centerSelection(field: HTMLTextAreaElement, start: number, end: number)
   const center = probe.scrollHeight - parseFloat(style.paddingBottom) - parseFloat(style.lineHeight) / 2;
   probe.remove();
   field.scrollTop = center - field.clientHeight / 2;
+}
+
+// A Preview match may be occurrence 17, after invisible URLs and markers.
+// Map only a uniquely located text node back into its own source block.
+// Across formatting or decoded entities a caret is safer than a selection.
+export function sourceMatch(article: HTMLElement, source: string, range: Range): TextRange {
+  const node = range.startContainer;
+  const block = node.parentElement?.closest<HTMLElement>("[data-source-block]");
+  const view = article.getBoundingClientRect();
+  const hit = range.getBoundingClientRect();
+  if (!article.contains(node) || hit.bottom <= view.top || hit.top >= view.bottom) {
+    const start = readingCaret(article, source) ?? 0;
+    return { start, end: start };
+  }
+  const from = Number(block?.dataset.sourceBlock ?? 0);
+  const to = Number(block?.dataset.sourceEnd ?? source.length);
+  const base = editorText(source.slice(0, from)).length;
+  const raw = editorText(source.slice(from, to));
+  if (node instanceof Text) {
+    const at = raw.indexOf(node.data);
+    if (at >= 0 && at === raw.lastIndexOf(node.data)) {
+      const start = base + at + range.startOffset;
+      return { start, end: range.endContainer === node ? base + at + range.endOffset : start };
+    }
+  }
+  return { start: base, end: base };
+}
+
+// Markdown positions refer to raw file offsets. A textarea counts CRLF as
+// one character. Convert only on a mode switch after a successful Find.
+export function revealSourceMatch(article: HTMLElement, source: string, hit: TextRange) {
+  let offset = hit.start;
+  for (const end of source.matchAll(/\r\n/g)) {
+    if (end.index >= offset) break;
+    offset++;
+  }
+  let block: HTMLElement | undefined;
+  for (const item of article.querySelectorAll<HTMLElement>("[data-source-block]")) {
+    if (Number(item.dataset.sourceBlock) > offset) break;
+    if (Number(item.dataset.sourceEnd) > offset) block = item;
+  }
+  block ??= article.querySelector<HTMLElement>(".paper-plain") ?? undefined;
+  if (!block) return false;
+  block.scrollIntoView({block: "center", inline: "nearest"});
+  if (block.offsetHeight <= article.clientHeight) return true;
+
+  // A single paragraph or code sample can be taller than the whole window.
+  const start = Number(block.dataset.sourceBlock ?? 0);
+  const end = Number(block.dataset.sourceEnd ?? source.length);
+  const pos = editorText(source.slice(start, offset)).length;
+  const raw = editorText(source.slice(start, end));
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const value = node.textContent;
+    if (!value) continue;
+    const at = raw.indexOf(value);
+    if (at < 0 || at > pos || pos >= at + value.length || at !== raw.lastIndexOf(value)) continue;
+    const range = document.createRange();
+    range.setStart(node, pos - at);
+    range.setEnd(node, Math.min(value.length, pos - at + hit.end - hit.start));
+    const rect = range.getBoundingClientRect();
+    article.scrollTop += rect.top - article.getBoundingClientRect().top + (rect.height - article.clientHeight) / 2;
+    return true;
+  }
+  // Hidden syntax has no rendered coordinate. Stay in its containing block.
+  const box = block.getBoundingClientRect();
+  article.scrollTop += box.top - article.getBoundingClientRect().top +
+    box.height * (offset - start) / Math.max(1, end - start) - article.clientHeight / 2;
+  return true;
 }

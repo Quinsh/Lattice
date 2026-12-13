@@ -8,7 +8,8 @@ import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types";
 import type { LinkIndex } from "./linkCompletion";
 import { useLinkCompletion } from "./useLinkCompletion";
 import { authoredText, editorText } from "./lineEndings";
-import { readingCaret, revealReading } from "./readingPosition";
+import { centerSelection, readingCaret, revealReading, revealSourceMatch, sourceMatch } from "./readingPosition";
+import type { TextRange } from "./textRange";
 import { firstTask, footerTask, toggleTask } from "./markdownTasks";
 import NotePreview from "./NotePreview";
 import NoteFind, { type FindControls } from "./NoteFind";
@@ -82,6 +83,8 @@ export default function Paper({
   const previewScroll = useRef(reading.scroll);
   const [finding, setFinding] = useState<{ surface: FindSurface; initial: string }>();
   const finder = useRef<FindControls>(null);
+  const found = useRef<TextRange | Range>(undefined);
+  const followHit = useRef<TextRange>(undefined);
   const lastQuery = useRef<string>(undefined);
   const matchFrom = useRef<number | undefined>(undefined);
   const currentScroll = () => preview.current?.scrollTop ?? previewScroll.current ?? 0;
@@ -139,6 +142,8 @@ export default function Paper({
   }, [draft, write]);
 
   useLayoutEffect(() => {
+    const hit = followHit.current;
+    followHit.current = undefined;
     if (!write) {
       preview.current?.focus({ preventScroll: true });
       // Measure only after the dialog is shown. Follow a literal match on
@@ -149,6 +154,7 @@ export default function Paper({
         // Prefer the rendered match over an earlier hidden link destination.
         matchFrom.current = mark
           ? editorText(draft.slice(0, Number(mark.dataset.sourceStart))).length : undefined;
+        if (hit && revealSourceMatch(article, draft, hit)) return;
         if (previewScroll.current !== undefined) article.scrollTop = previewScroll.current;
         else mark?.scrollIntoView({ block: "center", inline: "nearest" });
       }
@@ -156,7 +162,8 @@ export default function Paper({
     }
     const el = field.current!;
     el.focus({ preventScroll: true });
-    if (selection.current) {
+    if (hit) centerSelection(el, hit.start, hit.end);
+    else if (selection.current) {
       const { start, end, direction, top } = selection.current;
       el.setSelectionRange(start, end, direction);
       el.scrollTop = top;
@@ -205,7 +212,9 @@ export default function Paper({
         ? selected.toString() : "";
     const initial = (text.length <= 256 && text.trim().replace(/\s+/g, " ")) || (lastQuery.current ?? highlight ?? "");
     lastQuery.current = initial;
-    setFinding({ surface: write ? sourceSurface(el) : readerSurface(article!), initial });
+    const before = found.current;
+    const remember = (match?: TextRange | Range) => { found.current = match ?? before; };
+    setFinding({ surface: write ? sourceSurface(el, remember) : readerSurface(article!, remember), initial });
   }
 
   function closeFind() {
@@ -216,15 +225,21 @@ export default function Paper({
   function toggleMode() {
     if (busy.current || composing.current) return;
     setFinding(undefined);
+    const hit = found.current;
+    found.current = undefined;
     if (write) {
       const el = field.current!;
       selection.current = {
         start: el.selectionStart, end: el.selectionEnd,
         direction: el.selectionDirection, top: el.scrollTop,
       };
+      if (hit && !(hit instanceof Range) && el.selectionStart === hit.start && el.selectionEnd === hit.end) {
+        followHit.current = hit;
+      }
     } else if (preview.current) {
       previewScroll.current = currentScroll();
-      if (!selection.current) caret.current = readingCaret(preview.current, draft);
+      if (hit instanceof Range) followHit.current = sourceMatch(preview.current, draft, hit);
+      else if (!selection.current) caret.current = readingCaret(preview.current, draft);
     }
     setWrite(!write);
   }
@@ -272,6 +287,7 @@ export default function Paper({
 
   function edit(next: string) {
     if (busy.current === "finishing") return;
+    found.current = undefined;
     if (finding) setFinding(undefined);
     latest.current = next;
     // Write through in the input event. An effect could be lost on window close.
