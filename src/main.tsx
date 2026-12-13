@@ -614,6 +614,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
           <section className="space">
             <div className="maparea">
               <SpaceMap
+                dir={dir}
                 clusters={graph.clusters}
                 notes={filtered}
                 emptySpace={ready && all.length === 0}

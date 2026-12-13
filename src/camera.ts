@@ -47,3 +47,38 @@ export function zoomAt(camera: Camera, dx: number, dy: number, delta: number, fi
   const shift = (1 / camera.zoom - 1 / zoom) / fullScale;
   return { x: camera.x + dx * shift, y: camera.y - dy * shift, zoom };
 }
+
+// Store a manual camera only when there is a card to return to. A deleted
+// anchor, a changed layout or a smaller window must never reopen on blank sky.
+function inView(camera: Camera, pos: Point, size: Size) {
+  return Math.abs(camera.x - pos.x) * fullScale * camera.zoom <= size.w / 2 - 24 &&
+    Math.abs(camera.y - pos.y) * fullScale * camera.zoom <= size.h / 2 - 76;
+}
+
+export function bookmark(camera: Camera, positions: ReadonlyMap<string, Point>, size: Size) {
+  let anchor: string | undefined;
+  let best = Infinity;
+  for (const [id, pos] of positions) {
+    if (!inView(camera, pos, size)) continue;
+    const distance = (camera.x - pos.x) ** 2 + (camera.y - pos.y) ** 2;
+    if (distance < best) {
+      best = distance;
+      anchor = id;
+    }
+  }
+  return anchor ? JSON.stringify({ anchor, camera }) : null;
+}
+
+export function savedCamera(raw: string | null, positions: ReadonlyMap<string, Point>, size: Size): Camera | null {
+  if (!raw) return null;
+  try {
+    const { anchor, camera } = JSON.parse(raw);
+    const pos = positions.get(anchor);
+    if (!pos || !Number.isFinite(camera?.x) || !Number.isFinite(camera?.y) ||
+        !Number.isFinite(camera?.zoom) || camera.zoom <= 0 || camera.zoom > 5 ||
+        !inView(camera, pos, size)) return null;
+    return { x: camera.x, y: camera.y, zoom: camera.zoom };
+  } catch {
+    return null;
+  }
+}

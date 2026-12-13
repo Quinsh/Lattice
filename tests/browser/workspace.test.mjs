@@ -671,3 +671,43 @@ it("shows the first saved notes immediately while inference starts, preserving a
   await card(id).locator(".pin-dot").waitFor();
   assert.equal(await page.locator(".glassnote").count(), 2);
 });
+
+it("restores a manually adjusted view per Space without saving search previews or overriding Fit", async t => {
+  const {page, card, button, key} = await open(t, {files:{[first]:"One card"}, fallback:true, extra:{
+    "lattice-spaces:": JSON.stringify([["Other", "second"]]),
+    "lattice-notes:second": JSON.stringify({[first]:"Other card"}),
+  }});
+  const rect = () => card(first).boundingBox();
+  const space = async name => {
+    await page.locator(".space-picker").click();
+    await page.locator(".space-result").filter({hasText:new RegExp("^"+name+"$")}).click();
+    await card(first).filter({hasText: name === "Other" ? "Other card" : "One card"}).waitFor();
+  };
+  const center = box => [box.x + box.width / 2, box.y + box.height / 2].map(Math.round);
+  await card(first).waitFor();
+  const initial = await rect();
+  await page.mouse.move(40,100);
+  await page.mouse.down();
+  await page.mouse.move(136,126,{steps:4});
+  await page.mouse.up();
+  await page.mouse.move(425,280);
+  await page.mouse.wheel(0,-145);
+  await page.waitForFunction(width => document.querySelector(".glassnote").getBoundingClientRect().width > width+5,initial.width);
+  const adjusted = await rect();
+  assert.notDeepEqual(center(adjusted), center(initial));
+  await space("Other");
+  assert.deepEqual(center(await rect()), center(initial));
+  await space("Space");
+  assert.deepEqual(center(await rect()), center(adjusted));
+  assert.ok(Math.abs((await rect()).width - adjusted.width) < 1);
+  await key("Meta+f");
+  await page.getByRole("combobox").fill('"one"');
+  await page.locator(".search-focus").waitFor();
+  await page.reload();
+  await card(first).waitFor();
+  assert.deepEqual(center(await rect()), center(adjusted));
+  await button("Fit all notes").click();
+  await page.reload();
+  await card(first).waitFor();
+  assert.deepEqual(center(await rect()), center(initial));
+});

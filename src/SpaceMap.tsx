@@ -22,6 +22,7 @@ import {
 } from "./engine/physics2d";
 import { cardBounds, cardSize, estimateCardDimensions } from "./cards";
 import { cameraBetween, frameNote, fullScale, zoomAt, type Camera, type Size } from "./camera";
+import { useSpaceCamera } from "./useSpaceCamera";
 import { cardPreview } from "./cardPreview";
 import {
   createStars,
@@ -32,6 +33,7 @@ import {
 } from "./stars";
 
 type MapProps = {
+  dir: string;
   clusters: TopicCluster[];
   notes: AtomicNote[]; // Visible cards, in DOM order
   allNotes: AtomicNote[]; // The active Space, including filtered-out cards
@@ -211,7 +213,6 @@ function CameraLayer(p: {
 export default function SpaceMap(p: MapProps) {
   const area = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 960, h: 640 });
-  const [manual, setManual] = useState<Camera | null>(null);
   const pan = useRef<{ x: number; y: number; camera: Camera } | null>(null);
   const [hover, setHover] = useState("");
   const [draggingId, setDraggingId] = useState("");
@@ -231,6 +232,7 @@ export default function SpaceMap(p: MapProps) {
 
   const [positions, setPositions] = useState<Record<string, PlanePos>>({});
   const livePositionsRef = useRef<Map<string, PlanePos>>(new Map());
+  const { manual, setManual, restore: restoreCamera } = useSpaceCamera(p.dir, p.reset, size, livePositionsRef);
   const liveVelocitiesRef = useRef<Map<string, { vx: number; vy: number }>>(
     new Map(),
   );
@@ -277,14 +279,19 @@ export default function SpaceMap(p: MapProps) {
   spawnCenterRef.current = manual ?? fitted;
 
   useLayoutEffect(() => {
+    // A cached Space can mount before ResizeObserver's first callback.
+    // Validate its restored view against the actual window from frame one.
+    const el = area.current!;
+    const resize = (w: number, h: number) => {
+      if (w && h) setSize(prev => prev.w === w && prev.h === h ? prev : { w, h });
+    };
+    resize(el.clientWidth, el.clientHeight);
     const observer = new ResizeObserver(([entry]) => {
-      setSize({ w: entry.contentRect.width, h: entry.contentRect.height });
+      resize(entry.contentRect.width, entry.contentRect.height);
     });
-    observer.observe(area.current!);
+    observer.observe(el);
     return () => observer.disconnect();
   }, []);
-
-  useLayoutEffect(() => { setManual(null); }, [p.reset]);
 
   useEffect(() => {
     const el = area.current!;
@@ -381,6 +388,7 @@ export default function SpaceMap(p: MapProps) {
     }
     setPositions(next);
     if (settled) {
+      restoreCamera();
       pendingMotion.current = null;
       resumeMotion.current = null;
       p.onPositionsSettled?.(autoOnly);

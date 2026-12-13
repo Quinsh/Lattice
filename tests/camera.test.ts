@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { cameraBetween, frameNote, fullScale } from "../src/camera.ts";
+import { bookmark, cameraBetween, frameNote, fullScale, savedCamera } from "../src/camera.ts";
 
 const size = { w: 850, h: 560 };
 
@@ -32,4 +32,27 @@ it("eases into each trip and retargets from the exact in-flight view", () => {
   assert.ok(cameraBetween(midway, next, 0.5, size).zoom < midway.zoom);
   assert.deepEqual(cameraBetween(midway, next, 1, size), next);
   assert.deepEqual(cameraBetween(next, from, 1, size), from);
+});
+
+it("remembers the nearest visible card and fits when the restored camera would be empty", () => {
+  const view = { x: 1400, y: 25, zoom: 1.5 };
+  const positions = new Map([
+    ["far", { x: 1480, y: 20 }], ["near", { x: 1400, y: 12 }],
+  ]);
+  const raw = bookmark(view, positions, size)!;
+  assert.deepEqual(savedCamera(raw, positions, size), view);
+  assert.equal(JSON.parse(raw).anchor, "near");
+  assert.equal(savedCamera(raw, positions, { w: 500, h: 200 }), null);
+  assert.equal(savedCamera(raw, new Map(), size), null);
+  assert.equal(bookmark({ ...view, x: 5000 }, positions, size), null);
+  positions.set("near", {x: 2050, y: -880});
+  assert.equal(savedCamera(raw, positions, size), null);
+});
+
+it("ignores malformed or unsafe camera preferences", () => {
+  const positions = new Map([["card", {x:0,y:0}]]);
+  for (const raw of ["null", "", "{", "{}", ...[0,-1,1e9,null,"2"].map(zoom =>
+    JSON.stringify({ anchor: "card", camera: {x:0,y:0,zoom} }))]) {
+    assert.equal(savedCamera(raw, positions, size), null);
+  }
 });
