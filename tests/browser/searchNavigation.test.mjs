@@ -248,3 +248,53 @@ it("keeps a unique normalized title first during text-only indexing and never wi
   await reader.waitFor();
   assert.match(await reader.innerText(), /Rinse the tray/);
 });
+
+it("reserves the result panel during a new query without clickable stale rows or a click through to the map", async t => {
+  const { page, box, key, selected, card, reader, hold, waiting, release } = await open(t);
+  await key("Meta+f");
+  await box.fill('"mention"');
+  const panel = page.locator(".search-results");
+  const bounds = await panel.boundingBox();
+  await hold();
+  await box.fill("new query");
+  await waiting();
+  assert.equal(await card.count(), 0);
+  assert.equal(await selected.count(), 0);
+  assert.equal(await box.getAttribute("aria-activedescendant"), null);
+  assert.ok(Math.abs((await panel.boundingBox()).height - bounds.height) < 1);
+  await page.mouse.click(bounds.x + 55, bounds.y + bounds.height - 55);
+  assert.ok(await box.evaluate(el => el === document.activeElement));
+  assert.equal(await reader.count(), 0);
+  await release();
+  await selected.waitFor();
+  await key("ArrowDown");
+  assert.equal(await card.innerText(), "Any mention");
+  await key("Escape");
+  assert.equal(await card.count(), 0);
+  assert.equal(await box.count(), 0);
+});
+
+it("does not flash through camera previews while typing but previews a pause or a deliberate choice", async t => {
+  const { page, box, key, card, selected, reader } = await open(t);
+  const transform = () => page.locator(".space-content").evaluate(el => el.style.transform);
+  await key("Meta+k");
+  const initial = await transform();
+  await page.clock.install({ time: new Date("2026-12-01T08:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-12-01T08:01:00Z"));
+  for (const text of ["m", "me", "men", "ment"]) {
+    await box.fill(text);
+    await page.clock.runFor(220);
+    assert.equal(await selected.count(), 1);
+    assert.equal(await card.count(), 0);
+    assert.equal(await transform(), initial);
+  }
+  await page.clock.runFor(350);
+  assert.equal(await card.innerText(), "Another mention");
+  assert.notEqual(await transform(), initial);
+  await box.fill("menti");
+  await page.clock.runFor(180);
+  await key("ArrowDown");
+  assert.equal(await card.innerText(), "Any mention");
+  await key("Enter");
+  assert.equal(await reader.innerText(), "Any mention");
+});

@@ -1122,6 +1122,15 @@ header.space-header {
   color: var(--body);
   font-weight: 500;
 }
+/* Reserve the previous result area during ranking, with no stale hit targets. */
+.search-results[aria-busy="true"]::after {
+  content: "";
+  flex: 1;
+  margin: 0 10px 12px;
+  background:
+    repeating-linear-gradient(transparent 0 10px, #b9c2de20 10px 18px, transparent 18px 48px) 0 0 / 75% 100% no-repeat,
+    repeating-linear-gradient(transparent 0 25px, #b9c2de13 25px 31px, transparent 31px 48px) 0 0 / 52% 100% no-repeat;
+}
 .search-results [role="listbox"] {
   overflow-y: auto;
   overscroll-behavior: contain;

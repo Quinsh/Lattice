@@ -108,6 +108,8 @@ export default function SpaceSearch({ resume, resultTop, engine, notes, layout, 
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLElement>(null);
+  const [panelHeight, setPanelHeight] = useState(0);
+  const previewAfter = useRef(0);
   const runNow = useRef<(() => void) | null>(null);
   const [{ query, selected }, setSearch] = useState({ query: resume?.query ?? "", selected: resume?.id });
   const [results, setResults] = useState<SearchMatch[] | "text" | null>(null);
@@ -221,10 +223,21 @@ export default function SpaceSearch({ resume, resultTop, engine, notes, layout, 
       query,
       panelLeft: el.getBoundingClientRect().left,
     });
-    inspect();
-    window.addEventListener("resize", inspect);
-    return () => window.removeEventListener("resize", inspect);
-  }, [activeId, preview, query, text]);
+    // Ranking can finish between keystrokes. Move the map once the user
+    // pauses, or immediately on an explicit choice or an exact lookup.
+    const show = () => {
+      inspect();
+      window.addEventListener("resize", inspect);
+    };
+    const delay = selected || literal || target ? 0 : previewAfter.current - performance.now();
+    let timer = 0;
+    if (delay > 0) timer = window.setTimeout(show, delay);
+    else show();
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("resize", inspect);
+    };
+  }, [activeId, preview, query, text, selected, literal, target]);
 
   const hint = !notes.length ? "This Space is empty"
     : !text ? "Recent captures"
@@ -254,6 +267,9 @@ export default function SpaceSearch({ resume, resultTop, engine, notes, layout, 
           onChange={event => {
             if (query === event.target.value) return;
             restore.current = undefined;
+            // Keep the footprint, never the previous query's clickable rows.
+            if (panel.current && matches) setPanelHeight(panel.current.offsetHeight);
+            previewAfter.current = performance.now() + 320;
             setSearch({ query: event.target.value, selected: undefined });
             setResults(null);
           }}
@@ -289,7 +305,10 @@ export default function SpaceSearch({ resume, resultTop, engine, notes, layout, 
         </button>
       </div>
       {!composing && (
-        <section ref={panel} className="search-results panel" aria-label="Search results">
+        <section ref={panel} className="search-results panel" aria-label="Search results"
+          aria-busy={!matches}
+          style={!matches && panelHeight ? { height: panelHeight } : undefined}
+          onMouseDown={event => { if (!matches) event.preventDefault(); }}>
           <div className="search-heading">
             <span role="status">{hint}</span>
             {text
