@@ -347,6 +347,9 @@ function extractSpecificReferences(text: string) {
 // unknown tokens. Require a shared written cue when both notes are mostly
 // CJK. Explicit user-authored references remain independent of this guard.
 function scriptCues(text: string) {
+  // Compare Hangul syllables, even if an editor stored separate Jamo.
+  // Shared vowel components alone can otherwise link unrelated words.
+  text = text.normalize();
   const runs = text.match(/[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]+/gu);
   if (!runs || runs.join("").length < (text.match(/\p{L}/gu)?.length ?? 0) / 2) return;
   const cues = new Set<string>();

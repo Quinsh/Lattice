@@ -72,3 +72,16 @@ it("accepts straight and smart quotes for literal matches and bounds oversized p
   assert.deepEqual(searchQuery('  "Partial  '), { text: '"Partial', exact: false });
   assert.equal(searchQuery('🌿'.repeat(3000)).text.length, 2048);
 });
+
+it("counts visible aliases as competing titles and whole phrases while typing", () => {
+  const [title, alias, mention] = parse({
+    "2026-12-08@1": "# Juniper registry",
+    "2026-12-08@2": "# [[2026-12-08@4|Juniper reserve]]",
+    "2026-12-08@3": "Visit the [[2026-12-08@4|Juniper]] reserve by the river.",
+  });
+  assert.equal(interruptedTitle("Juniper re", [{note:title},{note:alias}]), undefined);
+  assert.equal(interruptedTitle("Juniper re", [{note:alias}]), alias);
+  assert.equal(interruptedTitle("Juniper reserve", [{note:{...title,text:"Juniper reserves",
+    previewText:"Juniper reserves"}},{note:mention}]), undefined);
+  assert.equal(interruptedTitle("2026-12", [{note:alias}]), undefined);
+});

@@ -30,9 +30,12 @@ function tokens(text: string): Map<string, number> {
 function prepare(note: AtomicNote) {
   const body = searchText(note.text);
   const markdown = note.markdown && note.markdown !== note.text ? searchText(note.markdown) : "";
+  // A visible phrase can cross a wikilink's brackets or alias separator.
+  // Keep the underlying target searchable and count each token only once.
+  const visible = note.previewText && note.previewText !== note.text ? searchText(note.previewText) : body;
   const terms = tokens(body);
   const length = [...terms.values()].reduce((n, count) => n + count, 0);
-  return { source: note.text, raw: note.markdown, body, markdown, terms, length };
+  return { source: note.text, raw: note.markdown, preview: note.previewText, body, markdown, visible, terms, length };
 }
 
 type SearchDocument = ReturnType<typeof prepare>;
@@ -43,7 +46,7 @@ const documents = new WeakMap<AtomicNote, SearchDocument>();
 
 function documentFor(note: AtomicNote) {
   let doc = documents.get(note);
-  if (!doc || doc.source !== note.text || doc.raw !== note.markdown) {
+  if (!doc || doc.source !== note.text || doc.raw !== note.markdown || doc.preview !== note.previewText) {
     doc = prepare(note);
     documents.set(note, doc);
   }
@@ -64,6 +67,10 @@ function hasPhrase(body: string, query: string) {
   return false;
 }
 
+function containsPhrase({ body, markdown, visible }: SearchDocument, key: string) {
+  return hasPhrase(body, key) || hasPhrase(markdown, key) || (visible !== body && hasPhrase(visible, key));
+}
+
 /** For navigation only, after ranking. Never promote "ham" in "Hammock"
  * over a complete word elsewhere. Keep ambiguous starts in relevance order. */
 export function interruptedTitle(query: string, hits: readonly { note: AtomicNote }[]) {
@@ -72,9 +79,9 @@ export function interruptedTitle(query: string, hits: readonly { note: AtomicNot
     (key.match(/[\p{L}\p{N}]/gu)?.length ?? 0) < 3) return;
   let candidate: AtomicNote | undefined;
   for (const { note } of hits) {
-    const { body, markdown } = documentFor(note);
-    if (hasPhrase(body, key) || hasPhrase(markdown, key)) return;
-    if (!body.startsWith(key)) continue;
+    const doc = documentFor(note);
+    if (containsPhrase(doc, key)) return;
+    if (!doc.visible.startsWith(key)) continue;
     // Search text can span paragraphs or contain a hidden wikilink ID.
     const title = searchText((note.previewText || note.text).split(/\r?\n/, 1)[0]);
     if (!title.startsWith(key) || !/^[\p{L}\p{M}\p{N}]/u.test(title.slice(key.length))) continue;
@@ -95,7 +102,8 @@ function lexicalSignals(query: string, notes: readonly AtomicNote[]) {
     return { term, weight: Math.log(1 + (docs.length - df + 0.5) / (df + 0.5)) };
   });
   const max = terms.reduce((sum, term) => sum + term.weight, 0) || 1;
-  return docs.map(({ body, markdown, terms: counts, length }) => {
+  return docs.map(doc => {
+    const { body, markdown, visible, terms: counts, length } = doc;
     const lengthPenalty = 1.2 * (0.65 + 0.35 * length / avg);
     let score = 0, coverage = 0;
     for (const { term, weight } of terms) {
@@ -104,8 +112,8 @@ function lexicalSignals(query: string, notes: readonly AtomicNote[]) {
       score += weight * (2.2 * frequency / (frequency + lengthPenalty));
       coverage += weight;
     }
-    const exact = body === text || markdown === text;
-    const phrase = exact || hasPhrase(body, text) || hasPhrase(markdown, text);
+    const exact = body === text || markdown === text || visible === text;
+    const phrase = exact || containsPhrase(doc, text);
     return { exact, phrase, bm25: score / max, coverage: coverage / max };
   });
 }

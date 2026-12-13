@@ -376,3 +376,33 @@ it("refreshes layout without re-embedding when only the reference extraction cha
   assert.equal(before.entries.a.contentHash, after.entries.a.contentHash);
   assert.notEqual(before.entries.a.contextHash, after.entries.a.contextHash);
 });
+
+it("embeds canonical equivalents once and refreshes old decomposed script cues beyond the prefix", async t => {
+  const { engine, next, resolve, requests } = controlledWorker(t);
+  const phrase = "생일 축하 Café";
+  const pair = [note("a",phrase),note("b",phrase.normalize("NFD"))];
+  const first = engine.processNotes(pair);
+  const request = await next();
+  assert.deepEqual(request.texts,[phrase]);
+  resolve(request);
+  await first;
+  assert.equal(requests.length,0);
+  assert.equal(pair[1].text,phrase.normalize("NFD"));
+  const cache = engine.exportCache();
+  assert.equal(cache.entries.a.contentHash,cache.entries.b.contentHash);
+  assert.notEqual(cache.entries.a.contextHash,cache.entries.b.contextHash);
+
+  const text = "운동 ".repeat(900) + phrase.normalize("NFD");
+  const long = [note("a",text)];
+  const second = engine.processNotes(long);
+  resolve(await next());
+  await second;
+  const previous = engine.exportCache();
+  previous.entries.a.contextHash = hashContent(text); // Pre-normalization full source.
+  engine.loadCache(previous);
+  assert.equal(await engine.restoreNotes(long),undefined);
+  await engine.processNotes(long);
+  assert.equal(requests.length,0);
+  assert.notEqual(engine.exportCache().entries.a.contextHash,previous.entries.a.contextHash);
+  assert.ok(await engine.restoreNotes(long));
+});

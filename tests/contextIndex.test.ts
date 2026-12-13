@@ -53,3 +53,14 @@ it("guards unrelated CJK and account cards against near-identical unknown-token 
   assert.ok(linked("b", "c"));
   assert.ok(!linked("d", "e"));
 });
+
+it("compares Korean script cues as whole syllables across Unicode forms", async () => {
+  const texts = ["생일 축하", "운동 일기"];
+  const notes = texts.flatMap((text, i) => [note(i + "a", text), note(i + "b", text.normalize("NFD"))]);
+  const index = createContextIndex(notes);
+  for (let i = 0; i < notes.length; i++) for (let j = i+1; j < notes.length; j++) {
+    assert.equal(index.allowsText(i,j), notes[i].text.normalize() === notes[j].text.normalize());
+  }
+  const graph = await new LatticeSemanticEngine({deferLayout:true}).processNotes(notes);
+  assert.deepEqual(graph.edges.map(e=>[e.source,e.target]).sort(),[["0a","0b"],["1a","1b"]]);
+});

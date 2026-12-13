@@ -57,3 +57,15 @@ it("recomputes in-memory text features on edits even when model input is unchang
   await engine.processNotes(notes);
   assert.equal((await engine.searchNotes("fiddle", notes))[0].note.id, "a");
 });
+
+it("ranks an entire visible phrase across a wikilink alias and keeps its source ID searchable", () => {
+  const label = "Our [[2026-12-08@3|Juniper]] reserve shelters otters.";
+  const source = doc("a", label, label);
+  source.previewText = "Our Juniper reserve shelters otters.";
+  const other = doc("b", "Juniper reserves");
+  const rank = (query: string) => rankByRelevance(query,[source, other], n => n === other ? .99 : 0);
+  assert.equal(rank("Juniper reserve")[0].note.id,"a");
+  assert.equal(rank("2026-12-08@3")[0].note.id,"a");
+  source.previewText = "Our Juniper grove shelters otters.";
+  assert.equal(rank("Juniper reserve")[0].note.id,"b");
+});

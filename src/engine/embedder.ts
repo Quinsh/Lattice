@@ -41,7 +41,7 @@ export function prepareModelInput(note: AtomicNote): string {
 }
 
 export function normalizeInput(raw: string): string {
-  const cleaned = raw
+  const cleaned = raw.normalize()
     .replace(/^[^\S\r\n]*[-*+]\s+\[[ xX]\]\s+/gm, "")
     .replace(/^[^\S\r\n]*\[[ xX]\]\s+/gm, "")
     .replace(/^[^\S\r\n]*[-*+]\s+/gm, "")
