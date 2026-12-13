@@ -526,9 +526,10 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   }
 
   function updateNodeDistance(nextValue: number) {
+    // A different control interrupts pin placement. Only a new pin step
+    // should schedule another movement of manually positioned notes.
     cancelAutoPlace();
     changeSpacing({ nodeDistance: clampDistance(nextValue, 1) });
-    if (pendingPlacement) schedulePlacement(pendingPlacement, spacing.kingDistance);
   }
 
   function updateKingDistance(nextValue: number) {

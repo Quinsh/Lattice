@@ -1045,7 +1045,7 @@ it("undoes a reset together with both distances and keeps later manual changes",
 });
 
 it("cancels pending distance changes without writing transient positions", async t => {
-  const {page, slider, key, button} = await withPins(t);
+  const {page, slider, floating, key, button} = await withPins(t);
   const snapshot = () => page.evaluate(() => localStorage.getItem("lattice-layout:"));
   const original = await snapshot();
   await page.emulateMedia({reducedMotion:"no-preference"});
@@ -1058,6 +1058,13 @@ it("cancels pending distance changes without writing transient positions", async
     await page.waitForTimeout(650);
     assert.equal(await snapshot(),original);
   }
+  await slider.press("End");
+  await page.locator(".auto-place-button.active").waitFor();
+  await floating.press("ArrowLeft");
+  await page.waitForTimeout(650);
+  assert.equal(await snapshot(), original);
+  assert.equal(await slider.inputValue(),"1");
+  assert.equal(await floating.inputValue(),"0.95");
 });
 
 it("keeps unsaved spacing visible after pins settle until a preference write succeeds", async t => {
