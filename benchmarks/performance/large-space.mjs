@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 import { preview } from "vite";
 
 const [directory = "dist", repetitions = "3", sizes = "500,1000,5000", variant] = process.argv.slice(2);
-assert(!variant || variant === "--no-worker");
+assert(!variant || variant === "--no-worker" || variant === "--commands");
 const prompts = [
   "# Random walks\n\nHow often does the walker return to the origin?\n\nSee [[Markov chains]] for the seminar.",
   "# Markov chains\n\nLong-run behavior and transition probabilities.\n\n- [ ] Draw a transition diagram\n- [x] Review the recurrence proof",
@@ -22,6 +22,46 @@ const server = await preview({ configFile: false, logLevel: "error", build: { ou
   preview: { host: "127.0.0.1", port: 0 } });
 const origin = new URL(server.resolvedUrls.local[0]).origin;
 let browser;
+
+// After the save and derived cache are complete, time commands from the
+// input event to the corresponding DOM mutation. Excludes physical paint.
+async function tryCommands(page) {
+  await page.evaluate(() => {
+    window.probe = (selector, hide) => {
+      let start;
+      window.commandMs = undefined;
+      const begin = () => {
+        document.removeEventListener("keydown", begin, true);
+        document.removeEventListener("click", begin, true);
+        start = performance.now();
+      };
+      document.addEventListener("keydown", begin, true);
+      document.addEventListener("click", begin, true);
+      const watch = new MutationObserver(() => {
+        if (!start || Boolean(document.querySelector(selector)) === hide) return;
+        watch.disconnect();
+        window.commandMs = +(performance.now() - start).toFixed(1);
+      });
+      watch.observe(document.body, { subtree: true, childList: true });
+    };
+  });
+  async function command(selector, key, hide = false) {
+    await page.evaluate(args => window.probe(...args), [selector, hide]);
+    if (key) await page.keyboard.press(key);
+    else await page.locator(".glassnote").first().evaluate(el => el.click());
+    await page.waitForFunction(() => window.commandMs !== undefined);
+    await page.waitForTimeout(100);
+    return page.evaluate(() => window.commandMs);
+  }
+  return {
+    openNewMs: await command("textarea", "Meta+n"),
+    closeNewMs: await command("textarea", "Escape", true),
+    openReaderMs: await command(".paper-text"),
+    closeReaderMs: await command(".paper-text", "Escape", true),
+    openFindMs: await command('[role="combobox"]', "Meta+f"),
+    closeFindMs: await command('[role="combobox"]', "Escape", true),
+  };
+}
 
 async function trial(size) {
   const files = Object.fromEntries(Array.from({ length: size }, (_, i) => [
@@ -50,7 +90,7 @@ async function trial(size) {
       window.layoutReplies = 0;
       window.Worker = class extends Worker {
         constructor(url, options) {
-          if (variant || String(url).includes("embeddingWorker")) throw new Error("Use local fallback");
+          if (variant === "--no-worker" || String(url).includes("embeddingWorker")) throw new Error("Use local fallback");
           super(url, options);
           this.addEventListener("message", () => window.layoutReplies++);
         }
@@ -106,8 +146,9 @@ async function trial(size) {
     await page.keyboard.press("Shift+Enter");
     const save = await result(size + 1);
     const replies = await page.evaluate(() => layoutReplies);
+    const commands = variant === "--commands" ? await tryCommands(page) : {};
     assert.deepEqual(errors, []);
-    return { captureMs: cold.captureMs, coldVisibleMs: cold.visibleMs, coldCacheMs: cold.cacheMs,
+    return { ...commands, captureMs: cold.captureMs, coldVisibleMs: cold.visibleMs, coldCacheMs: cold.cacheMs,
       coldLongestMs: cold.longestTaskMs, saveVisibleMs: save.visibleMs, saveCacheMs: save.cacheMs,
       saveLongestMs: save.longestTaskMs, replies, initialGeometry: cold.digest, finalGeometry: save.digest };
   } finally { await context.close(); }
@@ -130,7 +171,7 @@ try {
     measurements[size] = { medians, runs };
   }
   console.log(JSON.stringify({ cpu: cpus()[0].model, chromium: browser.version(), viewport, backend: "fallback",
-    disableWorkers: Boolean(variant), measurements }, null, 2));
+    disableWorkers: variant === "--no-worker", measurements }, null, 2));
 } finally {
   await browser?.close();
   await server.close();

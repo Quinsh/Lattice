@@ -84,8 +84,9 @@ function measureCards(nodes: AtomicNote[], list: HTMLDivElement | null) {
   const dims = new Map<string, { width: number; height: number }>();
   nodes.forEach((note, i) => {
     const el = buttons?.[i] as HTMLButtonElement | undefined;
-    dims.set(note.id, el?.offsetWidth && el.offsetHeight
-      ? { width: el.offsetWidth / fullScale, height: el.offsetHeight / fullScale }
+    const width = el?.offsetWidth, height = el?.offsetHeight;
+    dims.set(note.id, width && height
+      ? { width: width / fullScale, height: height / fullScale }
       : estimateCardDimensions(cardText(note)));
   });
   return dims;
@@ -208,10 +209,20 @@ export default function SpaceMap(p: MapProps) {
     const note = p.preview;
     return note && !p.notes.some((n) => n.id === note.id) ? [...p.notes, note] : p.notes;
   }, [p.notes, p.preview]);
-  const previews = useMemo(
-    () => displayed.map((n) => cardPreview(cardText(n))),
-    [displayed],
-  );
+  // A graph update can replace every node object after a single edit.
+  // Reuse grapheme wrapping only for unchanged text still on this map.
+  const lastPreviews = useRef(new Map<string, string>());
+  const { previews, wrapped } = useMemo(() => {
+    const wrapped = new Map<string, string>();
+    const previews = displayed.map(n => {
+      const text = cardText(n);
+      const lines = lastPreviews.current.get(text) ?? wrapped.get(text) ?? cardPreview(text);
+      wrapped.set(text, lines);
+      return lines;
+    });
+    return { previews, wrapped };
+  }, [displayed]);
+  useLayoutEffect(() => { lastPreviews.current = wrapped; }, [wrapped]);
 
   const [positions, setPositions] = useState<Record<string, PlanePos>>({});
   const livePositionsRef = useRef<Map<string, PlanePos>>(new Map());
@@ -855,7 +866,10 @@ export default function SpaceMap(p: MapProps) {
     drag.simFrame = requestAnimationFrame(stepInteractiveDragPhysics);
   }
 
-  // Pan, hover and direct drags share the same buttons and event handlers.
+  // Opening the editor or moving through search should not rebuild thousands
+  // of buttons. Event-only props must still refer to the current overlay.
+  const actions = useRef(p);
+  useLayoutEffect(() => { actions.current = p; });
   const cards = useMemo(() => {
     const clusters = new Map(p.clusters.map(c => [c.id, c]));
     return displayed.map((n, i) => {
@@ -867,7 +881,6 @@ export default function SpaceMap(p: MapProps) {
         <button
           key={n.id}
           tabIndex={-1}
-          ref={p.preview?.id === n.id ? previewCard : undefined}
           data-note-id={n.id}
           aria-label={[
             n.pinned ? "Pinned" : "",
@@ -876,8 +889,6 @@ export default function SpaceMap(p: MapProps) {
           ].filter(Boolean).join(", ")}
           className={
             "glassnote" +
-            (p.selected === n.id ? " selected" : "") +
-            (p.preview?.id === n.id ? " search-focus" : "") +
             (n.pinned ? " pinned" : "") +
             (isDragging ? " dragging" : "")
           }
@@ -892,7 +903,7 @@ export default function SpaceMap(p: MapProps) {
               focusCard(adjacentCard(n.id, e.key, p.notes, livePositionsRef.current));
               return;
             }
-            if (p.allowPeek && e.key === "Escape") {
+            if (actions.current.allowPeek && e.key === "Escape") {
               e.preventDefault();
               inspect(undefined);
               e.currentTarget.blur();
@@ -950,7 +961,7 @@ export default function SpaceMap(p: MapProps) {
               stopMotion();
               setManual(cameraRef.current);
               setDraggingId(n.id);
-              p.onDragStart?.();
+              actions.current.onDragStart?.();
               if (!deferMotion(p.allNotes.length)) {
                 drag.sim = new SpaceSimulation(
                   liveNodes(n.id, drag.lastX, drag.lastY),
@@ -1009,7 +1020,7 @@ export default function SpaceMap(p: MapProps) {
               // fires. Never swallow a subsequent keyboard activation.
               if (e.detail !== 0) return;
             }
-            p.pick(n);
+            actions.current.pick(n);
           }}
           onPointerEnter={e => {
             if (e.pointerType !== "touch" && !e.buttons && !dragRef.current && !pan.current) {
@@ -1023,7 +1034,7 @@ export default function SpaceMap(p: MapProps) {
             inspect({ id: n.id, card: e.currentTarget, keyboard: true });
             // Escape returns focus before the search camera pulls back.
             // Its temporary coordinates must not replace the manual view.
-            if (p.preview || !center) return;
+            if (actions.current.preview || !center) return;
             const rect = e.currentTarget.getBoundingClientRect();
             if (rect.left < 0 || rect.right > size.w || rect.top < 50 || rect.bottom > size.h - 70) {
               setManual({ ...center.pos, zoom: Math.max(.85, cameraRef.current.zoom) });
@@ -1062,7 +1073,9 @@ export default function SpaceMap(p: MapProps) {
         </button>
       );
     });
-  }, [p, byId, displayed, previews, edges, draggingId, size, overview]);
+  }, [p.notes, p.allNotes, p.layoutReadOnly, p.clusters, p.pinCandidates, p.nodeDistance,
+    p.onPinNote, p.onUnpinNote, p.onAutoPlaceCancelled,
+    byId, displayed, previews, edges, draggingId, size, overview]);
 
   const moving = useMemo(() => direct && ({
     id: direct.id,
@@ -1073,13 +1086,22 @@ export default function SpaceMap(p: MapProps) {
   // One Tab stop for the map. Arrow keys take over inside, and Tab can
   // still reach Write a note in a Space with thousands of buttons.
   const focusableCards = useMemo(() => {
-    if (!p.notes.length) return cards;
-    const index = byId.get(tabStop)?.index ?? 0;
-    const at = index < p.notes.length ? index : 0;
     const next = cards.slice();
-    next[at] = cloneElement(cards[at], { tabIndex: 0 });
+    if (p.notes.length) {
+      const index = byId.get(tabStop)?.index ?? 0;
+      const at = index < p.notes.length ? index : 0;
+      next[at] = cloneElement(cards[at], { tabIndex: 0 });
+    }
+    const selected = byId.get(p.selected)?.index;
+    if (selected !== undefined) next[selected] = cloneElement(next[selected], {
+      className: next[selected].props.className + " selected",
+    });
+    const hit = p.preview && byId.get(p.preview.id)?.index;
+    if (hit !== undefined) next[hit] = cloneElement(next[hit], {
+      ref: previewCard, className: next[hit].props.className + " search-focus",
+    });
     return next;
-  }, [cards, byId, tabStop, p.notes.length]);
+  }, [cards, byId, tabStop, p.notes.length, p.selected, p.preview?.id]);
 
   const visibleCards = useMemo(() => {
     if (!moving) return focusableCards;
