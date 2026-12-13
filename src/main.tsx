@@ -185,6 +185,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
   const [reader, move] = useReducer(readerHistory, openReader(""));
   const selected = reader.current.id;
   const [resumeSearch, setResumeSearch] = useState<Reading>();
+  const searchOpener = useRef<HTMLElement | null>(null);
   const recoveryChecked = useRef(false);
   const [spaceError, setSpaceError] = useState("");
   const eraseDialog = useRef<HTMLDialogElement>(null);
@@ -322,6 +323,10 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
       }
       if ((e.metaKey || e.ctrlKey) && ["f", "k"].includes(e.key.toLowerCase())) {
         e.preventDefault();
+        if (pop !== "search") {
+          searchOpener.current = !pop && document.activeElement instanceof HTMLElement
+            ? document.activeElement : null;
+        }
         setPop("search");
       }
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
@@ -329,6 +334,9 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
         setPop((v) => (v === "settings" ? "" : "settings"));
       }
       if (e.key === "Escape") {
+        if (pop === "search" && searchOpener.current?.isConnected) {
+          searchOpener.current.focus({ preventScroll: true });
+        }
         setPop("");
       }
     }
@@ -524,6 +532,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
 
   useEffect(() => {
     if (pop !== "search" && resumeSearch) setResumeSearch(undefined);
+    if (pop !== "search" && pop !== "editor") searchOpener.current = null;
   }, [pop, resumeSearch]);
 
   const toggle = (s: string) => setPop(pop === s ? "" : s);

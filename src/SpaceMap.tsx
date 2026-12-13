@@ -1072,7 +1072,9 @@ export default function SpaceMap(p: MapProps) {
                 onPointerLeave={() => setHover("")}
                 onFocus={e => {
                   setHover(n.id);
-                  if (!center || !e.currentTarget.matches(":focus-visible")) return;
+                  // Escape returns focus before the search camera pulls back.
+                  // Its temporary coordinates must not replace the manual view.
+                  if (p.preview || !center || !e.currentTarget.matches(":focus-visible")) return;
                   const rect = e.currentTarget.getBoundingClientRect();
                   if (rect.left < 0 || rect.right > size.w || rect.top < 50 || rect.bottom > size.h - 70) {
                     setManual({ ...center.pos, zoom: Math.max(.85, cameraRef.current.zoom) });

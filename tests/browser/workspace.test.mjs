@@ -1170,3 +1170,44 @@ it("guards browser reload only while manual pins are uncommitted", async t => {
   await page.waitForFunction(id => JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].pinned,first);
   assert.equal(await blocks(),false);
 });
+
+it("restores keyboard focus and the prior view after cancelling a search from a card", async t => {
+  const notes = Object.fromEntries(Object.keys(sample).map((id,i)=>[id,{
+    id, date:"2026-12-01", captureOrder:i+1, updatedAt:1,createdAt:1,
+    pinned:true,x:i === 0 ? -1300:1300,y:0,
+  }]));
+  const layout = JSON.stringify({version:1,notes,nextCaptureOrder:3});
+  const {page, key, card} = await open(t,{files:sample,fallback:true,extra:{"lattice-layout:":layout}});
+  await card(first).focus();
+  await key("ArrowRight");
+  const transform = () => page.locator(".space-content").evaluate(el=>el.style.transform);
+  const initial = await transform();
+  await key("Meta+f");
+  await page.getByRole("combobox").fill('"Research notes"');
+  await card(first).and(page.locator(".search-focus")).waitFor();
+  assert.notEqual(await transform(),initial);
+  await key("Escape");
+  await page.getByRole("combobox").waitFor({state:"hidden"});
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.noteId),second);
+  assert.equal(await transform(),initial);
+  await key("ArrowLeft");
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.noteId),first);
+});
+
+it("allows Escape to cancel composition in archive search before dismissing the dialog",async t => {
+  const entries = Array.from({length:7},(_,i)=>["2026-12-01@"+i,"Archived "+i]);
+  const files = Object.fromEntries(entries);
+  const notes = Object.fromEntries(entries.map(([id],i)=>[id,{
+    id,date:"2026-12-01",pinned:false,captureOrder:i+1,createdAt:1,updatedAt:1,archivedAt:3,
+  }]));
+  const layout = JSON.stringify({version:1,notes,nextCaptureOrder:8});
+  const {page,key,button} = await open(t,{files,fallback:true,extra:{"lattice-layout:":layout}});
+  await button("View archived notes (7)").click();
+  const input = page.getByRole("textbox",{name:"Find an archived note"});
+  await input.dispatchEvent("compositionstart",{data:"尋"});
+  await key("Escape");
+  assert.ok(await input.isVisible());
+  await input.dispatchEvent("compositionend",{data:"尋"});
+  await key("Escape");
+  await input.waitFor({state:"hidden"});
+});

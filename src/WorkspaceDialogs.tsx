@@ -126,6 +126,7 @@ export function ArchiveDialog({ notes, restore, close }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
+  const composing = useRef(false);
   const matches = notes.filter(n => n.text.toLowerCase().includes(query.trim().toLowerCase()));
   useLayoutEffect(() => {
     const el = dialog.current!;
@@ -135,7 +136,7 @@ export function ArchiveDialog({ notes, restore, close }: {
   }, []);
   return (
     <dialog className="modal panel archive" ref={dialog} aria-labelledby="archive-name"
-      onKeyDown={cycleEdges} onCancel={e => { e.preventDefault(); close(); }}
+      onKeyDown={cycleEdges} onCancel={e => { e.preventDefault(); if (!composing.current) close(); }}
       onClick={event => {
         if (event.target !== event.currentTarget) return;
         const r = event.currentTarget.getBoundingClientRect();
@@ -148,6 +149,9 @@ export function ArchiveDialog({ notes, restore, close }: {
       </div>
       <p>These notes stay in your Markdown folder. Restore a note to return it to the map and search.</p>
       {notes.length > 6 && <input placeholder="Find an archived note" aria-label="Find an archived note"
+        autoCorrect="off" autoCapitalize="off" spellCheck={false}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={() => { composing.current = false; }}
         value={query} onChange={event => setQuery(event.target.value)} />}
       {!matches.length && <p>No matching notes</p>}
       {matches.map(note => (
