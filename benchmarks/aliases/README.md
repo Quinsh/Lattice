@@ -6,7 +6,7 @@ See [the frozen protocol](protocol.md) for labels and metrics. All 62 notes comp
 
 ## Observed results
 
-Recorded 2026-12-13 in Chromium 153.0.8010.12 with q8 MiniLM and local-hybrid-v2. Model fingerprint `6ca7b2c13f3f6b5251c3ed468833b7d0806c999cea72837082fe8da0eb0e99fe`.
+Recorded 2026-12-13 at `aeebe73` in Chromium 153.0.8010.12 with q8 MiniLM and local-hybrid-v2. Model fingerprint `6ca7b2c13f3f6b5251c3ed468833b7d0806c999cea72837082fe8da0eb0e99fe`. Use this revision for an exact replay. Later changes also count readable names for contact scoring. Removing only the embedding override on newer revisions leaves that context in place.
 
 | Backend | Input | First of 32 | Top three | MRR | Cosine-only first | Cross-task edges |
 |---|---|---:|---:|---:|---:|---:|

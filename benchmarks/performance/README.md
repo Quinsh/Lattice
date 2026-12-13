@@ -111,3 +111,14 @@ The new map can display before the cache flush. Fresh cache persistence took 2,7
 | 3c00fcf | Warm | 400.5 | 500.1 | 690.0 |
 
 The larger launch comparison shows a much earlier map with similar time to enabled capture. A fresh cache reached disk in 12,354.6 → 5,826 ms. The different revisions for the two sizes rule out using this table to estimate a scaling law.
+
+### Subpixel text on the overview map
+
+[Paired pan trials](miniature.json) use the regular production builds at 3c00fcf and 20bf333. Run `node benchmarks/performance/pan.mjs dist 5 5000` and repeat at 1000. The same script forces fallback and reuses one settled map for five gestures per build and size. Each trial resets the camera to Fit and delivers 45 pointer moves through Playwright.
+
+| Notes | Gesture elapsed | Renderer task time | p95 frame gap |
+| ---: | ---: | ---: | ---: |
+| 1,000 | 749.9 → 748.6 ms | 291.9 → 296.4 ms | 16.7 → 16.8 ms |
+| 5,000 | 3,276.3 → 1,540.4 ms | 2,898.0 → 1,178.6 ms | 66.7 → 16.8 ms |
+
+At 5,000 notes the effective type size was 0.42 CSS px. Each card now draws its footprint with a muted group tint below one CSS pixel per em. The map retains each measured button, its accessible name, pointer target, pin and readable preview. Simple promotion of the whole transformed plane to a graphics layer was much slower in the exploratory comparison. The p95 figure describes animation callbacks, and does not imply the browser painted a different pointer position on every frame. There was no comparable benefit in the 1,000-note fixture.
