@@ -1,7 +1,7 @@
 import { loadSpace, parse, save, eraseSpaceNotes, type Files } from "./storage.ts";
 import { emptyLayout, ensureCaptureOrders, loadLayoutSnapshot, saveLayout } from "./layoutStore.ts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
-import { bindLegacyLines, type LegacyConflict } from "./legacy.ts";
+import { bindLegacyLines, numberedDocument, type LegacyConflict } from "./legacy.ts";
 
 export function message(reason: unknown) {
   return reason instanceof Error ? reason.message : String(reason);
@@ -99,9 +99,13 @@ export class SpaceSession {
       await save(this.dir, id, value, snapshot, this.opened);
       // A pin may have moved while the native write was in progress.
       const ordered = ensureCaptureOrders(notes, this.state.layout);
+      // A recovered numbered document can predate any daily file with this
+      // name. Protect its row now, before the next open has a chance to see it.
+      const layout = numberedDocument.test(id) && !this.state.layout.notes[id]
+        ? bindLegacyLines(files, ordered.layout).layout : ordered.layout;
       this.files = files;
-      this.publish({ notes, layout: ordered.layout });
-      if (ordered.dirty && !this.state.readOnlyLayout) this.persistLayout(ordered.layout);
+      this.publish({ notes, layout });
+      if (ordered.dirty && !this.state.readOnlyLayout) this.persistLayout(layout);
     });
     // Paper presents any error and keeps its draft open for retry.
     this.pending = writing.catch(() => {});

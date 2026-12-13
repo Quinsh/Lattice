@@ -9,6 +9,9 @@ export type LegacyConflict = {
   document?: string;
 };
 
+export const numberedDocument = /^\d{4}-\d\d-\d\d@(?:0|[1-9]\d*)$/;
+const absentLineHash = hashContent("");
+
 // Early daily scratchpads used the physical, zero-based line number as an ID.
 // Inserting a row can silently give another thought an override, pin or archive.
 // Bind the old IDs without changing either Markdown file or guessing new IDs.
@@ -42,16 +45,14 @@ export function bindLegacyLines(files: Files, layout: WorkspaceLayoutFile) {
     });
   }
   // A separate document can reserve an ID whose scratchpad row is blank
-  // or beyond the end. Record that absence before a future insertion can
+  // or beyond the end, even before that day exists. Record absence before an insertion can
   // silently disappear under the existing document (possibly archived).
-  if (Object.keys(days).length) {
-    for (const id of Object.keys(files)) {
-      if (!Object.hasOwn(days, id.slice(0, 10)) || !/^@(0|[1-9]\d*)$/.test(id.slice(10))) continue;
-      const record = next.notes[id];
-      if (!record || record.legacyLineHash) continue;
-      if (next === layout) next = { ...layout, notes: { ...layout.notes } };
-      next.notes[id] = { ...record, legacyLineHash: hashContent("") };
-    }
+  for (const id of Object.keys(files)) {
+    if (!numberedDocument.test(id)) continue;
+    const record = next.notes[id];
+    if (!record || record.legacyLineHash) continue;
+    if (next === layout) next = { ...layout, notes: { ...layout.notes } };
+    next.notes[id] = { ...record, legacyLineHash: absentLineHash };
   }
   return { layout:next, days, conflicts };
 }

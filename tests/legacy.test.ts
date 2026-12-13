@@ -99,3 +99,35 @@ it("protects a blank or absent row already occupied by a separate document", asy
     assert.equal((await open(dir)).snapshot().readOnlyLayout, false);
   }
 });
+
+it("protects a numbered standalone document even before its daily scratchpad exists", async () => {
+  const dir = "before-day";
+  const modern = date + "@7fd4399c-d799-4835-ae69-89a8b78db607";
+  await save(dir, line, "Standalone");
+  await save(dir, modern, "Unrelated");
+  const session = await open(dir);
+  session.archive(line, true);
+  await session.flush();
+  const { raw, layout } = await loadLayoutSnapshot(dir);
+  assert.equal(layout.notes[modern].legacyLineHash, undefined);
+  await save(dir, date, source);
+  const reopened = await open(dir);
+  assert.deepEqual(reopened.snapshot().legacyConflicts, [
+    { date, line: 2, document: line + ".md", text: "- Second" },
+  ]);
+  await assert.rejects(reopened.erase(), /Reload/);
+  assert.deepEqual(reopened.snapshot().archived.map(n => n.text), ["Standalone"]);
+  assert.deepEqual(await load(dir), { [date]: source, [line]: "Standalone", [modern]: "Unrelated" });
+  assert.equal((await loadLayoutSnapshot(dir)).raw, raw);
+});
+
+it("also reserves a recovered numbered document written into an empty Space", async () => {
+  const dir = "numbered-recovery";
+  const session = await open(dir);
+  await session.write(line, "Recovered");
+  await session.flush();
+  await save(dir, date, source);
+  const reopened = await open(dir);
+  assert.equal(reopened.snapshot().legacyConflicts[0]?.document, line + ".md");
+  assert.deepEqual(await load(dir), { [date]: source, [line]: "Recovered" });
+});
