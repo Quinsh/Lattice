@@ -736,6 +736,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                 emptySpace={ready && all.length === 0}
                 allNotes={graph.nodes}
                 arranging={arranging}
+                allowPeek={!pop}
                 onArranging={setArranging}
                 layoutReadOnly={readOnlyLayout || !ready}
                 onDragStart={pop === "search" ? () => setPop("") : undefined}

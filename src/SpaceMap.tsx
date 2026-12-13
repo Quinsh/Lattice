@@ -26,6 +26,7 @@ import {
 } from "./engine/physics2d";
 import { BACKGROUND_LAYOUT_SIZE, settleLayout } from "./engine/settleLayout";
 import { RegionGlows, Threads } from "./MapRelations";
+import CardPeek, { type Inspection } from "./CardPeek";
 import { cardBounds, estimateCardDimensions } from "./cards";
 import { adjacentCard, cameraBetween, frameNote, fullScale, zoomAt, zoomAtCard, type Camera, type Size } from "./camera";
 import { useSpaceCamera } from "./useSpaceCamera";
@@ -48,6 +49,7 @@ type MapProps = {
   allNotes: AtomicNote[]; // The active Space, including filtered-out cards
   layoutReadOnly: boolean;
   arranging: boolean;
+  allowPeek: boolean;
   onArranging: (active: boolean) => void;
   onDragStart?: () => void;
   onAutoPlaceCancelled: () => void;
@@ -153,6 +155,7 @@ function CameraLayer(p: {
   previewCard: React.RefObject<HTMLButtonElement | null>;
   panelLeft?: number;
   threads: React.ReactNode;
+  peek?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const { size, base, previewId, previewPos, panelLeft } = p;
@@ -225,6 +228,7 @@ function CameraLayer(p: {
         <div className="space-content" style={{ transform }}>
           {p.children}
         </div>
+        {!view && p.peek}
       </div>
     </>
   );
@@ -234,7 +238,7 @@ export default function SpaceMap(p: MapProps) {
   const area = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 960, h: 640 });
   const pan = useRef<{ x: number; y: number; camera: Camera } | null>(null);
-  const [hover, setHover] = useState("");
+  const [inspection, inspect] = useState<Inspection>();
   const [draggingId, setDraggingId] = useState("");
   const [direct, setDirect] = useState<PlanePos & { id: string }>();
   const [releasedGraph, setReleasedGraph] = useState(0);
@@ -322,6 +326,7 @@ export default function SpaceMap(p: MapProps) {
     function wheel(event: WheelEvent) {
       event.preventDefault();
       if (!hasMountedRef.current || dragRef.current || pan.current) return;
+      inspect(undefined);
       const rect = el.getBoundingClientRect();
       const dx = event.clientX - rect.left - rect.width / 2;
       const dy = event.clientY - rect.top - rect.height / 2;
@@ -508,6 +513,7 @@ export default function SpaceMap(p: MapProps) {
   useEffect(() => {
     function escape(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      inspect(undefined);
       const drag = dragRef.current;
       if (!drag?.moved) return;
       event.preventDefault();
@@ -835,7 +841,8 @@ export default function SpaceMap(p: MapProps) {
     animateFloating(sim);
   }, [p.nodeDistance]);
 
-  const inspecting = draggingId || p.preview?.id || hover || p.selected;
+  const inspecting = draggingId || p.preview?.id || inspection?.id || p.selected;
+  const overview = (manual ?? fitted).zoom < .72;
 
   const byId = useMemo(() => new Map(displayed.map((n, index) => {
     const pos = positions[n.id] ?? n.position ?? { x: 0, y: 0 };
@@ -845,6 +852,14 @@ export default function SpaceMap(p: MapProps) {
       y: size.h / 2 - pos.y * fullScale,
     }];
   })), [displayed, positions, size]);
+
+  const peek = overview && p.allowPeek && !arranging && !draggingId && inspection
+    ? byId.get(inspection.id)?.n
+    : undefined;
+  // Filtering or archiving can remove a focused card without firing blur.
+  useLayoutEffect(() => {
+    if (inspection && !inspection.card.isConnected) inspect(undefined);
+  }, [displayed, inspection]);
 
   function liveNodes(draggedId?: string, nextX = 0, nextY = 0): PhysicsCardNode[] {
     return p.allNotes.map((n) => {
@@ -946,6 +961,7 @@ export default function SpaceMap(p: MapProps) {
           }}
           onPointerDown={(e) => {
             e.stopPropagation();
+            inspect(undefined);
             suppressClickIdRef.current = "";
             if (!canPin || e.button !== 0 || !e.isPrimary || dragRef.current) return;
             const cur = center?.pos ?? { x: 0, y: 0 };
@@ -1050,21 +1066,26 @@ export default function SpaceMap(p: MapProps) {
             }
             p.pick(n);
           }}
-          onPointerEnter={() => setHover(n.id)}
-          onPointerLeave={() => setHover("")}
+          onPointerEnter={e => {
+            if (e.pointerType !== "touch" && !e.buttons && !dragRef.current && !pan.current) {
+              inspect({ id: n.id, card: e.currentTarget, keyboard: false });
+            }
+          }}
+          onPointerLeave={() => inspect(prev => prev?.id === n.id && !prev.keyboard ? undefined : prev)}
           onFocus={e => {
-            setHover(n.id);
+            if (!e.currentTarget.matches(":focus-visible")) return;
+            inspect({ id: n.id, card: e.currentTarget, keyboard: true });
             // Escape returns focus before the search camera pulls back.
             // Its temporary coordinates must not replace the manual view.
-            if (p.preview || !center || !e.currentTarget.matches(":focus-visible")) return;
+            if (p.preview || !center) return;
             const rect = e.currentTarget.getBoundingClientRect();
             if (rect.left < 0 || rect.right > size.w || rect.top < 50 || rect.bottom > size.h - 70) {
               setManual({ ...center.pos, zoom: Math.max(.85, cameraRef.current.zoom) });
             }
           }}
-          onBlur={() => setHover("")}
+          onBlur={() => inspect(prev => prev?.id === n.id && prev.keyboard ? undefined : prev)}
           title={
-            !canPin ? previews[i] : n.pinned
+            overview ? undefined : !canPin ? previews[i] : n.pinned
               ? `${previews[i]}\n\nPinned · Press P, click the dot or Alt-click to let float`
               : `${previews[i]}\n\nDrag or press P to pin`
           }
@@ -1082,7 +1103,7 @@ export default function SpaceMap(p: MapProps) {
             {n.pinned && (
               <span
                 className="pin-dot"
-                title={canPin ? "Pinned position — click to let float" : "Pinned"}
+                title={overview ? undefined : canPin ? "Pinned position — click to let float" : "Pinned"}
                 aria-label="Pinned position"
               />
             )}
@@ -1093,7 +1114,7 @@ export default function SpaceMap(p: MapProps) {
         </button>
       );
     });
-  }, [p, byId, displayed, previews, edges, draggingId, size]);
+  }, [p, byId, displayed, previews, edges, draggingId, size, overview]);
 
   const moving = useMemo(() => direct && ({
     id: direct.id,
@@ -1118,6 +1139,7 @@ export default function SpaceMap(p: MapProps) {
       className="plane space-map"
       aria-busy={arranging}
       onPointerDown={(e) => {
+        inspect(undefined);
         if (arranging || e.button !== 0 || !e.isPrimary) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         pan.current = { x: e.clientX, y: e.clientY, camera: cameraRef.current };
@@ -1148,6 +1170,7 @@ export default function SpaceMap(p: MapProps) {
         previewPos={p.preview && byId.get(p.preview.id)?.pos}
         previewCard={previewCard}
         panelLeft={p.panelLeft}
+        peek={peek && inspection && <CardPeek key={peek.id} inspection={inspection} note={peek} />}
         threads={<Threads edges={edges} kingEdges={activeKingEdges} byId={byId}
           inspecting={inspecting} settling={settlingIds} moving={moving} />}
       >

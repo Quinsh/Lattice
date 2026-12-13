@@ -250,3 +250,63 @@ it("keeps threads aligned through fit, pan, zoom, a direct drag and Escape", asy
   await card(1).hover();
   await aligned();
 });
+
+it("reads tiny cards without moving the camera, stealing a click or covering the source", async t => {
+  const {page, card, key} = await open(t,
+    ["# 左邊\n\n" + "臺北 산책 ".repeat(200), "- [ ] East task"], [[-820, 240], [820,-240]]);
+  const peek = page.locator(".card-peek");
+  const camera = () => page.locator(".space-content").getAttribute("style");
+  const initial = await camera();
+  const box = await card(0).boundingBox();
+  assert.equal(await card(0).getAttribute("title"), null);
+  await card(0).hover();
+  assert.equal(await peek.count(), 0);
+  await peek.waitFor();
+  assert.match(await peek.innerText(), /左邊/);
+  const rect = await peek.boundingBox();
+  assert.ok(rect.x > box.x + box.width && rect.x + rect.width <= 850 - 12);
+  assert.ok(rect.y >= 52 && rect.y + rect.height <= 560 - 70 && rect.height < 260);
+  assert.equal(await peek.getAttribute("aria-hidden"), "true");
+  assert.equal(await camera(), initial);
+  await key("Escape");
+  await peek.waitFor({state:"hidden"});
+  await page.mouse.move(17,85);
+  for (let i = 0; i < 14 && !await page.locator(".glassnote:focus").count(); i++) await key("Tab");
+  await key("ArrowRight");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.noteId), id(1));
+  assert.match(await peek.innerText(), /Pinned · Task/);
+  const east = await card(1).boundingBox();
+  const eastPreview = await peek.boundingBox();
+  assert.ok(eastPreview.x + eastPreview.width < east.x);
+  assert.equal(await camera(), initial);
+  await key("Meta+f");
+  await page.getByRole("combobox").waitFor();
+  await peek.waitFor({state:"hidden"});
+  await key("Escape");
+  await peek.waitFor();
+  await key("Enter");
+  await page.locator(".paper-backdrop[open]").waitFor();
+  assert.equal(await peek.count(), 0);
+});
+
+it("drops a delayed preview while dragging or zooming and keeps native titles at reading scale", async t => {
+  const {page, card, key} = await open(t, ["West note", "East note"], [[-620,0],[620,0]]);
+  const peek = page.locator(".card-peek");
+  await card(0).hover();
+  await peek.waitFor();
+  await page.mouse.down();
+  await peek.waitFor({state:"hidden"});
+  const start = await center(card(0));
+  await page.mouse.move(start.x + 16, start.y + 12, {steps:3});
+  await page.locator(".glassnote.dragging").waitFor();
+  assert.equal(await peek.count(), 0);
+  await key("Escape");
+  await page.mouse.up();
+  await page.mouse.move(15,120);
+  await card(0).hover();
+  await peek.waitFor();
+  await page.mouse.wheel(0, -1200);
+  await peek.waitFor({state:"hidden"});
+  await page.waitForFunction(() => !!document.querySelector(".glassnote").title);
+  assert.match(await card(0).getAttribute("title"), /West note/);
+});

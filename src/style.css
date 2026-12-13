@@ -514,6 +514,40 @@ header,
   max-height: none;
   white-space: pre;
 }
+.card-peek, .peek-ring {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  user-select: none;
+}
+.peek-ring {
+  border: 1px solid #a9b9f29c;
+  border-radius: 6px;
+}
+.card-peek {
+  width: max-content;
+  border: 1px solid #ffffff30;
+  border-radius: 10px;
+  box-shadow: 0 6px 24px #0009;
+  background: #16171dfc;
+  color: #e1dfe5;
+  padding: 10px 13px;
+  font-size: 14px;
+  line-height: 1.43;
+}
+.peek-label {
+  margin-bottom: 4px;
+  color: #adb9e2;
+  font-size: 11px;
+}
+.peek-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 10;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
 .capture-action {
   justify-content: space-between;
   font-size: 12px;
