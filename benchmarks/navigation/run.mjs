@@ -7,8 +7,15 @@ import { chromium } from "playwright";
 import { preview } from "vite";
 
 const [outDir = "dist", split = "dev"] = process.argv.slice(2);
-assert(["dev","validation"].includes(split));
-const bytes = await readFile(new URL(split + ".json", import.meta.url));
+const partial = ["prefix-dev", "prefix-test"].includes(split);
+assert(partial || ["dev","validation"].includes(split));
+const folder = partial ? "prefixes/" : "";
+const bytes = await readFile(new URL(folder + split + ".json", import.meta.url));
+if (partial) {
+  const manifest = await readFile(new URL("prefixes/splits.sha", import.meta.url), "utf8");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  assert(manifest.split("\n").includes(hash + "  " + split + ".json"));
+}
 const {notes, queries} = JSON.parse(bytes);
 const names = Object.keys(notes);
 const id = i => "2026-12-01@" + String(i + 1);
@@ -62,6 +69,10 @@ try {
       assert.equal(new Set(selected).size,5);
       const hit = selected.findIndex(doc => targets.includes(ids.get(doc)));
       outcomes.push({kind, rank: hit < 0 ? 0 : hit+1});
+      if (partial) {
+        (summary[mode + "Ranks"] ??= []).push(hit < 0 ? 0 : hit + 1);
+        if (split === "prefix-dev") console.error(mode, text, hit + 1, selected.map(id => ids.get(id)));
+      }
     }
     const report = {};
     for (const kind of ["title","ambiguous","other","all"]) {
