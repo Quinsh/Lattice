@@ -1,0 +1,131 @@
+{
+  "node": "v25.9.0",
+  "platform": "darwin/arm64",
+  "chromium": "153.0.8010.12",
+  "results": [
+    {
+      "name": "nudge",
+      "count": 21,
+      "matchingPairs": 2,
+      "exactDrops": 4,
+      "maxEastPx": 0,
+      "maxWestErrorPx": 0,
+      "reloads": 4,
+      "overlaps": 0,
+      "cacheMismatches": 0,
+      "wrongSide": 0
+    },
+    {
+      "name": "nudge",
+      "count": 55,
+      "matchingPairs": 2,
+      "exactDrops": 4,
+      "maxEastPx": 0,
+      "maxWestErrorPx": 0,
+      "reloads": 4,
+      "overlaps": 0,
+      "cacheMismatches": 0,
+      "wrongSide": 0
+    },
+    {
+      "name": "nudge",
+      "count": 116,
+      "matchingPairs": 2,
+      "exactDrops": 4,
+      "maxEastPx": 0,
+      "maxWestErrorPx": 0,
+      "reloads": 4,
+      "overlaps": 0,
+      "cacheMismatches": 0,
+      "wrongSide": 0
+    },
+    {
+      "name": "nudge",
+      "count": 168,
+      "matchingPairs": 2,
+      "exactDrops": 4,
+      "maxEastPx": 0,
+      "maxWestErrorPx": 0,
+      "reloads": 4,
+      "overlaps": 0,
+      "cacheMismatches": 0,
+      "wrongSide": 0
+    },
+    {
+      "name": "nudge",
+      "count": 315,
+      "matchingPairs": 2,
+      "exactDrops": 4,
+      "maxEastPx": 0,
+      "maxWestErrorPx": 0,
+      "reloads": 4,
+      "overlaps": 0,
+      "cacheMismatches": 0,
+      "wrongSide": 0
+    },
+    {
+      "name": "hidden",
+      "count": 55,
+      "matchingPairs": 2,
+      "exactDrops": 4,
+      "maxEastPx": 0,
+      "maxWestErrorPx": 0,
+      "reloads": 4,
+      "overlaps": 0,
+      "cacheMismatches": 0,
+      "wrongSide": 0
+    },
+    {
+      "name": "spacing",
+      "count": 55,
+      "matchingPairs": 2,
+      "exactDrops": 4,
+      "maxEastPx": 0,
+      "maxWestErrorPx": 0,
+      "reloads": 4,
+      "overlaps": 0,
+      "cacheMismatches": 0,
+      "wrongSide": 0
+    },
+    {
+      "name": "detour",
+      "count": 55,
+      "matchingPairs": 2,
+      "exactDrops": 4,
+      "maxEastPx": 0,
+      "maxWestErrorPx": 0,
+      "reloads": 4,
+      "overlaps": 0,
+      "cacheMismatches": 0,
+      "wrongSide": 0
+    },
+    {
+      "name": "diagonal",
+      "count": 55,
+      "dx": 87,
+      "dy": -63,
+      "matchingPairs": 2,
+      "exactDrops": 2,
+      "maxEastPx": 26.899,
+      "maxWestErrorPx": 111.745,
+      "reloads": 4,
+      "overlaps": 0,
+      "cacheMismatches": 0,
+      "wrongSide": 0
+    },
+    {
+      "name": "contact",
+      "count": 21,
+      "dx": 155,
+      "dy": -30,
+      "matchingPairs": 2,
+      "exactDrops": 0,
+      "maxEastPx": 60.757,
+      "maxWestErrorPx": 86.322,
+      "reloads": 4,
+      "overlaps": 0,
+      "cacheMismatches": 0,
+      "wrongSide": 0
+    }
+  ]
+}

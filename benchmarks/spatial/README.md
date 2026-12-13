@@ -56,3 +56,5 @@ Run `node benchmarks/spatial/undo.mjs /absolute/path/to/dist` on the production 
 | Maximum floating drift immediately after Undo, world units | 268.408 | 0 |
 
 The four baseline passes were cancellations. This comparison covers one arrangement at 850 × 560. Undo should yield to deliberate subsequent edits. A separate 12-case check added a pin, moved one, changed a link, captured a note, changed spacing or hid a category after placement. Each action survived reload. A separate four-case archive test restored the original geometry and camera through Undo and reload.
+
+See the [paired pin drag study](pin-motion/README.md) for destination stability across both engines, detours, filtering, Reduce Motion and a controlled score gap of 10⁻¹².
