@@ -72,3 +72,15 @@ it("presents aliases in card titles without changing source, indexed targets or 
   assert.equal(links.resolve("See 研究組"), card);
   assert.equal(links.reference(card.id, target.id), id);
 });
+
+it("retains raw link offsets and a final alias after a leading BOM", () => {
+  const source = "\uFEFF# 登记 🌿\r\n\r\n\\[[Example]] and [[Project Plan|Plan]]";
+  const [link] = parseWikilinks(source);
+  assert.deepEqual(link, {
+    target: "Project Plan", alias: "Plan", start: source.indexOf("[[Project"), end: source.length,
+  });
+  const [card, target] = parse({ "2026-12-01@1": source, "2026-12-01@2": "# Project Plan" });
+  assert.equal(card.markdown, source);
+  assert.equal(card.previewText, "登记 🌿\n\n[[Example]] and Plan");
+  assert.deepEqual(createWikilinkIndex([card, target]).outgoing(card.id), [target]);
+});

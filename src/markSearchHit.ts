@@ -1,4 +1,5 @@
 import type { Element, Root, Text } from "hast";
+import { sourceOffset } from "./engine/wikilinks.ts";
 import { textRange } from "./textRange.ts";
 
 type Piece = {
@@ -39,11 +40,18 @@ export function markSearchHit(root: Root, source: string, query: string) {
     const to = Math.min(child.value.length, hit.end - offset);
     const value = child.value.slice(from, to);
     if (!value.trim()) continue;
-    // Synthesized link labels or decoded escapes may only have the parent
-    // block's position. Use its source as a bounded fallback for the caret.
-    const base = position?.start.offset ?? 0;
-    const raw = source.slice(base, position?.end.offset);
-    const local = raw === child.value ? from : textRange(raw, value)?.start ?? 0;
+    // A synthesized link label has its own source range. For surrounding
+    // fragments without a position, never select a hidden URL or wiki target
+    // merely because it matches a word in the fragment.
+    const label = parent.type === "element" && parent.tagName === "button" && parent.properties["data-source-block"];
+    const base = typeof label === "number" ? label : sourceOffset(source, position?.start.offset ?? 0);
+    const raw = source.slice(base, sourceOffset(source, position?.end.offset ?? source.length));
+    let local = from;
+    if (typeof label !== "number" && raw !== child.value) {
+      const at = raw.indexOf(child.value);
+      local = child.position ? textRange(raw, value)?.start ?? 0
+        : at >= 0 && at === raw.lastIndexOf(child.value) ? at + from : 0;
+    }
     parent.children.splice(index, 1,
       { type: "text", value: child.value.slice(0, from) },
       { type: "element", tagName: "mark", properties: { "data-source-start": base + local },

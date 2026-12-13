@@ -104,3 +104,24 @@ it("retires a false settled edge on warm open without invalidating unrelated Spa
   assert.ok(control?.nodes.every(n => !n.layoutChanged));
   assert.deepEqual(explicit(control.edges), [[cuts, meeting]]);
 });
+
+it("rechecks saved positions once when a BOM hid a trailing wikilink", async () => {
+  const notes = parse({ [budget]: "# Budget", [meeting]: "\uFEFFMeeting\r\n\r\nSee [[Budget]]" });
+  const { layout } = ensureCaptureOrders(notes, emptyLayout());
+  const positions = { [budget]: { x: 1, y: 2 }, [meeting]: { x: 30, y: 40 } };
+  const links = createWikilinkIndex(notes);
+  const old = new LatticeSemanticEngine(opts);
+  await old.processNotes(notes, layout, undefined, { ...links, layoutKey: undefined });
+  old.updateAutoPositions(positions, layout);
+  const cache = old.exportCache();
+  const fresh = new LatticeSemanticEngine(opts, cache);
+  const graph = await fresh.restoreNotes(notes, layout, undefined, links);
+  assert.ok(graph?.nodes.every(n => n.layoutChanged));
+  assert.deepEqual(explicit(graph.edges), [[budget, meeting]]);
+  assert.deepEqual(fresh.exportCache().entries, cache.entries);
+  fresh.updateAutoPositions(positions, layout);
+  const settled = new LatticeSemanticEngine(opts, fresh.exportCache());
+  const reopened = await settled.restoreNotes(notes, layout, undefined, links);
+  assert.ok(reopened?.nodes.every(n => !n.layoutChanged));
+  assert.equal(createWikilinkIndex(parse({ [meeting]: "\uFEFFNo link" })).layoutKey, undefined);
+});

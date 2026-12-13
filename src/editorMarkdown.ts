@@ -4,7 +4,7 @@ import type { Element, Root } from "hast";
 import type { Link, Nodes } from "mdast";
 import type {} from "remark-parse";
 import type { Processor } from "unified";
-import { linkedText, parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
+import { linkedText, parseWikilinks, sourceOffset, type Wikilink } from "./engine/wikilinks.ts";
 
 export { authoredText, editorText } from "./lineEndings.ts";
 
@@ -26,12 +26,18 @@ export function externalDestination(href?: string): string | undefined {
 type LinkMap = Map<number, Wikilink>;
 const indexLinks = (source: string) => new Map(parseWikilinks(source).map(link => [link.start, link]));
 
-function wikiButton(link: Wikilink | undefined, original: string) {
+function wikiButton(link: Wikilink | undefined, original: string, source: string) {
   if (!link) return;
+  const label = link.alias || link.target;
+  const from = link.alias ? source.indexOf("|", link.start) + 1 : link.start + 2;
+  const start = source.indexOf(label, from);
   return {
     type: "element" as const, tagName: "button",
-    properties: { "data-target": link.target, "data-original": original },
-    children: [{ type: "text" as const, value: link.alias || link.target }],
+    properties: {
+      "data-target": link.target, "data-original": original,
+      "data-source-block": start, "data-source-end": start + label.length,
+    },
+    children: [{ type: "text" as const, value: label }],
   };
 }
 
@@ -49,7 +55,7 @@ export function previewWikilinks(source: string) {
       if (child.type !== "text") { visit(child); continue; }
       if (!/@|https?:\/\/|www\./i.test(child.value)) continue;
       const parts = linkedText<Link>(child, source, links, (link, original) => {
-        const button = wikiButton(link, original);
+        const button = wikiButton(link, original, source);
         return {
           type: "link", url: "",
           data: { hName: button ? "button" : "span", hProperties: button?.properties },
@@ -71,12 +77,13 @@ export function previewWikilinks(source: string) {
 export function enhancePreview(
   source: string, highlight?: string, links = indexLinks(source), markers?: ReadonlyMap<number, number>,
 ) {
-  function visit(node: Element, item?: number) {
+  function visit(node: Element, item?: number, allowLinks = true) {
     if (node.position && /^(?:p|li|pre|h[1-6]|tr)$/.test(node.tagName)) {
-      node.properties["data-source-block"] = node.position.start.offset;
-      node.properties["data-source-end"] = node.position.end.offset;
+      node.properties["data-source-block"] = sourceOffset(source, node.position.start.offset ?? 0);
+      node.properties["data-source-end"] = sourceOffset(source, node.position.end.offset ?? source.length);
     }
-    if (node.tagName === "code" || node.tagName === "pre" || node.tagName === "a") return;
+    if (node.tagName === "code" || node.tagName === "pre") return;
+    if (node.tagName === "a") allowLinks = false;
     if (node.tagName === "li") item = markers?.get(node.position?.start.offset ?? -1);
     if (node.tagName === "input" && node.properties.type === "checkbox" && item !== undefined) {
       const marker = checkbox.exec(source.slice(item));
@@ -88,10 +95,20 @@ export function enhancePreview(
     }
     for (let i = node.children.length - 1; i >= 0; i--) {
       const child = node.children[i];
-      if (child.type === "element") visit(child, item);
-      else if (links.size && child.type === "text") {
-        const parts = linkedText(child, source, links, wikiButton);
+      if (child.type === "element") visit(child, item, allowLinks);
+      else if (child.type === "text") {
+        const parts = allowLinks && links.size && linkedText(child, source, links,
+          (link, original) => wikiButton(link, original, source));
         if (parts) node.children.splice(i, 1, ...parts);
+        else if (child.position?.start.offset !== undefined) {
+          const start = sourceOffset(source, child.position.start.offset);
+          const end = sourceOffset(source, child.position.end.offset ?? source.length);
+          // Find must not replace a matching URL when a visible entity or
+          // escape has no literal spelling. Remember its own source location.
+          if (source.slice(start, end) !== child.value) node.children[i] = {
+            type: "element", tagName: "span", properties: { "data-source-caret": start }, children: [child],
+          };
+        }
       }
     }
   }

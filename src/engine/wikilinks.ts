@@ -5,6 +5,12 @@ import type { AtomicNote } from "./types.ts";
 
 export type Wikilink = { target: string; alias?: string; start: number; end: number };
 
+// micromark drops a leading BOM before reporting every node position.
+// Keep offsets in the original source for editing, links and highlights.
+export function sourceOffset(source: string, offset: number) {
+  return offset + (source.startsWith("\uFEFF") ? 1 : 0);
+}
+
 // Offsets refer to the original Markdown so a caller can render links without
 // rewriting the author’s source. Ignore code samples, escaped brackets, links
 // and destinations. Avoid parsing notes with no candidate brackets.
@@ -18,8 +24,9 @@ export function parseWikilinks(markdown: string, parsed?: Nodes): Wikilink[] {
       return;
     }
     if (node.type !== "text" || !node.position) return;
-    const start = node.position.start.offset ?? 0;
-    const source = markdown.slice(start, node.position.end.offset);
+    const start = sourceOffset(markdown, node.position.start.offset ?? 0);
+    const end = sourceOffset(markdown, node.position.end.offset ?? markdown.length);
+    const source = markdown.slice(start, end);
     for (const match of source.matchAll(/\[\[([^\[\]|\r\n]+)(?:\|([^\[\]\r\n]*))?\]\]/g)) {
       const target = match[1].trim();
       const at = start + match.index!;
@@ -42,9 +49,9 @@ export function parseWikilinks(markdown: string, parsed?: Nodes): Wikilink[] {
 
 export function linkedText<T>(node: Pick<Text, "position" | "value">, source: string, links: ReadonlyMap<number, Wikilink>,
   render: (link: Wikilink | undefined, original: string) => T | undefined) {
-  const start = node.position?.start.offset;
-  if (start === undefined || !node.value.includes("[[")) return;
-  const raw = source.slice(start, node.position?.end.offset);
+  if (node.position?.start.offset === undefined || !node.value.includes("[[")) return;
+  const start = sourceOffset(source, node.position.start.offset);
+  const raw = source.slice(start, sourceOffset(source, node.position.end.offset ?? source.length));
   // The Markdown parser decodes escapes and entities. Match occurrences in
   // order, but only make the shared resolver's exact source offsets eligible.
   const pattern = /\[\[[^\[\]\r\n]+\]\]/g;
@@ -149,8 +156,12 @@ export function createWikilinkIndex(notes: readonly AtomicNote[], archived: read
   const incoming = new Map<string, AtomicNote[]>();
   const outgoing = new Map<string, Map<string, { note: AtomicNote; target: string }>>();
   const suppressed = new Map<string, string[]>();
+  let bomLinks = false;
   for (const note of notes) {
-    for (const { target } of parseWikilinks(note.markdown ?? note.text)) {
+    const source = note.markdown ?? note.text;
+    const parsed = parseWikilinks(source);
+    if (parsed.length && source.startsWith("\uFEFF")) bomLinks = true;
+    for (const { target } of parsed) {
       const key = normalize(target);
       const destination = active(all().find(key));
       if (!destination && archived.length) {
@@ -173,7 +184,10 @@ export function createWikilinkIndex(notes: readonly AtomicNote[], archived: read
     }
   }
 
-  const removed = [...suppressed.values()].filter(([a, b]) => !outgoing.get(a)?.has(b) && !outgoing.get(b)?.has(a));
+  const layoutChanges = [...suppressed.values()].filter(([a, b]) => !outgoing.get(a)?.has(b) && !outgoing.get(b)?.has(a));
+  // Older readers could miss a link at the end of a BOM-prefixed paragraph.
+  // Refresh only affected layouts, keeping all reusable embeddings.
+  if (bomLinks) layoutChanges.push(["bom-links"]);
   return {
     resolve: (target: string) => active(all().find(normalize(target))),
     stableTitle: (value: string, id: string) => !hidden.has(id) && all().stableTitle(value, id),
@@ -181,7 +195,7 @@ export function createWikilinkIndex(notes: readonly AtomicNote[], archived: read
       const note = all().find(normalize(target));
       return !!note && hidden.has(note.id);
     },
-    layoutKey: removed.length ? removed.sort() : undefined,
+    layoutKey: layoutChanges.length ? layoutChanges.sort() : undefined,
     // Search still prioritizes a unique visible title, without ID or prefix matches.
     title: (value: string) => activeOnly().titles.get(normalize(value)) ?? undefined,
     incoming: (id: string): readonly AtomicNote[] => incoming.get(id) ?? [],

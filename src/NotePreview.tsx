@@ -37,14 +37,18 @@ const components: Components = {
     const { links, noteId, follow, saving } = useContext(ActionsContext)!;
     const target = String(node?.properties["data-target"]);
     const note = links.resolve(target);
-    if (!note && links.isArchived(target)) return <span title="Linked note is archived">{children}</span>;
+    const label = {
+      "data-source-block": node?.properties["data-source-block"],
+      "data-source-end": node?.properties["data-source-end"],
+    };
+    if (!note && links.isArchived(target)) return <span {...label} title="Linked note is archived">{children}</span>;
     if (!note || note.id === noteId) {
       return <span title={note ? "This note" : "No unique match in this Space"}>
         {String(node?.properties["data-original"])}
       </span>;
     }
     return (
-      <button className="paper-link" disabled={saving} title={target} onClick={() => follow(note.id)}>
+      <button {...label} className="paper-link" disabled={saving} title={target} onClick={() => follow(note.id)}>
         {children}
       </button>
     );

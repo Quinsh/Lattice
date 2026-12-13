@@ -580,3 +580,51 @@ it("centers a Find deep inside one continuous paragraph and respects later manua
   assert.deepEqual(await field.evaluate(el => [el.selectionStart, el.selectionEnd, el.selectionDirection, el.scrollTop]),
     [14, 20, "backward", 10]);
 });
+
+it("edits a visible match after a BOM and preserves hidden URLs, aliases and CRLF", async t => {
+  const original = "\uFEFF[Guide](https://example.test/Plan)\r\n\r\n**Plan**\r\n\r\n" +
+    "[More](https://example.test/A&B) **A&amp;B**\r\n\r\nSee [[Project Plan|Plan]]";
+  const { page, key, card, field, saved } = await open(t, {
+    [first]: original, "2026-12-01@2": "# Project Plan",
+  });
+  await card.click();
+  const locate = async query => {
+    await key("Meta+f");
+    await page.locator(".paper-find input").fill(query);
+    await key("Escape");
+    await key("Meta+e");
+    await field.waitFor();
+    return field.evaluate(el => [el.selectionStart, el.value.slice(el.selectionStart, el.selectionEnd)]);
+  };
+  const plain = original.replaceAll("\r\n", "\n");
+  assert.deepEqual(await locate("Plan"), [plain.indexOf("**Plan") + 2, "Plan"]);
+  await page.keyboard.insertText("Roadmap");
+  await key("Meta+e");
+  const edited = plain.replace("**Plan**", "**Roadmap**");
+  assert.deepEqual(await locate("A&B"), [edited.indexOf("A&amp;B"), ""]);
+  await key("Meta+e");
+  assert.deepEqual(await locate("Plan"), [edited.lastIndexOf("Plan"), "Plan"]);
+  await page.keyboard.insertText("路线");
+  await key("Meta+s");
+  await saved();
+  const file = await page.evaluate(id => JSON.parse(localStorage.getItem("lattice-days"))[id], first);
+  assert.equal(file, original.replace("**Plan**", "**Roadmap**").replace("|Plan]]", "|路线]]"));
+  await key("Meta+e");
+  await page.getByRole("button", { name: "路线", exact: true }).click();
+  await page.locator(".paper-backlinks").waitFor();
+});
+
+it("takes Space search to a visible label instead of a matching target or URL", async t => {
+  const source = "\uFEFF[Guide](https://example.test/Blue) [[Ocean Blue|Blue]]";
+  const { page, key, field, card } = await open(t, {
+    [first]: source, "2026-12-01@2": "# Ocean Blue",
+  });
+  await card.waitFor();
+  await key("Meta+f");
+  await page.getByRole("combobox").fill('"Blue"');
+  await page.getByRole("option").filter({ hasText: "Guide" }).click();
+  await page.locator(".paper-text mark").waitFor();
+  await key("Meta+e");
+  assert.deepEqual(await field.evaluate(el => [el.selectionStart, el.value.slice(el.selectionStart, el.selectionEnd)]),
+    [source.lastIndexOf("Blue"), "Blue"]);
+});

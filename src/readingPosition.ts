@@ -68,15 +68,22 @@ export function sourceMatch(article: HTMLElement, source: string, range: Range):
     const start = readingCaret(article, source) ?? 0;
     return { start, end: start };
   }
+  const decoded = node.parentElement?.closest<HTMLElement>("[data-source-caret]");
+  if (decoded) {
+    const start = editorText(source.slice(0, Number(decoded.dataset.sourceCaret))).length;
+    return { start, end: start };
+  }
   const from = Number(block?.dataset.sourceBlock ?? 0);
   const to = Number(block?.dataset.sourceEnd ?? source.length);
   const base = editorText(source.slice(0, from)).length;
   const raw = editorText(source.slice(from, to));
   if (node instanceof Text) {
-    const at = raw.indexOf(node.data);
-    if (at >= 0 && at === raw.lastIndexOf(node.data)) {
-      const start = base + at + range.startOffset;
-      return { start, end: range.endContainer === node ? base + at + range.endOffset : start };
+    const text = editorText(node.data);
+    const at = raw.indexOf(text);
+    if (at >= 0 && at === raw.lastIndexOf(text)) {
+      const offset = (i: number) => base + at + editorText(node.data.slice(0, i)).length;
+      const start = offset(range.startOffset);
+      return { start, end: range.endContainer === node ? offset(range.endOffset) : start };
     }
   }
   return { start: base, end: base };
