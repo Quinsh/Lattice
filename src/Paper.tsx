@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Archive, ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { Reading } from "./readerHistory";
@@ -7,8 +7,8 @@ import { DraftBackup, type RecoveredDraft } from "./drafts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types";
 import type { LinkIndex } from "./linkCompletion";
 import { useLinkCompletion } from "./useLinkCompletion";
-import { authoredText, editorText } from "./editorMarkdown";
-import { firstTask, toggleTask } from "./markdownTasks";
+import { authoredText, editorText, literalPattern } from "./editorMarkdown";
+import { firstTask, footerTask, toggleTask } from "./markdownTasks";
 import NotePreview from "./NotePreview";
 import { applyEdit, emphasis, listReturn } from "./writing";
 import "./paper.css";
@@ -38,6 +38,28 @@ type Action = () => void;
 type Selection = {
   start: number; end: number; direction: "forward" | "backward" | "none"; top: number;
 };
+
+function revealMatch(field: HTMLTextAreaElement, query: string, from: number) {
+  const hit = literalPattern(query).exec(field.value.slice(from));
+  if (!hit) return;
+  const start = from + hit.index;
+  const end = start + hit[0].length;
+  field.setSelectionRange(start, end);
+  if (field.scrollHeight <= field.clientHeight) return;
+  // Textareas don't expose selection geometry. Measure the wrapped prefix
+  // in a temporary copy without touching the editor's value or undo stack.
+  const probe = field.cloneNode(false) as HTMLTextAreaElement;
+  Object.assign(probe.style, {
+    position: "absolute", visibility: "hidden", overflow: "hidden",
+    width: field.clientWidth + "px", height: "0",
+  });
+  probe.value = field.value.slice(0, end);
+  field.after(probe);
+  const style = getComputedStyle(probe);
+  const center = probe.scrollHeight - parseFloat(style.paddingBottom) - parseFloat(style.lineHeight) / 2;
+  probe.remove();
+  field.scrollTop = center - field.clientHeight / 2;
+}
 
 export default function Paper({
   spaceName, markdown, isNew, isPinned, onUnpin, onArchive,
@@ -69,6 +91,7 @@ export default function Paper({
   const selection = useRef<Selection | null>(null);
   const preview = useRef<HTMLElement>(null);
   const previewScroll = useRef(reading.scroll);
+  const matchFrom = useRef(0);
   const currentScroll = () => preview.current?.scrollTop ?? previewScroll.current ?? 0;
   const highlight = reading.query && searchQuery(reading.query).text;
   const backLabel = reading.query !== undefined ? "Back to results" : "Back";
@@ -78,7 +101,7 @@ export default function Paper({
   const pressedBackdrop = useRef(false);
   const blank = !draft.trim();
   const dirty = draft !== markdown && !(isNew && blank);
-  const task = firstTask(draft);
+  const task = useMemo(() => footerTask(draft, write), [draft, write]);
   const status = saving ? "Saving…"
     : dirty && blank ? "An empty note can’t replace your saved text"
     : dirty ? "Unsaved changes"
@@ -112,8 +135,12 @@ export default function Paper({
       // entry, and an explicit reading position on subsequent visits.
       const article = preview.current;
       if (article) {
+        const mark = article.querySelector("mark");
+        // Prefer the rendered match over an earlier hidden link destination.
+        const offset = Number(mark?.dataset.sourceStart ?? 0);
+        matchFrom.current = editorText(draft.slice(0, offset)).length;
         if (previewScroll.current !== undefined) article.scrollTop = previewScroll.current;
-        else article.querySelector("mark")?.scrollIntoView({ block: "center", inline: "nearest" });
+        else mark?.scrollIntoView({ block: "center", inline: "nearest" });
       }
       return;
     }
@@ -123,8 +150,18 @@ export default function Paper({
       const { start, end, direction, top } = selection.current;
       el.setSelectionRange(start, end, direction);
       el.scrollTop = top;
-    }
+    } else if (highlight) revealMatch(el, highlight, matchFrom.current);
   }, [write]);
+
+  // Disabling a focused action during a write, or removing Let float, can
+  // leave the keyboard outside the dialog. Never move an existing selection.
+  useLayoutEffect(() => {
+    const dialog = paper.current;
+    if (!dialog?.open || composing.current || dialogOpen()) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== dialog) return;
+    (write ? field.current : saving ? preview.current : mode.current)?.focus({ preventScroll: true });
+  }, [saving, isPinned, write]);
 
   useEffect(() => {
     if (!dirty || !backupFailed) return;

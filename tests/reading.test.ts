@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { checklistState, toggleTask } from "../src/markdownTasks.ts";
+import { checklistState, footerTask, toggleTask } from "../src/markdownTasks.ts";
 
 it("counts nested, quoted and ordered tasks without counting sample code", () => {
   const source = [
@@ -25,4 +25,15 @@ it("only classifies documents that start with an actual task", () => {
     "Plan\n\n- [ ] Later", "    - [x] Example", "-     [ ] Code", "- [ ] ", "- [ ]typo",
     "- [x] Done\n\n" + ">".repeat(5000) + "- [ ] Too deep",
   ]) assert.equal(checklistState(source), undefined);
+});
+
+it("only offers the first-item action when its scope is clear", () => {
+  const one = "\r\n  - [ ] First";
+  for (const writing of [true, false]) {
+    assert.deepEqual(footerTask(one, writing), { at: 4, checked: false });
+    assert.equal(footerTask(one + "\r\n    - [ ] Nested", writing), undefined);
+    assert.equal(footerTask(one + "\r\n\r\n> 1. [x] Later", writing), undefined);
+  }
+  const sample = one + "\r\n\r\n~~~\r\n- [x] Code\r\n~~~";
+  assert.deepEqual(footerTask(sample, false), { at: 4, checked: false });
 });

@@ -4,7 +4,7 @@ import remarkGfm from "remark-gfm";
 import { ArrowUpRight, ImageOff } from "lucide-react";
 import type { createWikilinkIndex } from "./engine/wikilinks";
 import { needsPlainText } from "./markdownSafety";
-import { enhancePreview, externalDestination } from "./editorMarkdown";
+import { enhancePreview, externalDestination, previewWikilinks } from "./editorMarkdown";
 
 type Actions = {
   links: ReturnType<typeof createWikilinkIndex>;
@@ -68,10 +68,11 @@ const components: Components = {
 
 type Content = { source: string; highlight?: string };
 const RenderMarkdown = memo(function RenderMarkdown({ source, highlight }: Content) {
+  const { beforeGfm, links } = previewWikilinks(source);
   return (
     <Markdown
-      remarkPlugins={[remarkGfm]}
-      rehypePlugins={[() => enhancePreview(source, highlight)]}
+      remarkPlugins={[beforeGfm, remarkGfm]}
+      rehypePlugins={[() => enhancePreview(source, highlight, links)]}
       components={components}
     >
       {source || "*Empty note*"}

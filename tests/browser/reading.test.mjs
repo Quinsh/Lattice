@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import { after, before, it } from "node:test";
+import { chromium } from "playwright";
+import { preview } from "vite";
+
+let server, origin, browser;
+before(async () => {
+  server = await preview({ configFile: false, logLevel: "error", preview: { host: "127.0.0.1", port: 0 } });
+  origin = new URL(server.resolvedUrls.local[0]).origin;
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+});
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+const first = "2026-12-01@1";
+async function open(t, files = {}, layout) {
+  const localStorage = [{ name: "lattice-days", value: JSON.stringify(files) }];
+  if (layout) localStorage.push({ name: "lattice-layout:", value: JSON.stringify(layout) });
+  const page = await browser.newPage({
+    viewport: { width: 850, height: 560 }, reducedMotion: "reduce", serviceWorkers: "block",
+    storageState: { cookies: [], origins: [{ origin, localStorage }] },
+  });
+  page.setDefaultTimeout(4500);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.context().route("**/*", route => {
+    if (new URL(route.request().url()).origin === origin) return route.continue();
+    errors.push("Unexpected external request");
+    return route.abort();
+  });
+  t.after(async () => {
+    await page.context().close();
+    assert.deepEqual(errors, []);
+  });
+  await page.addInitScript(() => { window.Worker = undefined; });
+  await page.goto(origin);
+  await page.locator(".capture:enabled").waitFor();
+  return {
+    page, field: page.locator(".paper-source"), card: page.locator(`[data-note-id="${first}"]`),
+    key: key => page.keyboard.press(key),
+    button: name => page.getByRole("button", { name, exact: true }),
+    saved: () => page.locator(".paper-foot").getByText("Saved locally", { exact: true }).waitFor(),
+  };
+}
+
+it("keeps a partially checked list visible and preserves the focused item and source", async t => {
+  const source = "- [ ] First\r\n  - [ ] Nested\r\n- [ ] Last\r\n\r\n~~~\r\n- [ ] Example\r\n~~~";
+  const { page, button, card, key, saved } = await open(t, { [first]: source });
+  await card.click();
+  assert.equal(await button("Mark complete").count(), 0);
+  await key("Meta+e");
+  assert.equal(await button("Mark complete").count(), 0);
+  await key("Meta+e");
+  const task = name => page.getByRole("checkbox", { name, exact: true });
+  await task("First").click();
+  await saved();
+  assert.equal(await task("First").evaluate(el => document.activeElement === el), true);
+  await key("Escape");
+  assert.equal(await card.locator(".struck").count(), 0);
+  await button("Workspace options").click();
+  await page.getByLabel("Completed tasks").uncheck();
+  await key("Escape");
+  await card.click();
+  await task("Last").click();
+  await saved();
+  await task("Nested").click();
+  await saved();
+  await key("Escape");
+  await card.waitFor({ state: "hidden" });
+  const stored = await page.evaluate(id => JSON.parse(localStorage.getItem("lattice-days"))[id], first);
+  assert.equal(stored, source.replace(/\[ \] (First|Nested|Last)/g, "[x] $1"));
+});
+
+it("keeps keyboard shortcuts in the reader during and after a preview save", async t => {
+  const { page, field, key, saved } = await open(t);
+  await key("Enter");
+  await field.fill("Keep editing");
+  await key("Meta+e");
+  await page.evaluate(() => new Promise(ready => {
+    navigator.locks.request("lattice-space:", () => new Promise(release => {
+      window.releaseWriter = release;
+      ready();
+    }));
+  }));
+  await key("Meta+s");
+  await page.getByText("Saving…", { exact: true }).waitFor();
+  assert.ok(await page.evaluate(() => document.activeElement.closest(".paper-backdrop") !== null));
+  await page.evaluate(() => window.releaseWriter());
+  await saved();
+  await key("Meta+e");
+  await field.waitFor();
+  assert.equal(await field.inputValue(), "Keep editing");
+});
+
+it("can switch to editing after the focused task and pin actions change", async t => {
+  const layout = { version: 1, nextCaptureOrder: 2, notes: { [first]: {
+    id: first, date: "2026-12-01", captureOrder: 1, createdAt: 1, updatedAt: 1, pinned: true, x: 0, y: 0,
+  } } };
+  const { button, field, card, key, saved } = await open(t, { [first]: "- [ ] Check" }, layout);
+  await card.click();
+  await button("Mark complete").click();
+  await saved();
+  await key("Meta+e");
+  await field.waitFor();
+  assert.equal(await field.inputValue(), "- [x] Check");
+  await key("Meta+e");
+  await button("Let float").click();
+  await button("Let float").waitFor({ state: "hidden" });
+  await key("Meta+e");
+  await field.waitFor();
+});
+
+it("selects a literal tail match once, then respects the author's selection and scroll", async t => {
+  const source = "[Index](https://example.org/ID[5]+)\r\n" + "臺北 🪴\r\n".repeat(79) +
+    "**ID[5]+**\r\n" + "More.\r\n".repeat(40);
+  const { page, field, card, key } = await open(t, { [first]: source });
+  await card.waitFor();
+  await key("Meta+f");
+  await page.getByRole("combobox").fill('"id[5]+"');
+  await key("Enter");
+  await page.locator(".paper-text mark").waitFor();
+  await key("Meta+e");
+  await field.waitFor();
+  const location = await field.evaluate(el => {
+    const style = getComputedStyle(el);
+    const y = parseFloat(style.paddingTop) + 80 * parseFloat(style.lineHeight) - el.scrollTop;
+    return {
+      text: el.value.slice(el.selectionStart, el.selectionEnd), visible: y > 0 && y < el.clientHeight,
+      inBody: el.selectionStart === el.value.lastIndexOf("ID[5]+"),
+    };
+  });
+  assert.deepEqual(location, { text: "ID[5]+", visible: true, inBody: true });
+  await field.evaluate(el => { el.setSelectionRange(1, 7, "backward"); el.scrollTop = 35; });
+  await key("Meta+e");
+  await key("Meta+e");
+  assert.deepEqual(await field.evaluate(el =>
+    [el.selectionStart, el.selectionEnd, el.selectionDirection, el.scrollTop]), [1, 7, "backward", 35]);
+});
+
+it("opens bracketed addresses locally while preserving examples and external confirmation", async t => {
+  const email = "research@example.org", site = "https://example.org/books";
+  const source = [
+    "# Contacts", `[[${email}]] and **[[${site}|Books]]**`, `[[${site}]]`,
+    `\\[[${email}]] and \`[[${site}]]\``, `[[missing@example.org]]`,
+    `Visit ${site} and email ${email} or [our page](https://example.org).`,
+  ].join("\n\n");
+  const { page, button, card, key, field } = await open(t, {
+    [first]: source, "2026-12-01@2": email, "2026-12-01@3": site,
+  });
+  await card.click();
+  const links = page.locator(".paper-text .paper-link");
+  assert.deepEqual(await links.allTextContents(), [email, "Books", site, site, email, "our page"]);
+  await links.first().click();
+  await page.locator(".paper-backlinks").waitFor();
+  assert.equal(await page.locator(".paper-text > p").textContent(), email);
+  await button("Back").click();
+  for (const link of [button("Books"), links.nth(2)]) {
+    await link.click();
+    await page.locator(".paper-backlinks").waitFor();
+    assert.equal(await page.locator(".paper-text > p").textContent(), site);
+    await button("Back").click();
+  }
+  for (const [index, destination] of [[3, site], [4, "mailto:" + email], [5, "https://example.org/"]]) {
+    await links.nth(index).click();
+    assert.equal(await page.locator(".paper-external[open] #external-destination").textContent(), destination);
+    await button("Cancel").click();
+  }
+  await key("Meta+e");
+  assert.equal(await field.inputValue(), source);
+});

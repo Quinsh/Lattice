@@ -4,7 +4,9 @@ import { needsPlainText } from "./markdownSafety.ts";
 
 // Each offset is the Markdown list item's own source start, including for
 // ordered lists, quoted tasks, loose paragraphs, and duplicate nested items.
-export const task = /^(?:[-+*]|\d{1,9}[.)])[ \t]+\[([ \tXx])\](?=[ \t\r\n]|$)/;
+const marker = /(?:[-+*]|\d{1,9}[.)])[ \t]+\[([ \tXx])\](?=[ \t\r\n]|$)/;
+export const task = new RegExp("^" + marker.source);
+const laterTask = new RegExp("[\\r\\n][^\\r\\n]*" + marker.source);
 export const isChecked = (marker: RegExpExecArray) => /[xX]/.test(marker[1]);
 
 export function firstTask(source: string) {
@@ -45,6 +47,15 @@ export function checklistState(markdown: string, tree?: Nodes) {
     return;
   }
   if (total) return { completed, total, at: firstAt };
+}
+
+// Keep the full Markdown parse off the typing path. In source, hide the
+// shortcut on a possible second task. Preview checks the actual list.
+export function footerTask(markdown: string, writing: boolean) {
+  const first = firstTask(markdown);
+  if (!first) return;
+  if (writing ? laterTask.test(markdown.slice(first.at)) : checklistState(markdown)?.total !== 1) return;
+  return first;
 }
 
 export function toggleTask(source: string, at: number): string {
