@@ -2,52 +2,75 @@
 
 [Website and download for Apple silicon Macs](https://quinsh.github.io/Lattice/)
 
-A local-first macOS notebook. Each Space has its own unbounded 2D canvas of Markdown notes and tasks.
+Lattice is a local-first macOS notebook. Each Space has its own unbounded 2D canvas of Markdown notes and tasks. Drag a thought into place, let related cards gather around it, or write without organizing anything yourself.
 
 ## Build from source on macOS
 
-Install a current Node.js LTS version (22.12 or later), Rust stable via rustup, and Xcode Command Line Tools. From this directory run:
+Use a recent Node.js version with native TypeScript support, Rust stable and Xcode Command Line Tools. The current test environment uses Node 25.9 and Cargo 1.100.
 
 ```sh
 npm ci
+node scripts/download-model.mjs
 npm run tauri dev
 ```
 
-Build the release application:
+The optional model setup downloads six public files for the pinned quantized MiniLM revision and verifies their hashes. It reuses matching assets already under `public/models`. These files are ignored by Git. A build without them still works using the built-in local fallback. Neither backend needs a server, account or API key at runtime.
+
+For a local app bundle, quit any running copy first. The app opens your usual notes folder.
 
 ```sh
-npm run tauri build
+npm run tauri -- build --bundles app
+npm run check:offline
 open src-tauri/target/release/bundle/macos/Lattice.app
 ```
 
-The release build produces a local app bundle. Distribution on other Macs requires your own signing and notarization setup.
+The offline check verifies the MiniLM assets and both matching ONNX runtime files in the build. It intentionally fails on a fallback-only build. Distribution to other Macs requires a separate signing and notarization workflow.
 
 ## Capture and explore
 
-- Use the Space name at the top left to switch Spaces or create one. Lattice reopens the last Space you used. Each translucent card previews one Markdown document. On the 2D plane, cards fit their text, wrapping at 40 characters and showing up to 10 lines. A trailing `...` on the last line indicates more text. Tasks have a checkbox mark.
-- Press Enter on the plane or choose Write a note to start a draft. In the editor, Enter adds a line. Shift+Enter or Save note saves the draft and returns to the plane. ⌘Enter also saves. Clicking outside the editor, pressing Escape, or closing the page dismisses an empty draft and asks before discarding unsaved text.
-- Click a card to read the whole document and choose Edit Markdown to revise it with the same save shortcut. Preview renders headings, paragraphs, lists, tables, and code blocks.
-- Drag the background to pan in any direction. Scroll to zoom around the pointer. **Fit all notes** in the header fits visible cards to the window. It keeps fitting the layout until you pan, zoom, or drag a note.
-- Click the top-center search bar or press **⌘F** (also **⌘K**). Type a word or sentence to rank all notes in the current Space by meaning. The right panel shows cosine similarity from −1 to 1, with the closest matches first. Hover over a result or press ↑ and ↓ to glide to the highlighted note. Enter opens it. Esc closes search and restores the previous view. Reduce Motion makes these transitions immediate. Search runs locally. Lattice discards the query when you close search or open a note. It saves no query history and leaves the canvas in place.
-- Stars wander at individual, varying speeds. A passing wave briefly nudges some particles. Related notes attract via **settled gravity** into unbounded emergent constellations—a neighborhood grows naturally from connected notes rather than fixed cluster slots. Constellation threads appear when you hover, select, or drag a note. The field pauses when hidden and stays still with macOS Reduce Motion enabled.
-- Drag any card to **pin** it. Every floating note follows its single strongest relevant pin, even when two scores are close. Dragging, fixing, or releasing a pin lets all visible floating notes settle again. Notes without a relevant pin stay free to group with other notes. Pinned cards show a subtle corner pin dot and remain fixed across reloads and cache rebuilds. Click **Auto place** in the header (or **Auto place pinned notes** in the options menu) to smoothly glide fixed king notes into a semantic equilibrium relative to each other while floating neighbors follow. Click the corner pin dot, `Alt+Click` a pinned card, or choose **Let float** in the note viewer to release a card back to settled gravity.
-- Open the upper-right sliders button (`⌘,`) for **Settings** to customize **Node distance** (floating note spacing) and **King node distance** (equilibrium spacing between fixed king notes). Open the `⋯` menu for filters, the grid, stars, **Rebuild semantic cache**, or **Fit map**. Drag the background to pan, and scroll to zoom.
-- **Settings → Erase all notes in this Space…** asks for confirmation and includes notes hidden by filters. On macOS the Markdown files and pin layout move to Trash together. In the browser preview erasure is permanent. The Space itself and other Spaces remain.
+Press **?** on the canvas to open the shortcut guide. Choose the current Space at top left to switch notebooks or create another one.
 
-## Storage
+| Action | How |
+| --- | --- |
+| Capture | Press **⌘N**, click **Write a note** or press Return on the background. |
+| Save and keep writing | **⌘S** saves the current text. You can continue typing while it saves. |
+| Save and return to the map | **⇧Return** or **⌘Return**. Escape asks before discarding unsaved text. |
+| Read or edit | Click a card. Use **⌘E** to switch between Markdown and Preview. **⌘B** and **⌘I** wrap selected text. Return continues a list. Return again on an empty item ends it. |
+| Link notes | Type **[[** and part of a title. Use the arrows and Tab or Return. Preview shows clickable links and backlinks. Duplicate titles get a stable ID with a readable alias. |
+| Follow a reading path | **⌘[** and **⌘]** move back and forward in Preview. **Results** returns to the last search. |
+| Search | **⌘F** or **⌘K** opens recent captures. Type a query, move with ↑ and ↓, then press Return. Use straight or curly double quotes for literal text. Escape restores the previous view. |
+| Move around | Drag the background to pan. Scroll to zoom at the pointer. Arrow keys focus a card near the center and move between neighbors. Use **⌘+** or **⌘−** to zoom and **⌘0** to fit the visible cards. Each Space remembers its last manual view. |
+| Pin or release | Drag a card or press **P** on a focused card. Release with **P**, the pin dot, Option-click or **Let float**. Escape cancels a drag. |
+| Rearrange pins | **Auto place** arranges the visible pins by similarity. **⌘,** opens spacing controls. Changing pinned note distance also moves pins. Use **Undo** or **⌘Z** while the confirmation remains visible. |
+| Archive or restore | Open a note and click Archive. Use **Undo** immediately or **⋯ → Archived notes** later. The Markdown stays in place. |
 
-The default **Space** reads all existing notes in the chosen notes folder, regardless of date. Dates remain part of the file names for compatibility. Additional Spaces live in `Spaces/<name>/` under the same folder. Each has separate notes, pins, capture order, and cache. Back up the whole folder, including its subfolders.
+The map fits visible cards until you pan, zoom or drag. Cards wrap at 40 characters and show up to ten lines. Hover or focus to see relationship threads. When zoomed out, pause over a card or focus it with the keyboard to read a full-size preview. Each floating note follows its strongest relevant pin. The **⋯** filters affect visibility. Hidden notes still keep their places and participate in gravity and search. A checklist starting with a task stays incomplete while any item remains open.
 
-1. **Notes and authored layout (portable):** Each document is saved as a UTF-8 Markdown file named `YYYY-MM-DD@<id>.md` under `~/Documents/SpatialNotes` (or a folder chosen via **Choose notes folder…**). Alongside those Markdown files, `lattice-layout.json` stores capture order, manual drop coordinates, and pin state. Both use ordered writes with same-directory temporary files and atomic replacement. Legacy `YYYY-MM-DD.md` scratchpads still open as individual entries; editing one writes a separate document with the original line ID, which takes precedence on subsequent loads while leaving the original file intact.
-2. **Semantic cache (rebuildable):** Embeddings, content hashes, and automatic positions are cached separately in OS app cache storage (`semantic-cache-<hash>.json`) on desktop, or IndexedDB (`lattice-cache`) in browser previews. Deleting or rebuilding the cache preserves every note and manual pin.
+Search combines language-model similarity with literal and keyword matches. A unique full title takes priority. A relevance score describes the ranking for this query. Search continues with literal matches while the engine warms up or rebuilds. Search and reading history stay in the current session. Archived notes have a separate view.
 
-For a browser-only preview, run `npm run dev` and open the Vite URL. This mode stores each Space’s notes and layout in browser local storage. `npm run build` checks TypeScript and builds the web assets.
+Lattice respects Reduce Motion. Markdown source disables spelling and punctuation replacement to preserve literal code and prose. Preview blocks remote images. Following a supported external web or email link requires confirmation and hands it off to the default app.
 
-## Architecture
+## Your files and recovery
 
-- [`docs/SEMANTIC_ENGINE.md`](docs/SEMANTIC_ENGINE.md) documents the semantic scoring formulas, Settled Gravity physics, two-tier persistence, embedding model trade-offs, and post-MVP roadmap.
-- `src/engine/` implements the incremental semantic engine: `types.ts` (contracts and schemas), `embedder.ts` (`LocalHybridEmbedder` and `WebWorkerEmbedder`), `embeddingWorker.ts` (air-gapped ONNX worker bridge), `contextScorer.ts` (wikilinks, capture-order recipient pairing, shared references, `#tags`), `physics2d.ts` (`SpaceSimulation`, `seedPosition`, `resolvePairwiseCollisions`), and `semanticEngine.ts` (`LatticeSemanticEngine`).
-- `src/layoutStore.ts` bridges portable `lattice-layout.json` and rebuildable semantic cache persistence across Tauri and browser storage.
-- `src/storage.ts` parses Markdown and bridges desktop or browser note persistence.
-- `src/spaces.ts` lists and creates Spaces. `src/SpaceMap.tsx` renders the canvas with measured cards, stars, drag-to-pin, and SVG threads.
-- `src-tauri/` contains the native dark overlay-titlebar window, macOS sidebar vibrancy, folder picker, and atomic Markdown/layout/cache filesystem commands.
+The default Space reads `~/Documents/SpatialNotes`, or the folder selected with **⋯ → Choose notes folder…**. Additional Spaces live in `Spaces/<name>/` below that folder. Back up the entire folder tree.
+
+- **Authored data.** Each document is a UTF-8 `YYYY-MM-DD@<id>.md` file. Dates are part of the name, and notes from different dates share a canvas. `lattice-layout.json` stores capture order, pins, archive state and legacy line fingerprints. New files are private to the current user. Mac replacements preserve existing permissions and Finder tags. Hard links, resource forks or an ownership conflict can require a separate copy.
+- **External edits.** Use **⋯ → Reload from disk** to see changes made in another editor. Saving checks the opened directory and prior contents. If a revision conflicts, the editor keeps your text for retry or **Save as copy**. Layout errors can temporarily disable pinning and archiving while leaving readable documents available.
+- **Legacy journals.** Each nonempty line of a `YYYY-MM-DD.md` scratchpad opens as a card. Editing writes a separate numbered file and leaves the journal intact. If lines move after their first fingerprint, review any affected rows. Restore the original line order and reload to recover the corresponding layout.
+- **Drafts.** Unsaved text is backed up in unencrypted local application storage on this device. On reopening a Space, review, save or discard a recovered draft. Additional drafts appear under **⋯ → Review next draft**. A different folder at the same path requires explicit review of a scoped draft and saves a separate copy. Returning to the original path may be necessary after a rename. A draft is not a backup of your notebook.
+- **Derived data.** Embeddings, content fingerprints and floating positions are cached separately in the app cache as `semantic-cache-<hash>.json`. **⋯ → Rebuild semantic cache** regenerates the index and leaves authored data intact.
+- **Erase.** **Settings → Erase all notes in this Space…** includes archived and filtered notes. On Mac, the recognized Markdown files and layout move to Trash together. Browser erasure is permanent. Other Spaces, unrelated files and unsaved drafts remain.
+
+## Developer checks
+
+```sh
+npm test
+npm run build
+npx playwright install chromium --only-shell
+npm run test:browser
+(cd src-tauri && cargo test --locked && cargo check --locked && cargo fmt --check)
+```
+
+Set `CHROMIUM_PATH` to reuse an existing compatible headless Chromium executable. The browser suite uses synthetic, isolated profiles on loopback. For a manual browser preview run `npm run dev`. That preview stores authored data in the browser’s local storage and caches vectors in IndexedDB.
+
+See the [semantic engine and layout guide](docs/SEMANTIC_ENGINE.md), [retrieval evaluation](benchmarks/semantic/RESULTS.md), [title navigation study](benchmarks/navigation/README.md), [spatial benchmark](benchmarks/spatial/README.md) and [interaction measurements](benchmarks/performance/README.md).

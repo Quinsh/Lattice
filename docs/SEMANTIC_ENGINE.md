@@ -55,6 +55,8 @@ For unquoted search, [`rankByRelevance`](../src/engine/lexicalSearch.ts) combine
 
 4. An exact document scores 1. A phrase scores $0.8+0.2\max(0,s)$. When any phrase matches, all other notes score $0.8h$. Otherwise they score $h$. Exact and phrase matches win ties, then note ID breaks remaining ties. A query with no lexical matches keeps its cosine order.
 
+At the UI layer, [title navigation](../benchmarks/navigation/README.md) places a single unambiguous normalized full-title match first for an unquoted query. This also works in text mode. The underlying scores remain unchanged. Duplicates and prefix matches keep their ranked order.
+
 Document features live in a weak map keyed by note identity and checked against current source strings. Queries and query vectors never enter the persistent index. Search scans the current notes and sorts the results. No approximate nearest-neighbor database or remote reranker is involved.
 
 ## Graph and constellations
@@ -87,7 +89,7 @@ The Markdown walker ignores ordinary link nodes, code, escaped openers and patho
 3. Unique full text.
 4. A unique title prefix of at least three characters ending at a word boundary.
 
-For example, `[[Car]]` cannot force an edge to “Cargo”. Two notes titled “Car” leave the target ambiguous. Aliases affect presentation only. Repeated links to the same destination become one outgoing reference, and self-links add no graph edge.
+For example, `[[Car]]` cannot force an edge to “Cargo”. Two notes titled “Car” leave the target ambiguous. The editor can insert the exact ID with an alias in that case. Cards, excerpts and backlinks display the alias. Source Markdown and the flattened text used for embedding retain the target. Repeated links to the same destination become one outgoing reference, and self-links add no graph edge.
 
 ### Sparse edges and exact pin scores
 
@@ -97,11 +99,15 @@ The engine builds connected components of the undirected graph. A component with
 
 The exact first pass compares each pair once, with cached vector norms. Automatic nomination storage is bounded by $O(Nk)$ for $k$ slots, plus explicit links. Up to 128 notes, the engine also materializes qualifying pin candidates. Larger Spaces evaluate rows against live pins on demand, including newly dragged cards. This avoids allocating a dense pair matrix. Large browser passes yield between groups of rows for input and cancellation.
 
+For large passes with predominantly distinct vectors, the scorer transposes up to 1,024 candidate vectors at a time (3 MiB of double-precision components). The same component order is used for each dot product. Short updates and repeated vectors take the scalar path. The [paired graph benchmark](../benchmarks/performance/graph.mjs) checks matching edges, nomination scores and a sample of strongest pins.
+
 For a large Space with stable ordering, the engine can reuse unaffected shortlists. It recomputes edited rows and former neighbors that nominated them, then compares edited candidates against other lists. Appends use the same mechanism. Deletions, reorders, changes in tag frequencies, outreach count, resolved link endpoints or threshold, and edits touching more than a third of rows can force a full pass. Worst-case scoring remains quadratic. The [incremental replay](../benchmarks/semantic/replay.mjs) isolates a favorable case.
 
 ## Settled Gravity
 
 The app measures card rectangles before placement. `seedCloud` spreads unplaced notes over a golden-angle spiral scaled by mean card dimensions, blending in known neighbor positions. A few missing cards among saved ones use `seedPosition`. A single new capture starts near the current view center. The initial layout runs up to 90 instant ticks. A current settled layout reopens at its saved coordinates, with collision repair for changed dimensions. Filtering retains live positions.
+
+Instant simulations of at least 300 cards run in a separate [layout worker](../src/engine/layoutWorker.ts) with geometry, IDs and edge weights. If it fails, [settleLayout](../src/engine/settleLayout.ts) yields between groups of ticks on the main thread. A single expensive tick can exceed the 8 ms target. At 1,500 active cards and above, or with Reduce Motion enabled, dragging moves only the held card until release. Smaller animated maps keep live gravity.
 
 Each floating card chooses its strongest qualifying pin, if any. Even a tiny positive score difference determines the winner. A tie favors higher raw cosine, then the smaller ID. Pin coordinates do not affect ranking. Only the winner attracts the card. Other pins still provide clearance. Attractive springs between floating notes assigned to different pins are suppressed. For a card following a pin, each floating neighbor's attractive force scales by .5 divided by the number of floating neighbors.
 
@@ -128,7 +134,7 @@ Immediate settlement uses $R=220$ and $\kappa=.14$. Animated peer motion uses $R
 | Authored layout | `lattice-layout.json` alongside Markdown | `localStorage` key starting with `lattice-layout:` |
 | Derived index | `semantic-cache-<hash>.json` in the app cache directory | IndexedDB `lattice-cache` / `semantic-cache`, with legacy local storage support |
 
-Back up both Markdown and layout. Layout version 1 preserves capture order, pin state and coordinates, timestamps and optional archive state. [`layoutStore.ts`](../src/layoutStore.ts) bridges the frontend and [Tauri commands](../src-tauri/src/main.rs). Rebuilding the semantic cache does not rewrite Markdown or authored pins.
+Back up both Markdown and layout. Layout version 1 preserves capture order, pin state and coordinates, timestamps, optional archive state and optional fingerprints for legacy scratchpad lines. [`layoutStore.ts`](../src/layoutStore.ts) bridges the frontend and [Tauri commands](../src-tauri/src/main.rs). Rebuilding the semantic cache does not rewrite Markdown or authored pins.
 
 The derived cache retains file version 1 and records `modelRevision`, dimension 384 and per-note `contentHash`, optional `contextHash`, vector, optional automatic position and timestamp. The input hash has a recipe prefix (`2-`) and a 64-bit FNV-1a hash of normalized model text. App builds include the first 96 bits of a SHA-256 fingerprint over the actual model asset names and digests between those fields. This invalidates stale vectors when local weights or tokenizers change. Standalone engines without a build fingerprint use the specified model revision. Old unversioned rows are recomputed once to avoid trusting mixed-model caches. A separate full-source fingerprint, when needed, catches changes to links or formatting beyond the model window. Unchanged inputs can retain their vectors.
 

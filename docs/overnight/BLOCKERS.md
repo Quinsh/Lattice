@@ -8,5 +8,5 @@
 ## Integrated review follow-up
 
 - Resolved conflicting archive recovery, concurrent draft ownership, replaced folders, scratchpad line drift, duplicate authored keys, stale visible text, active drags during background updates, stalled IndexedDB, keyboard focus restoration, checklist status and reading a search hit in source.
-- In progress. Protect macOS metadata on safe saves, recheck search selection as results change and eliminate avoidable main-thread stalls at large sizes.
+- Resolved the macOS metadata and inherited-access issues, kept search selection by ID, and isolated large layout work. Cold graph computation remains quadratic.
 - Pending. Rerun comparable benchmarks, inspect final screenshots, verify the integrated native variant, finish the report and check the local bundle.
