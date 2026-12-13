@@ -19,15 +19,12 @@ import { open } from "@tauri-apps/plugin-dialog";
 import SpaceMapView, { type MapControls } from "./SpaceMap";
 import SpaceSearch, { type SearchFocus } from "./SpaceSearch";
 import { SpaceSession, message } from "./spaceSession";
+import { usePinPlacement } from "./usePinPlacement";
 import { useSpaceIndex } from "./useSpaceIndex";
 import { createSpace, listSpaces, type Space } from "./spaces";
-import {
-  type AtomicNote,
-  type AutoPlaceRequest,
-  type PhysicsSpacingSettings,
-} from "./engine/semanticEngine";
-import { pinNote, pinNotesBatch, unpinNote } from "./layoutStore";
-import { placementCurrent, rememberPlacement, undoPlacement, undoSpacing, type PlacementUndo, type SettledMap } from "./placementUndo";
+import type { AtomicNote } from "./engine/semanticEngine";
+import { pinNote, unpinNote } from "./layoutStore";
+import { placementCurrent, type PlacementUndo, type SettledMap } from "./placementUndo";
 import { Popover, ReviewDialog, ShortcutDialog, SpaceDialog } from "./WorkspaceDialogs";
 import { newNoteId, type RecoveredDraft } from "./drafts";
 import { useDraftRecovery } from "./useDraftRecovery";
@@ -35,34 +32,12 @@ import "./style.css";
 
 const SpaceMap = memo(SpaceMapView);
 const closeGuard = new CloseGuard();
-const PHYSICS_SETTINGS_KEY = "lattice-physics-settings";
 type Feedback = {
   text: string;
   change?: "Archive" | "Pins";
   archive?: { id: string; view?: SettledMap };
   placement?: PlacementUndo;
 };
-
-function clampDistance(value: unknown, fallback = 1): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  return Math.min(2.5, Math.max(0.5, Math.round(value * 20) / 20));
-}
-
-function loadPhysicsSettings(key: string): PhysicsSpacingSettings {
-  try {
-    // Older versions shared one value. Keep it as the initial preference
-    // without letting changes in one notebook rearrange every other map.
-    const raw = localStorage.getItem(key) ?? localStorage.getItem(PHYSICS_SETTINGS_KEY);
-    if (!raw) return { nodeDistance: 1, kingDistance: 1 };
-    const parsed = JSON.parse(raw) as Partial<PhysicsSpacingSettings>;
-    return {
-      nodeDistance: clampDistance(parsed.nodeDistance, 1),
-      kingDistance: clampDistance(parsed.kingDistance, 1),
-    };
-  } catch {
-    return { nodeDistance: 1, kingDistance: 1 };
-  }
-}
 
 function preferred(key: string) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -233,30 +208,10 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     [notes, setNotes] = useState(true),
     [completed, setCompleted] = useState(true),
     [reset, setReset] = useState(0),
-    [searchFocus, setSearchFocus] = useState<SearchFocus | null>(null),
-    [autoPlacing, setAutoPlacing] = useState(false),
-    [autoPlaceRequest, setAutoPlaceRequest] = useState<AutoPlaceRequest | null>(
-      null,
-    );
+    [searchFocus, setSearchFocus] = useState<SearchFocus | null>(null);
   const browsing = pop === "note-search";
   const searching = pop === "search" || browsing;
-  const spacingKey = PHYSICS_SETTINGS_KEY + (session.folderIdentity
-    ? ":folder:" + session.folderIdentity : ":dir:" + dir);
-  const [adjustment, setSpacing] = useState<PhysicsSpacingSettings>();
-  const [spacingError, setSpacingError] = useState(false);
-  const [pendingPlacement, setPendingPlacement] = useState<PlacementUndo>();
-  const committedSpacing = useMemo(() => adjustment ?? loadPhysicsSettings(spacingKey), [adjustment, spacingKey]);
-  // Show each slider step immediately. Persist its value only with the
-  // placement, so an interrupted animation returns to the last real step.
-  const spacing = useMemo(() => pendingPlacement?.distance
-    ? { ...committedSpacing, kingDistance: pendingPlacement.distance.to }
-    : committedSpacing, [pendingPlacement, committedSpacing]);
-  const kingRebalanceTimerRef = useRef<number>(0);
-  const autoPlaceSeq = useRef(0);
   const undoButton = useRef<HTMLButtonElement>(null);
-  const visible: Feedback | undefined = !pendingPlacement ? feedback
-    : pendingPlacement.distance ? { text: "Arranging pins…", placement: pendingPlacement } : undefined;
-  const status = visible?.placement && !placementCurrent(layout, visible.placement) ? undefined : visible;
   const activeNote = all.find((n) => n.id === selected);
   const originals = useMemo(() => session.originalLines, [session, documents]);
   const links = index.links;
@@ -287,6 +242,25 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     setFeedback({ text });
   }
 
+  const filtered = useMemo(
+    () =>
+      graph.nodes.filter(
+        (n) =>
+          (n.isTask ? tasks : notes) &&
+          (completed || !n.isCompleted),
+      ),
+    [graph, tasks, notes, completed],
+  );
+
+  const canPlace = ready && !readOnlyLayout && !index.indexing && !index.error;
+  const placement = usePinPlacement({
+    session, index, filtered, mapControls, canPlace, previous: feedback?.placement, report: setFeedback,
+  });
+  const { spacing, pendingPlacement, autoPlacing, kingCount, cancelAutoPlace } = placement;
+  const visible: Feedback | undefined = !pendingPlacement ? feedback
+    : pendingPlacement.distance ? { text: "Arranging pins…", placement: pendingPlacement } : undefined;
+  const status = visible?.placement && !placementCurrent(layout, visible.placement) ? undefined : visible;
+
   const savingLayout = !!status?.change && session.hasUnsavedLayout && !layoutError;
   const statusText = status?.change && layoutError ? status.change + " not saved"
     : savingLayout ? "Saving changes…" : status?.text;
@@ -296,17 +270,6 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     const timer = window.setTimeout(() => setFeedback(undefined), duration);
     return () => clearTimeout(timer);
   }, [feedback, savingLayout]);
-
-  useLayoutEffect(() => {
-    engine.setSpacing(spacing);
-  }, [engine, spacing]);
-
-  useEffect(() => {
-    return () => {
-      clearTimeout(kingRebalanceTimerRef.current);
-      autoPlaceSeq.current++;
-    };
-  }, []);
 
   const newNote = useCallback(() => {
     if (!ready || switching || pop === "editor") return;
@@ -410,16 +373,6 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     return () => window.removeEventListener("keydown", key);
   }, [newNote, pop, switching, searching, cancelSearch]);
 
-  const filtered = useMemo(
-    () =>
-      graph.nodes.filter(
-        (n) =>
-          (n.isTask ? tasks : notes) &&
-          (completed || !n.isCompleted),
-      ),
-    [graph, tasks, notes, completed],
-  );
-
   const hidden = graph.nodes.length - filtered.length;
   function showAll() {
     cancelAutoPlace();
@@ -444,17 +397,6 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     if (saved) revealCategory(saved);
   }
 
-  const cancelAutoPlace = useCallback((seq?: number) => {
-    // The map can finish cancelling a previous animation after a new
-    // slider step has already scheduled its own placement.
-    if (seq !== undefined && seq !== autoPlaceSeq.current) return;
-    autoPlaceSeq.current++;
-    clearTimeout(kingRebalanceTimerRef.current);
-    setAutoPlaceRequest(null);
-    setPendingPlacement(undefined);
-    setAutoPlacing(false);
-  }, []);
-
   const handlePinNote = useCallback(
     (id: string, noteDate: string, x: number, y: number) => {
       cancelAutoPlace();
@@ -466,114 +408,6 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     cancelAutoPlace();
     session.updateLayout(unpinNote(session.snapshot().layout, id));
   }, [session, cancelAutoPlace]);
-
-  const kings = useMemo(() => filtered.filter(n => n.pinned), [filtered]);
-  const kingCount = kings.length;
-
-  function beginPlacement(distance?: PlacementUndo["distance"]) {
-    return rememberPlacement(layout, layout, kings, status?.placement, distance, mapControls.current?.capture);
-  }
-
-  async function triggerKingAutoPlace(overrideKingDistance?: number) {
-    if (!ready || readOnlyLayout || index.indexing || index.error ||
-        eraseStarted.current || session.snapshot().active !== all || kings.length < 2) {
-      return cancelAutoPlace();
-    }
-    const seq = ++autoPlaceSeq.current;
-    clearTimeout(kingRebalanceTimerRef.current);
-    setAutoPlacing(true);
-    try {
-      const kingEdges = await engine.computeKingEdges(kings);
-      if (seq !== autoPlaceSeq.current) return;
-      setAutoPlaceRequest({
-        seq, kingIds: kings.map((n) => n.id), kingEdges,
-        kingDistance: overrideKingDistance ?? spacing.kingDistance,
-      });
-    } catch (err) {
-      if (seq !== autoPlaceSeq.current) return;
-      cancelAutoPlace();
-      notify(message(err));
-    }
-  }
-
-  async function handleAutoPlaceKings() {
-    if (!ready || autoPlacing || pendingPlacement) return;
-    setPop("");
-    if (kingCount < 2) return notify("Drag two notes to pin them, then choose Auto place.");
-    setPendingPlacement(beginPlacement());
-    await triggerKingAutoPlace(spacing.kingDistance);
-  }
-
-  const changeSpacing = useCallback((next: Partial<PhysicsSpacingSettings>) => {
-    // A small map with Reduce Motion can settle in a child's layout effect.
-    // Its cache signature must already reflect the new spacing at that point.
-    const adjusted = { ...committedSpacing, ...next };
-    engine.setSpacing(adjusted);
-    setSpacing(adjusted);
-    try {
-      const value = JSON.stringify(adjusted);
-      localStorage.setItem(spacingKey, value);
-      setSpacingError(localStorage.getItem(spacingKey) !== value);
-    } catch {
-      setSpacingError(true);
-    }
-  }, [committedSpacing, engine, spacingKey]);
-
-  function schedulePlacement(undo: PlacementUndo, distance: number) {
-    setPendingPlacement(undo);
-    kingRebalanceTimerRef.current = window.setTimeout(() => {
-      void triggerKingAutoPlace(distance);
-    }, 80);
-  }
-
-  function updateNodeDistance(nextValue: number) {
-    // A different control interrupts pin placement. Only a new pin step
-    // should schedule another movement of manually positioned notes.
-    cancelAutoPlace();
-    changeSpacing({ nodeDistance: clampDistance(nextValue, 1) });
-  }
-
-  function updateKingDistance(nextValue: number) {
-    cancelAutoPlace();
-    const clamped = clampDistance(nextValue, 1);
-    // Scrubbing back before the previous move committed is a cancellation.
-    // Re-running Auto place at the same distance would replace manual pins.
-    if (clamped === committedSpacing.kingDistance) return;
-    if (kingCount >= 2) {
-      schedulePlacement(beginPlacement({ from: spacing.kingDistance, to: clamped }), clamped);
-    } else changeSpacing({ kingDistance: clamped });
-  }
-
-  function resetSpacingSettings() {
-    cancelAutoPlace();
-    // Resetting floating spacing alone is not a request to move pins.
-    if (committedSpacing.kingDistance !== 1 && kingCount >= 2 && !readOnlyLayout && !index.indexing && !index.error) {
-      changeSpacing({ nodeDistance: 1 });
-      setPendingPlacement(beginPlacement({ from: committedSpacing.kingDistance, to: 1, resetFloating: spacing.nodeDistance }));
-      void triggerKingAutoPlace(1);
-    } else changeSpacing({ nodeDistance: 1, kingDistance: 1 });
-  }
-
-  const handleKingAutoPlaceSettled = useCallback(
-    (
-      kingUpdates: Array<{ id: string; date: string; x: number; y: number }>,
-      autoPositions: Record<string, { x: number; y: number }>,
-    ) => {
-      const latest = session.snapshot().layout;
-      if (pendingPlacement && placementCurrent(latest, pendingPlacement) &&
-          kingUpdates.length && kingUpdates.every(u => latest.notes[u.id]?.pinned)) {
-        const placed = pinNotesBatch(latest, kingUpdates);
-        if (pendingPlacement.distance) changeSpacing({ kingDistance: pendingPlacement.distance.to });
-        session.updateLayout(placed);
-        index.settled(autoPositions);
-        setFeedback({
-          text: "Pins rearranged", change: "Pins",
-          placement: { ...pendingPlacement, applied: kingUpdates.map(({id}) => placed.notes[id]) },
-        });
-      }
-      cancelAutoPlace();
-    }, [session, cancelAutoPlace, index.settled, pendingPlacement, changeSpacing],
-  );
 
   function handleRebuildCache() {
     setPop("");
@@ -600,7 +434,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     eraseStarted.current = true;
     setErasing(true);
     setEraseError("");
-    clearTimeout(kingRebalanceTimerRef.current);
+    cancelAutoPlace();
     try {
       await index.erase();
       reloadSpace("erase");
@@ -659,16 +493,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
 
   function undo() {
     if (status?.archive) return restore(status.archive.id, false, status.archive.view);
-    if (!status?.placement) return;
-    cancelAutoPlace();
-    const latest = session.snapshot().layout;
-    if (!placementCurrent(latest, status.placement)) return setFeedback(undefined);
-    const restored = undoPlacement(latest, status.placement);
-    const distances = undoSpacing(spacing, status.placement);
-    if (distances) changeSpacing(distances);
-    if (status.placement.view) mapControls.current?.restore(status.placement.view);
-    if (restored !== latest) session.updateLayout(restored);
-    setFeedback({ text: distances ? "Pins and spacing restored" : "Pin positions restored", change: "Pins" });
+    if (status?.placement) placement.undo(status.placement);
   }
 
   async function folder() {
@@ -699,11 +524,16 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     } finally { setSwitching(false); }
   }
 
-  const autoPlaceDisabled = !ready || readOnlyLayout || arranging || index.indexing || !!index.error || autoPlacing || !!pendingPlacement;
+  const autoPlaceDisabled = !canPlace || arranging || autoPlacing || !!pendingPlacement;
+  function placePins() {
+    setPop("");
+    placement.place();
+  }
+
   const notices = [...new Set([
     layoutError && (readOnlyLayout ? "Pinning and archiving unavailable. " : "Pin and archive changes not saved. ") + layoutError,
     ...warnings, index.error, index.cacheError,
-    spacingError ? "Spacing couldn’t be saved. Adjust it to retry or reload the saved settings." : "",
+    placement.spacingError ? "Spacing couldn’t be saved. Adjust it to retry or reload the saved settings." : "",
   ].filter(Boolean))];
   const indexingMessage = index.warming ? "Starting local search…"
     : (index.rebuilding ? "Rebuilding search index" : "Indexing notes") +
@@ -735,7 +565,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                 ? `Arrange ${kingCount} pinned notes by similarity`
                 : "Drag two notes to pin them, then choose Auto place"
             }
-            onClick={() => void handleAutoPlaceKings()}
+            onClick={placePins}
           >
             <span
               className={"king-indicator" + (kingCount >= 2 ? " ready" : "")}
@@ -834,8 +664,8 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                 onPinNote={handlePinNote}
                 onUnpinNote={handleUnpinNote}
                 onPositionsSettled={index.settled}
-                autoPlaceRequest={autoPlaceRequest}
-                onKingAutoPlaceSettled={handleKingAutoPlaceSettled}
+                autoPlaceRequest={placement.request}
+                onKingAutoPlaceSettled={placement.settled}
                 nodeDistance={spacing.nodeDistance}
                 kingDistance={spacing.kingDistance}
               />
@@ -889,7 +719,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                     >
                       Fit map <kbd>⌘ 0</kbd>
                     </button>
-                    <button disabled={autoPlaceDisabled} onClick={() => void handleAutoPlaceKings()}>
+                    <button disabled={autoPlaceDisabled} onClick={placePins}>
                       Auto place pinned notes
                     </button>
                     <button disabled={!ready || !all.length || index.rebuilding} onClick={handleRebuildCache}>
@@ -937,7 +767,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                             type="button"
                             className="settings-reset"
                             disabled={arranging}
-                            onClick={resetSpacingSettings}
+                            onClick={placement.resetSpacing}
                           >
                             Reset
                           </button>
@@ -968,7 +798,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                         step="0.05"
                         value={spacing.nodeDistance}
                         onChange={(e) =>
-                          updateNodeDistance(parseFloat(e.target.value))
+                          placement.updateNodeDistance(parseFloat(e.target.value))
                         }
                       />
                       <small className="setting-hint">
@@ -984,14 +814,14 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                       </span>
                       <input
                         type="range"
-                        disabled={readOnlyLayout || arranging || index.indexing || !!index.error}
+                        disabled={arranging || !canPlace}
                         aria-label="Pinned note distance"
                         min="0.5"
                         max="2.5"
                         step="0.05"
                         value={spacing.kingDistance}
                         onChange={(e) =>
-                          updateKingDistance(parseFloat(e.target.value))
+                          placement.updateKingDistance(parseFloat(e.target.value))
                         }
                       />
                       <small className="setting-hint">
