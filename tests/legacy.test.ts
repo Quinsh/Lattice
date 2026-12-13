@@ -235,3 +235,21 @@ it("rejects a late override before rebinding an older layout, including a failed
     assert.deepEqual(await load(dir), { [date]: changed, [line]: "Restored" });
   }
 });
+
+it("keeps every original nonempty covered line in physical order even without an older layout", async () => {
+  const dir = "missing-original-layout";
+  const later = "2026-12-12";
+  const files = {
+    [date]: "- One\r\n- Two", [line]: "Revised",
+    [later]: "  - First  \r\n \r\n- Third\n- Unchanged",
+    [later+"@2"]: "Revision", [later+"@1"]: "Unrelated", [later+"@0"]: "Active",
+  };
+  writeBrowserFiles(dir, JSON.stringify(files));
+  const s = await open(dir);
+  assert.deepEqual(s.originalLines, [
+    { id:later+"@0", text:"  - First  ", location:later+".md · Line 1" },
+    { id:later+"@2", text:"- Third", location:later+".md · Line 3" },
+    { id:line, text:"- Two", location:date+".md · Line 2" },
+  ]);
+  assert.deepEqual(await load(dir),files);
+});

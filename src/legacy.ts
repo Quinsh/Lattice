@@ -9,6 +9,21 @@ export type LegacyConflict = {
   document?: string;
 };
 
+// A numbered Markdown file always wins on the canvas. Even if its original
+// layout was lost, keep the underlying journal text available for review.
+export function originalLines(days: Files, files: Files) {
+  const lines: { id: string; text: string; location: string }[] = [];
+  for (const date of Object.keys(days).sort().reverse()) {
+    days[date].split("\n").forEach((line, i) => {
+      const id = date + "@" + i;
+      if (line.trim() && Object.hasOwn(files, id)) {
+        lines.push({ id, text: line.replace(/\r$/, ""), location: date + ".md · Line " + (i + 1) });
+      }
+    });
+  }
+  return lines;
+}
+
 export const numberedDocument = /^\d{4}-\d\d-\d\d@(?:0|[1-9]\d*)$/;
 const absentLineHash = hashContent("");
 export const unverifiedLine = "Couldn’t verify the saved scratchpad line. Reload this Space or use Save as copy.";

@@ -2,7 +2,7 @@ import { loadSpace, parse, save, eraseSpaceNotes, type Files } from "./storage.t
 import { emptyLayout, ensureCaptureOrders, loadLayoutSnapshot, saveLayout } from "./layoutStore.ts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
 import {
-  bindChangedRows, bindLegacyLines, expectedLineHash, numberedRow, reserveOverride,
+  bindChangedRows, bindLegacyLines, expectedLineHash, numberedRow, originalLines, reserveOverride,
   unverifiedLine, type LegacyConflict,
 } from "./legacy.ts";
 
@@ -46,6 +46,7 @@ export class SpaceSession {
 
   snapshot = () => this.state;
   get folderIdentity() { return this.opened; }
+  get originalLines() { return originalLines(this.scratchpads, this.files); }
   get hasUnsavedLayout() { return this.manualLayoutPending; }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);

@@ -57,7 +57,7 @@ export default function Paper({
   const [backup] = useState(() => recovery?.backup ??
     new DraftBackup(dir, noteId, isNew ? undefined : markdown, folderIdentity));
   const [write, setWrite] = useState(isNew || !!recovery);
-  const [draft, setDraft] = useState(recovery?.text ?? markdown);
+  const [draft, setDraft] = useState(recovery?.text ?? (isNew ? reading.initial : undefined) ?? markdown);
   const latest = useRef(draft);
   // Select All followed by Delete is a common first step when rewriting.
   // Keep the last recoverable text through that transient empty selection.
@@ -68,6 +68,10 @@ export default function Paper({
   const [copyTarget, setCopyTarget] = useState<string>();
   const [backupFailed, setBackupFailed] = useState(false);
   useLayoutEffect(() => backup.watch(() => recoverable.current, setBackupFailed), [backup]);
+  useLayoutEffect(() => {
+    // A new draft copied from a journal can close before the first input.
+    if (isNew && reading.initial) setBackupFailed(!backup.retain(reading.initial));
+  }, [backup]);
   const [destination, setDestination] = useState("");
   const [opening, setOpening] = useState(false);
   const [linkError, setLinkError] = useState("");

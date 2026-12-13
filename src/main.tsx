@@ -28,7 +28,7 @@ import {
 } from "./engine/semanticEngine";
 import { pinNote, pinNotesBatch, unpinNote } from "./layoutStore";
 import { placementCurrent, rememberPlacement, undoPlacement, undoSpacing, type PlacementUndo, type SettledMap } from "./placementUndo";
-import { ArchiveDialog, Popover, ShortcutDialog, SpaceDialog } from "./WorkspaceDialogs";
+import { Popover, ReviewDialog, ShortcutDialog, SpaceDialog } from "./WorkspaceDialogs";
 import { newNoteId, type RecoveredDraft } from "./drafts";
 import { useDraftRecovery } from "./useDraftRecovery";
 import "./style.css";
@@ -258,6 +258,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     : pendingPlacement.distance ? { text: "Arranging pins…", placement: pendingPlacement } : undefined;
   const status = visible?.placement && !placementCurrent(layout, visible.placement) ? undefined : visible;
   const activeNote = all.find((n) => n.id === selected);
+  const originals = useMemo(() => session.originalLines, [session, documents]);
   const links = index.links;
 
   const { ready, draftCount, reviewDraft, keptDraft } = useDraftRecovery({
@@ -329,7 +330,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
       if (
         eraseDialog.current?.open ||
         reloadDialog.current?.open ||
-        pop === "spaces" || pop === "folder" || pop === "archive" || pop === "shortcuts" || switching ||
+        pop === "spaces" || pop === "folder" || pop === "archive" || pop === "journal" || pop === "shortcuts" || switching ||
         pop === "editor" ||
         e.defaultPrevented ||
         e.isComposing ||
@@ -822,7 +823,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                 selected={pop === "editor" && activeNote ? selected : ""}
                 grid={grid}
                 stars={stars}
-                covered={switching || ["editor", "archive", "spaces", "folder", "shortcuts"].includes(pop)}
+                covered={switching || ["editor", "archive", "journal", "spaces", "folder", "shortcuts"].includes(pop)}
                 reset={reset}
                 pick={searching && searchFocus
                   ? note => pick(note, searchFocus.id === note.id ? searchFocus.query : undefined)
@@ -871,6 +872,9 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                     </button>}
                     {archived.length > 0 && <button onClick={() => setPop("archive")}>
                       Archived notes ({archived.length})
+                    </button>}
+                    {originals.length > 0 && <button onClick={() => setPop("journal")}>
+                      Original scratchpad lines ({originals.length})
                     </button>}
                     <button onClick={folder}>Choose notes folder…</button>
                     <button onClick={reload}>{isTauri() ? "Reload from disk" : "Reload Space"}</button>
@@ -1029,6 +1033,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
             {isTauri() && navigator.userAgent.includes("Mac")
               ? "This moves the notes and their pin layout to Trash, including archived and filtered notes."
               : "This permanently deletes all notes and pins, including archived and filtered notes."}
+            {originals.length > 0 && " This includes the original scratchpad lines behind numbered notes."}
             {" "}This won’t remove the Space or affect other Spaces. Unsaved drafts stay on this device.
           </p>
           {eraseError && <p role="alert">{eraseError}</p>}
@@ -1154,8 +1159,16 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
       </div>
       {pop === "shortcuts" && <ShortcutDialog close={() => setPop("")} />}
       {pop === "archive" && (
-        <ArchiveDialog notes={archived} close={() => setPop("")}
-          restore={readOnlyLayout || layoutError ? undefined : note => restore(note.id)} />
+        <ReviewDialog notes={archived} close={() => setPop("")}
+          choose={readOnlyLayout || layoutError ? undefined : note => restore(note.id)} />
+      )}
+      {pop === "journal" && (
+        <ReviewDialog journal notes={originals} close={() => setPop("")}
+          choose={line => {
+            setRecovery(undefined);
+            move({ kind: "copy", id: newNoteId(), text: line.text });
+            setPop("editor");
+          }} />
       )}
       {["spaces", "folder"].includes(pop) && (
         <SpaceDialog spaces={spaces} dir={dir} busy={switching} error={spaceError}

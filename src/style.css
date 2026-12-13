@@ -1238,6 +1238,14 @@ header.space-header {
   overflow-wrap: anywhere;
   font-size: 12px;
   margin-top: 8px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.archive details small {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+  line-height: 1.6;
 }
 .archive-row button, .savefeedback button {
   padding: 4px 8px;

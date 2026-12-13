@@ -121,13 +121,18 @@ export function SpaceDialog({ spaces, dir, busy, error, folder, choose, close }:
   );
 }
 
-export function ArchiveDialog({ notes, restore, close }: {
-  notes: readonly AtomicNote[]; restore?: (note: AtomicNote) => void; close: () => void;
+type ReviewItem = Pick<AtomicNote, "id" | "text" | "markdown" | "previewText"> & { location?: string };
+
+export function ReviewDialog({ notes, journal, choose, close }: {
+  notes: readonly ReviewItem[]; journal?: boolean; choose?: (note: ReviewItem) => void; close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const composing = useRef(false);
-  const matches = notes.filter(n => n.text.toLowerCase().includes(query.trim().toLowerCase()));
+  const term = query.trim().normalize().toLowerCase();
+  const matches = term ? notes.filter(n => [n.text, n.previewText, n.markdown, n.location]
+    .some(text => text?.normalize().toLowerCase().includes(term))) : notes;
+  const prompt = journal ? "Find an original line" : "Find an archived note";
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -144,25 +149,28 @@ export function ArchiveDialog({ notes, restore, close }: {
             event.clientY < r.top || event.clientY > r.bottom) close();
       }}>
       <div className="modalhead">
-        <b id="archive-name">Archived notes</b>
-        <button aria-label="Close archive" onClick={close}><X size={16} /></button>
+        <b id="archive-name">{journal ? "Original scratchpad lines" : "Archived notes"}</b>
+        <button aria-label={journal ? "Close original lines" : "Close archive"} onClick={close}><X size={16} /></button>
       </div>
-      <p>{restore
+      <p>{journal
+        ? "Numbered notes take the place of these lines on the map. Start a new draft to copy a line without changing either file."
+        : choose
         ? "These notes stay in your Markdown folder. Restore a note to return it to the map and search."
         : "You can read these notes here. Resolve the layout warning on the map before restoring a note."}</p>
-      {notes.length > 6 && <input placeholder="Find an archived note" aria-label="Find an archived note"
+      {notes.length > 6 && <input placeholder={prompt} aria-label={prompt}
         autoCorrect="off" autoCapitalize="off" spellCheck={false}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }}
         value={query} onChange={event => setQuery(event.target.value)} />}
-      {!matches.length && <p>No matching notes</p>}
+      {!matches.length && <p>{journal ? "No matching lines" : "No matching notes"}</p>}
       {matches.map(note => (
         <div className="archive-row" key={note.id}>
           <details>
             <summary title="Read Markdown">{(note.previewText ?? note.text).slice(0, 110)}</summary>
-            <pre>{note.markdown}</pre>
+            {note.location && <small>{note.location}<br />Numbered note · {note.id}.md</small>}
+            <pre>{note.markdown ?? note.text}</pre>
           </details>
-          <button disabled={!restore} onClick={() => restore?.(note)}>Restore</button>
+          <button disabled={!choose} onClick={() => choose?.(note)}>{journal ? "New draft" : "Restore"}</button>
         </div>
       ))}
     </dialog>
