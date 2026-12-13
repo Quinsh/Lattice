@@ -120,7 +120,13 @@ export default function SpaceSearch({ resume, resultTop, engine, notes, layout, 
   const matches = useMemo<SearchMatch[] | null>(() => {
     if (composing) return null;
     if (!text) return recentNotes(notes, layout).map(note => ({ note }));
-    if (literal) return prioritizeTitle(textMatches(notes, text), target);
+    if (literal) {
+      const hits = textMatches(notes, text);
+      // Full-width characters and repeated spaces can identify a title
+      // without being a literal substring. Quoted queries have no target.
+      if (!target || !notes.includes(target)) return hits;
+      return [{ note: target, direct: true }, ...hits.filter(hit => hit.note !== target)];
+    }
     return results;
   }, [composing, results, literal, notes, layout, text, target]);
 

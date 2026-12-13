@@ -228,3 +228,23 @@ it("keeps a dragged preview under the pointer and preserves pin and release gest
   assert.equal(await page.locator(".glassnote.pinned").count(), 0);
   assert.equal(await reader.count(), 0);
 });
+
+it("keeps a unique normalized title first during text-only indexing and never widens quotes", async t => {
+  const { page, box, key, button, hold, waiting, search, selected, reader } = await open(t, [
+    "# ＰＬＡＮ Nine\n\nRinse the tray", "Memo: PLAN Nine has moved",
+  ]);
+  await hold();
+  await button("Workspace options").click();
+  await button("Rebuild semantic cache").click();
+  await waiting();
+  await search("PLAN Nine");
+  await page.getByText("Text · indexing").waitFor();
+  assert.match(await selected.innerText(), /ＰＬＡＮ Nine/);
+  await box.fill('"PLAN Nine"');
+  assert.match(await selected.innerText(), /Memo: PLAN Nine/);
+  assert.equal(await page.getByRole("option").count(), 1);
+  await box.fill("ＰＬＡＮ   Nine");
+  await key("Enter");
+  await reader.waitFor();
+  assert.match(await reader.innerText(), /Rinse the tray/);
+});
