@@ -6,7 +6,7 @@ import { createWikilinkIndex } from "../src/engine/wikilinks.ts";
 
 it("keeps a Space available after a paste that exceeds Markdown recursion limits", () => {
   const good = "# Hello\n\nOriginal";
-  for (const quote of [">".repeat(9000), "> ".repeat(4500)]) {
+  for (const quote of [">".repeat(9000), "> ".repeat(4500), "- ".repeat(4096), "1. ".repeat(4096)]) {
     const bad = quote + "nest [[Hello]]";
     assert.equal(needsPlainText(bad), true);
     const notes = parse({ "2026-12-10@1": bad, "2026-12-10@2": good });

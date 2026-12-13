@@ -4,6 +4,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { toString } from "mdast-util-to-string";
 import type { Nodes } from "mdast";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { parseAuthoredJson } from "./authoredJson.ts";
 import type { AtomicNote } from "./engine/types.ts";
 import {
   clearBrowserLayout,
@@ -107,7 +108,7 @@ function browserFiles(dir: string): Files {
     ? localStorage.getItem(notesKey(dir))
     : memoryFiles.get(dir);
   if (raw == null) return {};
-  const files: unknown = JSON.parse(raw);
+  const files = parseAuthoredJson(raw);
   if (!files || typeof files !== "object" || Array.isArray(files) ||
       Object.values(files).some((value) => typeof value !== "string")) {
     throw new Error("The notes in browser storage are damaged. No changes were made.");

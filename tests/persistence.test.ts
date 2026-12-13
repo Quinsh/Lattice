@@ -192,3 +192,37 @@ it("never vetoes close for automatic capture order alone, but protects manual pi
   assert.equal(await close.allowClose(),true);
   assert.equal((await loadLayoutSnapshot(dir)).layout.notes[id].x,8);
 });
+
+it("does not normalize away duplicate browser document names or duplicate pin records on open", async () => {
+  const { SpaceSession } = await import("../src/spaceSession.ts");
+  const conflict = '{"'+id+'":"First","'+id+'":"Second"}';
+  values.set(filesKey,conflict);
+  await assert.rejects(save(dir,second,"Unrelated",{}),/duplicate/i);
+  assert.equal(values.get(filesKey),conflict);
+  values.set(filesKey,JSON.stringify({[id]:"First",[second]:"Second"}));
+  const pin = pinNote(emptyLayout(),id,date,34,52).notes[id];
+  const raw = '{"version":1,"nextCaptureOrder":2,"notes":{"'+id+'":'+JSON.stringify(pin)+
+    ',"'+id+'":'+JSON.stringify({...pin,archivedAt:2})+'}}';
+  values.set(layoutKey,raw);
+  const s = new SpaceSession(dir);
+  await s.open();
+  await s.flush();
+  assert.ok(s.snapshot().readOnlyLayout);
+  assert.equal(s.snapshot().active.length,2);
+  assert.equal(values.get(layoutKey),raw);
+});
+
+it("leaves unusable finite coordinates and exhausted ordering metadata untouched", async () => {
+  const example = pinNote(emptyLayout(),id,date,2e6,-1e6);
+  for (const bad of [
+    pinNote(example,id,date,1e308,-1e308), pinNote(example,id,date,0,1e20),
+    {...example,nextCaptureOrder:Number.MAX_SAFE_INTEGER},
+  ]) {
+    const raw = JSON.stringify(bad);
+    values.set(layoutKey,raw);
+    await assert.rejects(loadLayoutSnapshot(dir),/damaged/);
+    assert.equal(values.get(layoutKey),raw);
+  }
+  values.set(layoutKey,JSON.stringify(example));
+  assert.deepEqual((await loadLayoutSnapshot(dir)).layout,example);
+});

@@ -1,4 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { parseAuthoredJson } from "./authoredJson.ts";
+import { usableCoordinate } from "./engine/coordinates.ts";
 import type {
   AtomicNote,
   NoteLayoutRecord,
@@ -66,7 +68,8 @@ function normalizeLayout(raw: unknown): WorkspaceLayoutFile {
     throw new Error("Unsupported pin layout version. Lattice left it unchanged.");
   }
   if (!obj.notes || typeof obj.notes !== "object" || Array.isArray(obj.notes) ||
-      !Number.isSafeInteger(obj.nextCaptureOrder) || obj.nextCaptureOrder < 1) {
+      !Number.isSafeInteger(obj.nextCaptureOrder) || obj.nextCaptureOrder < 1 ||
+      obj.nextCaptureOrder >= Number.MAX_SAFE_INTEGER) {
     throw invalid();
   }
   const notes: Record<string, NoteLayoutRecord> = {};
@@ -81,7 +84,7 @@ function normalizeLayout(raw: unknown): WorkspaceLayoutFile {
       (rec.createdAt !== undefined && !Number.isFinite(rec.createdAt)) ||
       (rec.updatedAt !== undefined && !Number.isFinite(rec.updatedAt)) ||
       ((rec.pinned || rec.x !== undefined || rec.y !== undefined) &&
-        (!Number.isFinite(rec.x) || !Number.isFinite(rec.y)))
+        (!usableCoordinate(rec.x) || !usableCoordinate(rec.y)))
     ) {
       throw invalid();
     }
@@ -154,9 +157,9 @@ export async function loadLayoutSnapshot(dir: string, native?: {raw: string | nu
   if (raw === null) return { layout: emptyLayout(), raw };
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = parseAuthoredJson(raw);
   } catch {
-    throw new Error("The pin layout is unreadable. Lattice left it unchanged.");
+    throw new Error("The pin layout is unreadable or has duplicate keys. Lattice left it unchanged.");
   }
   return { layout: normalizeLayout(parsed), raw };
 }

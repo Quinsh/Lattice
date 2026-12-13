@@ -1,6 +1,7 @@
 import { hashContent } from "./engine/embedder.ts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
 import { day } from "./storage.ts";
+import { parseAuthoredJson } from "./authoredJson.ts";
 
 type Draft = {
   id: string;
@@ -137,9 +138,9 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
     const raw = localStorage.getItem(key);
     if (!raw) continue;
     try {
-      const draft = JSON.parse(raw) as Draft;
+      const draft = parseAuthoredJson(raw) as Draft;
       if (!draft || typeof draft.text !== "string" || !draft.text.trim() ||
-          typeof draft.id !== "string" || !/^\d{4}-\d\d-\d\d@[\da-f-]{1,36}$/i.test(draft.id) ||
+          typeof draft.id !== "string" || !draft.id ||
           !Number.isFinite(draft.updated) ||
           (draft.baseHash !== null && typeof draft.baseHash !== "string")) continue;
       if (byId.get(draft.id) === draft.text) {
@@ -157,7 +158,8 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
   const current = byId.get(draft.id);
   // Archived notes still own their files. Recover a differing draft outside
   // the archive, even when it was authored against that same base text.
-  const changed = !!layout?.notes[draft.id]?.archivedAt ||
+  const changed = !/^\d{4}-\d\d-\d\d@[\da-f-]{1,36}$/i.test(draft.id) ||
+    !!layout?.notes[draft.id]?.archivedAt ||
     draft.baseHash !== (current === undefined ? null : hashContent(current));
   const id = changed ? newNoteId() : draft.id;
   return {

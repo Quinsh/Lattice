@@ -83,3 +83,14 @@ it("recovers an archived original as a copy even on a matching base and drops ex
   backup.store("Original");
   assert.equal(findDraft("archived",original,layout),undefined);
 });
+
+it("recovers older browser keys as new documents with a safe identifier", () => {
+  const key = "2026-12-10@draft-xyz";
+  const d = new DraftBackup("web",key,"Old");
+  d.store("New");
+  const recovered = findDraft("web",parse({[key]:"Old"}))!;
+  assert.equal(recovered.changed,true);
+  assert.match(recovered.id,/^\d{4}-\d\d-\d\d@[\da-f-]{36}$/);
+  assert.equal(recovered.text,"New");
+  recovered.backup.clear();
+});
