@@ -330,14 +330,27 @@ function parseSemanticCache(raw: string | null | undefined): SemanticCacheFile |
 function openCacheDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(CACHE_DB_NAME, 1);
+    let expired = false;
+    const unavailable = () => {
+      expired = true;
+      clearTimeout(timer);
+      reject(new Error("IndexedDB unavailable"));
+    };
+    const timer = setTimeout(unavailable, 1800);
+    request.onblocked = unavailable;
+    request.onerror = unavailable;
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(CACHE_STORE_NAME)) {
         db.createObjectStore(CACHE_STORE_NAME);
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("IndexedDB open failed"));
+    request.onsuccess = () => {
+      clearTimeout(timer);
+      if (expired) return request.result.close();
+      request.result.onversionchange = () => request.result.close();
+      resolve(request.result);
+    };
   });
 }
 
@@ -352,6 +365,7 @@ async function idbGet(key: string): Promise<string | null> {
         resolve(typeof req.result === "string" ? req.result : null);
       };
       req.onerror = () => reject(req.error ?? new Error("IndexedDB get failed"));
+      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB get aborted"));
     });
   } finally {
     db.close();
@@ -425,9 +439,12 @@ export async function saveSemanticCache(
   if (hasIndexedDb()) {
     try {
       await idbPut(key, serialized);
+      if (hasLocalStorage()) localStorage.removeItem(key);
       return;
     } catch {
-      // Fall through to localStorage / memory fallback.
+      // Keep limited localStorage space for authored documents and drafts.
+      // A missing derived cache is safe to rebuild on the next open.
+      throw new Error("Unable to save the local search cache.");
     }
   }
   if (hasLocalStorage()) {
