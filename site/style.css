@@ -27,7 +27,7 @@
 body { margin: 0; }
 #stars { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 main { position: relative; max-width: 1160px; margin: auto; padding: 0 clamp(24px, 6vw, 80px) 48px; }
-.intro { min-height: min(77svh, 730px); display: grid; grid-template-columns: minmax(335px, 1fr) minmax(0, 1fr); align-items: center; gap: 5%; padding: 72px 0; }
+.intro { min-height: min(77svh, 730px); display: grid; grid-template-columns: minmax(335px, .86fr) minmax(0, 1.14fr); align-items: center; gap: 5%; padding: 44px 0; }
 h1 { color: var(--pearl); }
 h1 { font: 50 clamp(48px, 6.2vw, 80px)/1.02 "Lattice Funkis", "Outfit", sans-serif; letter-spacing: -.035em; margin: 0 0 20px; }
 p { font-size: 14px; line-height: 1.7; margin: 0; max-width: 42ch; }
@@ -44,39 +44,55 @@ a span { color: var(--accent); }
 .install a { white-space: nowrap; }
 ::selection { color: #fff; background: #503966; }
 
-/* The opposite corners of a pair are the centers of its two notes.
-   Moving this box carries the thread and both endpoints together. */
 .constellation {
   container-type: inline-size;
   position: relative;
   margin: 0;
-  aspect-ratio: 1.1;
   width: 100%;
-  min-height: 366px;
+  height: 580px;
   min-width: 0;
 }
-.constellation > div { position: absolute; }
-.pair { transform-style: preserve-3d; }
-/* The narrow layout also fits browsers without container queries. */
-.creek { left: 28%; top: 10%; width: 33%; height: 21%; }
-.piano { left: 68%; top: 50%; }
-.henry { left: 22%; top: 70%; width: 34%; height: 21%; }
-@container (min-width: 331px) {
-  .creek { left: 26%; top: 14%; width: 39%; }
-  .piano { left: 74%; top: 63%; }
-  .henry { left: 19%; top: 56%; width: 29%; height: 28%; }
+
+/* Each branch spans from its pin to one related note. Both the thread
+   and the card use that same box, including when the group pivots. */
+.cluster { position: absolute; inset: 0 0 50%; pointer-events: none; }
+.diary { --x: 34%; --y: 51%; }
+.piano { --x: 66%; --y: 47%; inset: 50% 0 0; }
+.branch { position: absolute; width: 32%; height: 32%; }
+.upper { bottom: calc(100% - var(--y)); }
+.lower { top: var(--y); }
+.diary .branch { left: var(--x); }
+.piano .branch { right: calc(100% - var(--x)); }
+.diary .note { left: 100%; }
+.piano .note { left: 0; }
+.upper .note { top: 0; }
+.lower .note { top: 100%; }
+.cluster .pinned { left: var(--x); top: var(--y); }
+.diary .upper .thread { transform: scaleY(-1); }
+.piano .lower .thread { transform: scaleX(-1); }
+.piano .upper .thread { transform: rotate(180deg); }
+
+@container (min-width: 328px) {
+  .diary { --x: 28%; }
+  .piano { --x: 72%; }
+  .branch { width: 43%; }
+  .diary .lower { width: 48%; }
+  .piano .upper { width: 46%; }
 }
-@container (min-width: 386px) {
-  .creek { left: 24%; width: 41%; }
-  .piano { left: 81%; }
-  .henry { left: 14%; width: 30%; }
+@container (min-width: 430px) {
+  .diary { --x: 19%; --y: 48%; }
+  .piano { --x: 76%; --y: 44%; }
+  .diary .upper { width: 47%; height: 30%; }
+  .diary .lower { width: 62%; height: 23%; }
+  .piano .upper { width: 55%; height: 32%; }
+  .piano .lower { width: 43%; height: 35%; }
 }
 
-.pair::before {
+.cluster::before {
   content: "";
   position: absolute;
   inset: 50% auto auto 50%;
-  width: 78cqw;
+  width: 68cqw;
   aspect-ratio: 1;
   transform: translate(-50%, -50%);
   background: radial-gradient(closest-side, #bc99ef14, transparent);
@@ -102,8 +118,7 @@ a span { color: var(--accent); }
 }
 .note {
   position: absolute;
-  left: 0;
-  top: 0;
+  pointer-events: auto;
   translate: -50% -50%;
   width: max-content;
   padding: 1.32em .86em .57em;
@@ -113,15 +128,15 @@ a span { color: var(--accent); }
   background: #0b0c10;
   color: #e1dfe5;
   font-size: 12px;
-  font-size: clamp(12px, 3.15cqw, 15px);
+  font-size: clamp(12px, 2.75cqw, 14px);
   letter-spacing: -.01em;
   line-height: 1.38;
   white-space: nowrap;
   transition: border-color .3s, background-color .3s;
 }
 .note span { position: relative; display: block; width: max-content; }
-.follower { left: 100%; top: 100%; }
-.pinned { border-color: #ffffff38; border-top-color: #ffffff5c; }
+.pinned span:first-child { color: var(--pearl); font-weight: 600; margin-bottom: .3em; }
+.pinned { z-index: 1; border-color: #ffffff38; border-top-color: #ffffff5c; }
 .pinned::after, .task::before {
   content: "";
   position: absolute;
@@ -141,9 +156,12 @@ a span { color: var(--accent); }
   box-shadow: 0 0 6px #bc99ef33;
 }
 .note:hover { background: #16171c; border-color: #ffffff66; }
-.pair:has(.note:hover) .thread { stroke: var(--accent); }
-.pair:has(.note:hover) .note { border-color: #bc99ef80; }
+.cluster:has(.note:hover) .thread { stroke: var(--accent); }
+.cluster:has(.note:hover) .note { border-color: #bc99ef80; }
 
+@media (min-width: 925px) {
+  .constellation { height: 508px; }
+}
 @media (max-width: 750px) {
   .intro { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 48px 0 32px; }
   .constellation { width: min(100%, 440px); margin: 0 auto; }
@@ -154,55 +172,53 @@ a span { color: var(--accent); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* One shared timeline. A pin stays put as its related thought glides in. */
-  .creek { --settle: 2.05s; --drift: -1.4cqw; }
-  .creek .follower { --start: .92s; --write: .84s; --dx: 5cqw; --dy: 6cqw; }
-  .piano { --start: 1.96s; --drift: 2cqw; --phase: -7s; }
-  .henry { --start: 2.94s; --settle: 4.91s; --drift: 1cqw; --phase: -11s; }
-  .henry .pinned { --write: .5s; }
-  .henry .follower { --start: 3.68s; --write: .32s; --dx: 9cqw; --dy: 2cqw; }
-  .henry .follower span + span { --start: 4.04s; --write: .56s; }
-
+  /* Stagger the writing by line, keeping its final dimensions throughout. */
+  .diary { --drift: -1cqw; --dx: 1.7cqw; --settle: 1.3s; }
+  .diary .upper { --start: .25s; }
+  .diary .lower { --start: 1.5s; }
+  .piano { --drift: 1cqw; --dx: -1.7cqw; --phase: -8s; --start: 2.5s; --settle: 3.5s; }
+  .piano .upper { --start: 3.7s; }
+  .piano .lower { --start: 4.7s; }
+  .upper { --dy: -10px; }
+  .lower { --dy: 12px; }
+  .branch {
+    --settle: calc(var(--start) + 1s);
+    --draw: 1s cubic-bezier(.15,.25,.85,.75) calc(var(--settle) + .9s);
+  }
   .note {
     --arrival: arrive .64s cubic-bezier(.2,.72,.22,1) var(--start) backwards;
-    animation: var(--arrival);
+    animation: var(--arrival), var(--level);
   }
-  .pinned { animation: var(--arrival), var(--level); }
-  .follower {
-    animation: var(--arrival), var(--level), gather 1.3s cubic-bezier(.33,0,.16,1.06) var(--settle) backwards;
+  .branch .note {
+    animation: var(--arrival), var(--level), gather 1s cubic-bezier(.33,0,.16,1.06) var(--settle) backwards;
   }
   .note span {
-    animation: write var(--write, .67s) linear calc(var(--start) + .14s) backwards;
+    --write: .38s linear calc(var(--start) + .12s + var(--delay, 0s));
+    animation: write var(--write) backwards;
   }
+  .note span:nth-child(2) { --delay: .38s; }
+  .note span:nth-child(3) { --delay: .76s; }
   .note span::after {
     content: "";
     position: absolute;
     inset: .16em 0;
     border-right: 1px solid var(--accent);
     opacity: 0;
-    animation: cursor var(--write, .67s) linear calc(var(--start) + .14s);
+    animation: cursor var(--write);
   }
 
-  .pair {
-    /* Most of the line is underneath the cards. Keep the tip moving
-       gently through the exposed middle of its path. */
-    --draw: 1.05s cubic-bezier(.15,.25,.85,.75) calc(var(--settle) + 1.3s);
-  }
-  .pair::before { animation: bloom 1.6s ease var(--settle) backwards; }
+  .cluster::before { animation: bloom 1.6s ease var(--settle) backwards; }
   .thread line:first-child {
     vector-effect: non-scaling-stroke;
     animation: connect var(--draw) backwards;
   }
   .glint { animation: trace var(--draw); }
 
-  /* Each pair slowly pivots around its middle. Counter-rotate the notes by
+  /* Each cluster slowly pivots around its middle. Counter-rotate the notes by
      the same amount to keep the type level throughout the movement. */
-  .constellation > div {
+  .cluster {
     --travel: float 7s ease-in-out var(--phase, 0s) infinite alternate,
               sway 11s ease-in-out var(--phase, 0s) infinite alternate;
-  }
-  .piano { animation: var(--travel); }
-  .pair {
     --arc: orbit 10s ease-in-out var(--phase, 0s) infinite;
     --level: var(--arc) alternate-reverse;
     animation: var(--travel), var(--arc) alternate;
@@ -210,16 +226,16 @@ a span { color: var(--accent); }
 
   /* Enable motion only after initialization. Leave a readable anchor on
      screen even when the browser throttles animation on the first frame. */
-  .creek .pinned { animation: var(--level); }
-  .creek .pinned span, .creek .pinned span::after,
+  .diary .pinned { animation: var(--level); }
+  .diary .pinned span, .diary .pinned span::after,
   .constellation:not([data-motion]) div,
   .constellation:not([data-motion]) span,
   .constellation:not([data-motion]) line,
-  .constellation:not([data-motion]) .pair::before,
+  .constellation:not([data-motion]) .cluster::before,
   .constellation:not([data-motion]) span::after { animation: none; }
 
   .constellation[data-paused] :is(div, span, line),
-  .constellation[data-paused] .pair::before,
+  .constellation[data-paused] .cluster::before,
   .constellation[data-paused] span::after { animation-play-state: paused; }
 }
 
@@ -245,6 +261,6 @@ a span { color: var(--accent); }
   40%, 60% { opacity: 1; }
   to { stroke-dashoffset: -1; opacity: 0; }
 }
-@keyframes float { from { translate: 0 -8px; } to { translate: 0 8px; } }
-@keyframes orbit { from { rotate: -3deg; } to { rotate: 3deg; } }
+@keyframes float { from { translate: 0 -6px; } to { translate: 0 6px; } }
+@keyframes orbit { from { rotate: -2deg; } to { rotate: 2deg; } }
 @keyframes sway { from { transform: translateX(var(--drift)); } to { transform: translateX(0); } }
