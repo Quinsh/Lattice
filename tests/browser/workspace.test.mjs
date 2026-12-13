@@ -2250,3 +2250,35 @@ for (const retry of [false, true]) {
     await page.locator(".glassnote").getByText("My edit").waitFor();
   });
 }
+
+it("confirms and opens the latest saved capture while a populated Space waits for the model", async t => {
+  const {page, key, field, stored, button, card} = await open(t, {files:sample, init: () => {
+    window.Worker = class {
+      constructor() { window.releaseModel = () => this.onmessage({data:{type:"unavailable"}}); }
+      postMessage() {}
+      terminate() {}
+    };
+  }});
+  const openSaved = button("Open saved note");
+  await button("Browse recent notes").waitFor();
+  assert.equal(await openSaved.count(),0);
+  const ids = [];
+  for (const title of ["Pending idea one", "Pending idea two"]) {
+    await key("Meta+n");
+    await field.fill("# " + title);
+    await key("Shift+Enter");
+    await field.waitFor({state:"hidden"});
+    const id = Object.entries(await stored()).find(([,body]) => body === "# " + title)?.[0];
+    assert.ok(id);
+    ids.push(id);
+    await page.locator(".empty-location").getByText(/Saved locally/).waitFor({timeout:1500});
+    await button("Browse recent notes").waitFor();
+    await openSaved.click();
+    await page.getByRole("heading",{name:title}).waitFor();
+    await key("Escape");
+  }
+  await page.evaluate(() => window.releaseModel());
+  for (const id of ids) await card(id).waitFor();
+  assert.equal(await openSaved.count(),0);
+  assert.equal(await page.locator(".glassnote").count(),4);
+});

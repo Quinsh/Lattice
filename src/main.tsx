@@ -553,6 +553,9 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
     ...warnings, index.error, index.cacheError,
     placement.spacingError ? "Spacing couldn’t be saved. Adjust it to retry or reload the saved settings." : "",
   ].filter(Boolean))];
+  // An initial index can take much longer than the Markdown write. Keep
+  // the newest capture reachable until its card can take over.
+  const savedWhileLoading = !graph.nodes.length && createdId ? all.find(n => n.id === createdId) : undefined;
   const indexingMessage = index.warming ? "Starting local search…"
     : (index.rebuilding ? "Rebuilding search index" : "Indexing notes") +
       (index.progress ? ` · ${index.progress}` : "…");
@@ -698,8 +701,13 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
                     {!optionsOpen && folderAlert}
                   </> : !ready ? "Opening Space…" : all.length ? <>
                     <strong>{arranging ? "Arranging" : "Organizing"} {all.length} {all.length === 1 ? "note" : "notes"}…</strong>
-                    <span>{index.progress ? `Indexing locally · ${index.progress}` : "You can write or search while the map loads."}</span>
-                    <button onClick={() => setPop("search")}>Browse recent notes</button>
+                    <span>{savedWhileLoading
+                      ? "Saved locally" + (index.progress ? " · " + index.progress + " indexed" : "")
+                      : index.progress ? `Indexing locally · ${index.progress}` : "You can write or search while the map loads."}</span>
+                    <div>
+                      {savedWhileLoading && <button onClick={() => pick(savedWhileLoading)}>Open saved note</button>}
+                      <button onClick={() => setPop("search")}>Browse recent notes</button>
+                    </div>
                   </> : archived.length ? <>
                     <strong>No active notes</strong>
                     <button onClick={() => setPop("archive")}>View archived notes ({archived.length})</button>
