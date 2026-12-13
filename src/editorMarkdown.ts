@@ -1,4 +1,4 @@
-import { task } from "./markdownTasks.ts";
+import { isChecked, task } from "./markdownTasks.ts";
 import type { Element, ElementContent, Root, Text } from "hast";
 import { parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
 
@@ -68,7 +68,7 @@ export function enhancePreview(source: string, highlight?: string) {
     if (node.tagName === "li") item = node.position?.start.offset;
     if (node.tagName === "input" && node.properties.type === "checkbox" && item !== undefined) {
       const marker = task.exec(source.slice(item));
-      if (marker && node.properties.checked === (marker[1] !== " ")) {
+      if (marker && node.properties.checked === isChecked(marker)) {
         node.properties["data-item"] = item;
         node.properties["aria-label"] = source.slice(item + marker[0].length, item + 140)
           .split(/[\r\n]/, 1)[0].trim() || "Task";
