@@ -12,6 +12,20 @@ Object.defineProperty(globalThis, "localStorage", { value: {
   removeItem(k: string) { map.delete(k); },
 }});
 const id = "2026-12-11@42";
+it("never recovers a new draft over the reserved ID of an unavailable numbered file", () => {
+  const d = new DraftBackup("missing", id);
+  d.store("Interrupted revision");
+  const layout = { version: 1 as const, nextCaptureOrder: 2, notes: {
+    [id]: { id, date: "2026-12-11", pinned:false, updatedAt:1, createdAt:1, captureOrder:1,
+      legacyLineHash:"cbf29ce484222325", legacyOverride:true as const },
+  }};
+  const recovery = findDraft("missing",[],layout)!;
+  assert.ok(recovery.changed);
+  assert.notEqual(recovery.id,id);
+  assert.equal(recovery.text,"Interrupted revision");
+  recovery.backup.clear();
+});
+
 it("restores multiline text in its original Space and clears only the accepted draft", () => {
   const draft = new DraftBackup("", id);
   const value = "안녕하세요\n\n- [ ] 臺北 ✨";

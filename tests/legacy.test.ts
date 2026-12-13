@@ -253,3 +253,36 @@ it("keeps every original nonempty covered line in physical order even without an
   ]);
   assert.deepEqual(await load(dir),files);
 });
+
+it("reserves the layout of an unavailable revision even over an unchanged scratchpad line", async () => {
+  const dir = "missing-revision";
+  await save(dir,date,source);
+  const earlier = await open(dir);
+  await earlier.write(line,"Revised in a separate file");
+  earlier.updateLayout(pinNote(earlier.snapshot().layout,line,date,15,30));
+  await earlier.flush();
+  const previous = (await loadLayoutSnapshot(dir)).layout.notes[line];
+  writeBrowserFiles(dir,JSON.stringify({[date]:source}));
+  const partial = await open(dir);
+  assert.deepEqual(partial.snapshot().active.map(n => n.text),["First"]);
+  assert.deepEqual(partial.originalLines,[{
+    id:line,text:"- Second",location:date + ".md · Line 2",unavailable:true,
+  }]);
+  assert.match(partial.snapshot().warnings.join(" "),/numbered note/);
+  assert.equal(partial.snapshot().readOnlyLayout,false);
+  assert.equal(partial.archive(line,true),false);
+  partial.updateLayout(pinNote(partial.snapshot().layout,line,date,120,150));
+  await assert.rejects(partial.write(line,"Wrong document"),/unavailable/);
+  await assert.rejects(partial.erase(),/Reload/);
+  await partial.write(date+"@abc","Separate copy");
+  partial.updateLayout(pinNote(partial.snapshot().layout,date+"@0",date,-120,100));
+  await partial.flush();
+  assert.deepEqual(partial.snapshot().active.map(n => n.text),["First","Separate copy"]);
+  assert.deepEqual((await loadLayoutSnapshot(dir)).layout.notes[line],previous);
+  writeBrowserFiles(dir,JSON.stringify({...await load(dir), [line]:"Revised in a separate file"}));
+  const resumed = (await open(dir)).snapshot();
+  assert.equal(resumed.active.find(n => n.id === line)?.text,"Revised in a separate file");
+  assert.equal(resumed.warnings.length,0);
+  assert.deepEqual(resumed.layout.notes[line],previous);
+  assert.equal(resumed.layout.notes[date+"@0"].x,-120);
+});

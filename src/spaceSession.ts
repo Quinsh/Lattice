@@ -29,6 +29,7 @@ export class SpaceSession {
   readonly dir: string;
   private files: Files = {};
   private scratchpads: Files = {};
+  private unavailable = new Set<string>();
   private changedRows = new Map<string, string>();
   private opened?: string;
   private layoutRaw: string | null = null;
@@ -46,7 +47,7 @@ export class SpaceSession {
 
   snapshot = () => this.state;
   get folderIdentity() { return this.opened; }
-  get originalLines() { return originalLines(this.scratchpads, this.files); }
+  get originalLines() { return originalLines(this.scratchpads, this.files, this.unavailable); }
   get hasUnsavedLayout() { return this.manualLayoutPending; }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -56,6 +57,9 @@ export class SpaceSession {
   private publish(next: Partial<SpaceData>) {
     this.state = { ...this.state, ...next };
     if (next.notes) {
+      // A successful save reparses the full Space. Keep older journal
+      // lines out of the revision's slot until an explicit reload.
+      if (this.unavailable.size) this.state.notes = next.notes.filter(n => !this.unavailable.has(n.id));
       const { notes, layout } = this.state;
       this.state.active = notes.filter(note => !layout.notes[note.id]?.archivedAt);
       this.state.archived = notes.filter(note => layout.notes[note.id]?.archivedAt)
@@ -75,6 +79,10 @@ export class SpaceSession {
       const bound = bindLegacyLines(data.files, ordered.layout);
       const readOnlyLayout = damaged || bound.conflicts.length > 0;
       this.scratchpads = bound.days;
+      this.unavailable = bound.unavailable;
+      if (this.unavailable.size) data.warnings.push(this.unavailable.size === 1
+        ? "A numbered note is missing or unfinished. Restore the file and reload, or copy the original line."
+        : this.unavailable.size + " numbered notes are missing or unfinished. Restore the files and reload, or copy the original lines.");
       this.changedRows = bound.changed;
       this.layoutRaw = damaged ? null : snapshot.raw;
       this.files = data.files;
@@ -91,6 +99,9 @@ export class SpaceSession {
   }
 
   write(id: string, value: string) {
+    if (this.unavailable.has(id)) {
+      return Promise.reject(new Error("The numbered note is unavailable. Reload or save a separate copy."));
+    }
     const snapshot = this.files;
     const firstOverride = !Object.hasOwn(snapshot, id) && numberedRow(id) !== undefined;
     // Reserve the row before creating an override. A fingerprint alone
@@ -132,6 +143,9 @@ export class SpaceSession {
 
   updateLayout(layout: WorkspaceLayoutFile) {
     if (!this.state.ready || this.state.readOnlyLayout || layout === this.state.layout) return;
+    for (const id of this.unavailable) {
+      if (layout.notes[id] !== this.state.layout.notes[id]) return;
+    }
     layout = bindChangedRows(layout, this.changedRows);
     this.manualLayoutPending = true;
     this.publish({ layout });
@@ -141,7 +155,7 @@ export class SpaceSession {
   archive(id: string, hidden: boolean) {
     const { layout, notes, readOnlyLayout, ready } = this.state;
     const record = layout.notes[id];
-    if (!ready || readOnlyLayout || !record || Boolean(record.archivedAt) === hidden) return false;
+    if (!ready || readOnlyLayout || !record || this.unavailable.has(id) || Boolean(record.archivedAt) === hidden) return false;
     const now = Date.now();
     const updated = { ...record, updatedAt: now };
     if (hidden) updated.archivedAt = now;

@@ -280,6 +280,7 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
   const changed = (newest.differentFolder && draft.copyTo !== (folder ?? null)) ||
     !/^\d{4}-\d\d-\d\d@[\da-f-]{1,36}$/i.test(draft.id) ||
     !!layout?.notes[draft.id]?.archivedAt ||
+    (current === undefined && !!layout?.notes[draft.id]?.legacyOverride) ||
     (copy ? current !== undefined : draft.baseHash !== (current === undefined ? null : hashContent(current)));
   const id = changed ? newNoteId() : draft.id;
   return {

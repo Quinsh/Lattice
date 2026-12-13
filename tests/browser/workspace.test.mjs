@@ -1816,3 +1816,35 @@ it("keeps a CRLF journal delimiter out of the first edit and its numbered file",
     assert.equal(data[id],"Added\n" + text);
   }
 });
+
+it("can recover the only scratchpad line while its numbered revision is missing", async t => {
+  const date = "2026-12-01", id = date+"@0", line = "- East gate  ", revision = "Later version";
+  const {page, key, button, card, field, stored} = await open(t,{files:{[date]:line,[id]:revision}, fallback:true});
+  await card(id).waitFor();
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem("lattice-layout:"))?.notes[id]?.legacyOverride,id);
+  await page.evaluate(({date,line}) => localStorage.setItem("lattice-days",JSON.stringify({[date]:line})),{date,line});
+  await page.reload();
+  await page.getByRole("alert").getByText(/numbered note/).waitFor();
+  assert.equal(await card(id).count(),0);
+  await button("Review originals").click();
+  const review = page.getByRole("dialog",{name:"Original scratchpad lines"});
+  await review.locator("summary").click();
+  assert.match(await review.innerText(),/Unavailable.*2026-12-01@0.md/);
+  await button("New draft").click();
+  assert.equal(await field.inputValue(),line);
+  await key("Shift+Enter");
+  await field.waitFor({state:"detached"});
+  const files = await stored();
+  assert.equal(files[date],line);
+  assert.equal(files[id],undefined);
+  assert.equal(Object.values(files).length,2);
+  assert.equal(await card(id).count(),0);
+  await page.evaluate(({id,revision}) => {
+    const files = JSON.parse(localStorage.getItem("lattice-days"));
+    localStorage.setItem("lattice-days",JSON.stringify({...files,[id]:revision}));
+  },{id,revision});
+  await button("Reload").click();
+  await card(id).waitFor();
+  assert.equal(await card(id).innerText(),revision);
+  assert.equal(await page.getByRole("alert").count(),0);
+});

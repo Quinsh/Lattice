@@ -972,6 +972,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                 {notices.slice(1).map(issue => <p key={issue}>{issue}</p>)}
               </details>}
             </div>
+            {originals.some(line => line.unavailable) && <button onClick={() => setPop("journal")}>Review originals</button>}
             {layoutError && !readOnlyLayout && <button onClick={session.retryLayout}>Retry</button>}
             <button onClick={reload}>Reload</button>
           </aside>

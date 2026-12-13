@@ -11,13 +11,14 @@ export type LegacyConflict = {
 
 // A numbered Markdown file always wins on the canvas. Even if its original
 // layout was lost, keep the underlying journal text available for review.
-export function originalLines(days: Files, files: Files) {
-  const lines: { id: string; text: string; location: string }[] = [];
+export function originalLines(days: Files, files: Files, unavailable: ReadonlySet<string>) {
+  const lines: { id: string; text: string; location: string; unavailable?: boolean }[] = [];
   for (const date of Object.keys(days).sort().reverse()) {
     days[date].split("\n").forEach((line, i) => {
       const id = date + "@" + i;
-      if (line.trim() && Object.hasOwn(files, id)) {
-        lines.push({ id, text: line.replace(/\r$/, ""), location: date + ".md · Line " + (i + 1) });
+      if (line.trim() && (Object.hasOwn(files, id) || unavailable.has(id))) {
+        lines.push({ id, text: line.replace(/\r$/, ""), location: date + ".md · Line " + (i + 1),
+          ...(unavailable.has(id) && { unavailable: true }) });
       }
     });
   }
@@ -58,6 +59,7 @@ export function reserveOverride(layout: WorkspaceLayoutFile, id: string, hash: s
 export function bindLegacyLines(files: Files, layout: WorkspaceLayoutFile) {
   const days: Files = {};
   const conflicts: LegacyConflict[] = [];
+  const unavailable = new Set<string>();
   const changed = new Map<string, string>();
   let next = layout;
   for (const date of Object.keys(files)) {
@@ -69,8 +71,13 @@ export function bindLegacyLines(files: Files, layout: WorkspaceLayoutFile) {
       const record = layout.notes[id];
       if (!record) return;
       const hash = lineHash(line);
-      if (record.legacyLineHash === hash) return;
       const overridden = Object.hasOwn(files, id);
+      if (record.legacyLineHash === hash) {
+        // An unchanged original is not the numbered revision. A missing
+        // file or an interrupted first edit can leave its ID reserved.
+        if (record.legacyOverride && !overridden) unavailable.add(id);
+        return;
+      }
       if (record.legacyLineHash && !record.pinned && !record.archivedAt && !overridden &&
           !record.legacyOverride && record.legacyLineHash !== absentLineHash) {
         // Older layouts do not say whether a separate document exists. If
@@ -103,7 +110,7 @@ export function bindLegacyLines(files: Files, layout: WorkspaceLayoutFile) {
     if (next === layout) next = { ...layout, notes: { ...layout.notes } };
     next.notes[id] = { ...record, legacyLineHash: record.legacyLineHash ?? absentLineHash, legacyOverride: true };
   }
-  return { layout:next, days, conflicts, changed };
+  return { layout:next, days, conflicts, changed, unavailable };
 }
 
 // Rebind an ordinary edited line only when the user explicitly pins or

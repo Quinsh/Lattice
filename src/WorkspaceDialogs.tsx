@@ -121,7 +121,10 @@ export function SpaceDialog({ spaces, dir, busy, error, folder, choose, close }:
   );
 }
 
-type ReviewItem = Pick<AtomicNote, "id" | "text" | "markdown" | "previewText"> & { location?: string };
+type ReviewItem = Pick<AtomicNote, "id" | "text" | "markdown" | "previewText"> & {
+  location?: string;
+  unavailable?: boolean;
+};
 
 export function ReviewDialog({ notes, journal, choose, close }: {
   notes: readonly ReviewItem[]; journal?: boolean; choose?: (note: ReviewItem) => void; close: () => void;
@@ -153,7 +156,9 @@ export function ReviewDialog({ notes, journal, choose, close }: {
         <button aria-label={journal ? "Close original lines" : "Close archive"} onClick={close}><X size={16} /></button>
       </div>
       <p>{journal
-        ? "Numbered notes take the place of these lines on the map. Start a new draft to copy a line without changing either file."
+        ? notes.some(n => n.unavailable)
+          ? "A numbered file is missing or its first save was interrupted. Restore the file and reload to recover its place on the map. New draft copies the original line into a separate note."
+          : "Numbered notes take the place of these lines on the map. Start a new draft to copy a line without changing either file."
         : choose
         ? "These notes stay in your Markdown folder. Restore a note to return it to the map and search."
         : "You can read these notes here. Resolve the layout warning on the map before restoring a note."}</p>
@@ -166,8 +171,8 @@ export function ReviewDialog({ notes, journal, choose, close }: {
       {matches.map(note => (
         <div className="archive-row" key={note.id}>
           <details>
-            <summary title="Read Markdown">{(note.previewText ?? note.text).slice(0, 110)}</summary>
-            {note.location && <small>{note.location}<br />Numbered note · {note.id}.md</small>}
+            <summary title="Read Markdown">{note.unavailable && "Unavailable revision · "}{(note.previewText ?? note.text).slice(0, 110)}</summary>
+            {note.location && <small>{note.location}<br />{note.unavailable ? "Unavailable" : "Numbered note"} · {note.id}.md</small>}
             <pre>{note.markdown ?? note.text}</pre>
           </details>
           <button disabled={!choose} onClick={() => choose?.(note)}>{journal ? "New draft" : "Restore"}</button>
