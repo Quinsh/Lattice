@@ -7,6 +7,9 @@ type Draft = {
   id: string;
   baseHash: string | null;
   folder?: string;
+  // An attempted copy uses the new document ID and no prior text. Preserve
+  // the source scope until success, even on a same-path folder replacement.
+  copyTo?: string | null;
   text: string;
   updated: number;
 };
@@ -46,7 +49,8 @@ export class DraftBackup {
   private key: string;
   private raw: string | null;
   private readonly folder?: string;
-  private originalScope?: Pick<Draft, "folder" | "id" | "baseHash">;
+  private originalScope?: Pick<Draft, "folder" | "id" | "baseHash" | "copyTo">;
+  private copyId?: string;
   private release?: () => void;
 
   constructor(dir: string, id: string, original?: string, folder?: string, recovery?: Recovery) {
@@ -56,8 +60,10 @@ export class DraftBackup {
     if (recovery?.differentFolder) {
       // Editing a mismatched draft must not silently transfer it to the
       // replacement directory before the user has saved a separate copy.
-      const { folder, id, baseHash } = recovery.draft;
-      this.originalScope = { folder, id, baseHash };
+      const { folder, id, baseHash, copyTo } = recovery.draft;
+      this.originalScope = { folder, id, baseHash, copyTo };
+    } else if (recovery?.draft.copyTo !== undefined) {
+      this.copyId = id;
     }
     this.baseHash = original === undefined ? null : hashContent(original);
     this.key = recovery?.key ?? prefix(dir) + crypto.randomUUID();
@@ -140,7 +146,9 @@ export class DraftBackup {
       }
       const draft: Draft = {
         id: this.id, baseHash: this.baseHash, folder: this.folder,
-        ...this.originalScope, text, updated: Date.now(),
+        ...this.originalScope,
+        ...(this.copyId && { id: this.copyId, baseHash: null, copyTo: this.folder ?? null }),
+        text, updated: Date.now(),
       };
       const raw = JSON.stringify(draft);
       localStorage.setItem(this.key, raw);
@@ -158,17 +166,29 @@ export class DraftBackup {
   retain(text: string): boolean {
     const intact = () => this.raw !== null && localStorage.getItem(this.key) === this.raw;
     try {
-      if (this.raw && intact() && JSON.parse(this.raw).text === text) return true;
+      if (this.raw && intact()) {
+        const saved: Draft = JSON.parse(this.raw);
+        if (saved.text === text && (!this.copyId ||
+            (saved.id === this.copyId && saved.copyTo === (this.folder ?? null)))) return true;
+      }
       return this.store(text);
     } catch {
       return false;
     }
   }
 
+  // Save as copy changes the destination of every subsequent retry. Record
+  // that decision before sending the write, even if its reply never arrives.
+  prepareCopy(id: string, text: string) {
+    this.copyId = id;
+    return this.retain(text);
+  }
+
   // While an in-place save awaits disk, the editor can already contain a
   // later revision. Rebase that draft only once its predecessor is durable.
   committed(saved: string, current: string, pending = false): boolean {
     this.originalScope = undefined;
+    this.copyId = undefined;
     this.baseHash = hashContent(saved);
     return saved === current && !pending ? this.clear() : this.store(current);
   }
@@ -210,6 +230,7 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
       if (!draft || typeof draft.text !== "string" ||
           typeof draft.id !== "string" || !draft.id ||
           (draft.folder !== undefined && typeof draft.folder !== "string") ||
+          (draft.copyTo !== undefined && draft.copyTo !== null && typeof draft.copyTo !== "string") ||
           !Number.isFinite(draft.updated) ||
           (draft.baseHash !== null && typeof draft.baseHash !== "string")) {
         if (!alternatePath) damaged?.();
@@ -219,8 +240,11 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
       byId ??= new Map(notes.map(n => [n.id, n.markdown]));
       // Older backups have no native folder identity. Keep their existing
       // recovery path. A same-named replacement must never prune a scoped one.
-      const differentFolder = draft.folder !== undefined && folder !== draft.folder;
-      if (!differentFolder && byId.get(draft.id) === draft.text) continue;
+      const attemptedCopy = draft.copyTo !== undefined;
+      const sameTarget = draft.copyTo === (folder ?? null);
+      const differentFolder = (draft.folder !== undefined && folder !== draft.folder) ||
+        (attemptedCopy && !sameTarget);
+      if ((attemptedCopy ? sameTarget : !differentFolder) && byId.get(draft.id) === draft.text) continue;
       ++count;
       const rank = differentFolder ? 2 : alternatePath ? 1 : 0;
       if (!newest || rank < priority || (rank === priority && draft.updated > newest.draft.updated)) {
@@ -237,12 +261,14 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
   const current = byId?.get(draft.id);
   // Archived notes still own their files. Recover a differing draft outside
   // the archive, even when it was authored against that same base text.
-  const changed = newest.differentFolder || !/^\d{4}-\d\d-\d\d@[\da-f-]{1,36}$/i.test(draft.id) ||
+  const copy = draft.copyTo !== undefined;
+  const changed = (newest.differentFolder && draft.copyTo !== (folder ?? null)) ||
+    !/^\d{4}-\d\d-\d\d@[\da-f-]{1,36}$/i.test(draft.id) ||
     !!layout?.notes[draft.id]?.archivedAt ||
-    draft.baseHash !== (current === undefined ? null : hashContent(current));
+    (copy ? current !== undefined : draft.baseHash !== (current === undefined ? null : hashContent(current)));
   const id = changed ? newNoteId() : draft.id;
   return {
-    id, text: draft.text, changed, differentFolder: newest.differentFolder,
+    id, text: draft.text, changed, copy, differentFolder: newest.differentFolder,
     alternatePath: newest.alternatePath, remaining: count - 1,
     backup: new DraftBackup(dir, id, changed ? undefined : current, folder, newest),
   };

@@ -244,3 +244,57 @@ it("reports damaged drafts only at this path without changing valid or invalid b
     map.delete(key + i);
   });
 });
+
+it("keeps a copy isolated through a stalled acknowledgement, edit and collision", () => {
+  const dir = "copy";
+  const target = "2026-12-13@cafe";
+  const original = parse({ [id]: "Original" });
+  const backup = new DraftBackup(dir, id, "Original");
+  assert.ok(backup.store("Separate version"));
+  assert.ok(backup.prepareCopy(target, "Separate version"));
+  const reviewed = findDraft(dir, original)!;
+  assert.ok(reviewed.copy);
+  assert.equal(reviewed.id, target);
+  assert.equal(findDraft(dir, parse({ [id]: "Edited elsewhere", [target]: "Separate version" })), undefined);
+  assert.ok(reviewed.backup.store("Another version"));
+  const collision = findDraft(dir, parse({ [id]: "Original", [target]: "Different file" }))!;
+  assert.ok(collision.changed && collision.copy);
+  assert.notEqual(collision.id, target);
+  assert.notEqual(collision.id, id);
+  collision.backup.clear();
+});
+
+it("keeps a failed copy to a replacement folder under explicit review", () => {
+  const original = { folder: "1:10" }, replacement = { folder: "1:11" };
+  const dir = "replacement";
+  const backup = new DraftBackup(dir, id, "Prior", original.folder);
+  assert.ok(backup.store("New draft"));
+  const replaced = findDraft(dir, [], undefined, replacement)!;
+  assert.ok(replaced.differentFolder);
+  assert.ok(replaced.backup.prepareCopy(replaced.id, replaced.text));
+  const again = findDraft(dir, [], undefined, replacement)!;
+  assert.ok(again.differentFolder && again.copy);
+  assert.equal(again.id, replaced.id);
+  const atOriginal = findDraft(dir, parse({ [id]: "Prior" }), undefined, original)!;
+  assert.ok(atOriginal.changed && atOriginal.differentFolder);
+  assert.notEqual(atOriginal.id, id);
+  assert.notEqual(atOriginal.id, replaced.id);
+  const arrived = parse({ [replaced.id]: replaced.text });
+  assert.equal(findDraft(dir, arrived, undefined, replacement), undefined);
+  assert.ok(findDraft(dir, arrived, undefined, original)?.differentFolder);
+  again.backup.clear();
+});
+
+it("never approves an older equal-text draft whose copy destination was not recorded", t => {
+  const backup = new DraftBackup("locked", id, "Original");
+  assert.ok(backup.store("Text"));
+  const original = [...map];
+  const failed = t.mock.method(localStorage, "setItem", () => {});
+  assert.equal(backup.prepareCopy("2026-12-13@def", "Text"), false);
+  assert.equal(backup.retain("Text"), false);
+  assert.deepEqual([...map], original);
+  failed.mock.restore();
+  assert.ok(backup.retain("Text"));
+  assert.equal(findDraft("locked", [])!.id, "2026-12-13@def");
+  backup.clear();
+});

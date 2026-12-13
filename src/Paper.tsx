@@ -3,7 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Archive, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import type { Reading } from "./readerHistory";
 import { searchQuery } from "./searchText";
-import { DraftBackup, type RecoveredDraft } from "./drafts";
+import { DraftBackup, newNoteId, type RecoveredDraft } from "./drafts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types";
 import type { LinkIndex } from "./linkCompletion";
 import { useLinkCompletion } from "./useLinkCompletion";
@@ -35,7 +35,7 @@ type Props = {
   back?: (scroll: number) => void;
   forward?: (scroll: number) => void;
   save: (body: string) => Promise<void>;
-  saveCopy: (body: string) => Promise<void>;
+  saveCopy: (id: string, body: string) => Promise<void>;
   close: (destination: "" | "search" | "draft") => void;
 };
 
@@ -62,6 +62,7 @@ export default function Paper({
   const queued = useRef<{ text: string; then?: Action } | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [copyTarget, setCopyTarget] = useState<string>();
   const [backupFailed, setBackupFailed] = useState(false);
   useLayoutEffect(() => backup.watch(() => recoverable.current, setBackupFailed), [backup]);
   const [destination, setDestination] = useState("");
@@ -102,7 +103,9 @@ export default function Paper({
     : dirty ? "Unsaved changes"
     : isNew ? "New note"
     : "Saved locally";
-  const saveLabel = error ? "Retry save" : recovery?.changed ? "Save as copy" : "Save note";
+  const separate = recovery?.changed || recovery?.copy;
+  const saveLabel = error ? copyTarget || separate ? "Retry copy" : "Retry save"
+    : separate ? "Save as copy" : "Save note";
 
   useLayoutEffect(() => {
     const dialog = paper.current!;
@@ -285,7 +288,7 @@ export default function Paper({
     setDraft(next);
   }
 
-  async function persist(next: string, then?: Action, copy = false) {
+  async function persist(next: string, then?: Action, asCopy = false) {
     if (composing.current) return;
     if (busy.current) {
       if (busy.current === "typing" && next.trim()) queued.current = { text: next, then };
@@ -296,6 +299,7 @@ export default function Paper({
       field.current?.focus();
       return;
     }
+    const copy = copyTarget ?? (asCopy ? newNoteId() : undefined);
     if (next === markdown && !copy && !error) {
       finish(then);
       return;
@@ -305,8 +309,13 @@ export default function Paper({
     setError("");
     try {
       if (copy) {
-        await saveCopy(next);
+        setCopyTarget(copy);
+        setBackupFailed(!backup.prepareCopy(copy, next));
+        await saveCopy(copy, next);
+        then ??= () => close("");
       } else {
+        // A changed or archived original already has a fresh recovery ID.
+        if (separate) setBackupFailed(!backup.prepareCopy(noteId, next));
         for (;;) {
           await save(next);
           // Only a second deliberate save can submit more text. Typing
@@ -328,7 +337,7 @@ export default function Paper({
       busy.current = null;
       setSaving(false);
     }
-    if (latest.current === next && !composing.current && (copy || then)) finish(then);
+    if (latest.current === next && !composing.current && then) finish(then);
   }
 
   function toggle(at: number) {
@@ -483,6 +492,8 @@ export default function Paper({
           <p className="paper-notice" role="status">
             {recovery.differentFolder
               ? "This draft belongs to another folder previously at this path. Saving adds a separate copy to this Space."
+              : recovery.copy
+              ? "Draft recovered. Saving creates a separate copy and leaves the original unchanged."
               : recovery.changed
               ? "Draft recovered. The original changed, moved or was archived. This will save as a new note."
               : recovery.alternatePath
@@ -545,9 +556,9 @@ export default function Paper({
             </div>
             {error && !blank && (
               <div className="paper-recovery-actions">
-                <button disabled={saving} onClick={() => void persist(draft, () => close(""), true)}>
+                {!copyTarget && <button disabled={saving} onClick={() => void persist(draft, () => close(""), true)}>
                   Save as copy
-                </button>
+                </button>}
                 {!backupFailed && <button disabled={saving} onClick={keepDraft}>
                   Keep draft and close
                 </button>}

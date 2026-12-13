@@ -1001,8 +1001,8 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
               move({ kind: "open", id: "" });
               setFeedback({ text: "Note archived", change: "Archive", archive: selected });
             }}
-            saveCopy={async value => {
-              await write(newNoteId(), value);
+            saveCopy={async (id, value) => {
+              await write(id, value);
               notify("Saved a separate copy. Reload to see changes from disk.");
             }}
             reading={reader.current}

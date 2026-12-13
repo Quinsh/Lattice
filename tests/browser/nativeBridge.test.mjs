@@ -280,7 +280,7 @@ it("can leave a failed file and copy save with verified local text and resume th
   assert.equal(await field.inputValue(), saved);
   await page.keyboard.press("Shift+Enter");
   await field.waitFor({ state: "detached" });
-  assert.deepEqual(await page.evaluate(() => Object.values(host.folders[""].files)), [saved]);
+  assert.deepEqual(await page.evaluate(() => Object.values(host.folders[""].files)), ["Starter", saved]);
   assert.equal(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("lattice-draft:"))), false);
 });
 
@@ -496,4 +496,71 @@ it("flushes a just-adjusted view during native Quit before the delayed camera wr
   await page.evaluate(() => host.quit());
   assert.equal(await page.evaluate(() => host.closed), 1);
   assert.ok(await page.evaluate(() => localStorage.getItem("lattice-camera:v1:")));
+});
+
+for (const retry of ["button", "shortcut", "reopen"]) {
+  it("preserves a failed Save as copy through " + retry + " retry without replacing the original", async t => {
+    const {page, field, button} = await open(t);
+    await page.locator(".glassnote").click();
+    await button("Edit Markdown").click();
+    await field.fill("Separate copy");
+    await page.evaluate(() => { host.failure = "write_day"; });
+    await page.keyboard.press("Shift+Enter");
+    await button("Save as copy").click();
+    await page.waitForFunction(() => host.calls.filter(c => c === "write_day").length === 2);
+    await page.getByText(/Save failed/).waitFor();
+    await field.fill("Amended copy");
+    const target = await page.evaluate(() => JSON.parse(Object.entries(localStorage)
+      .find(([k]) => k.startsWith("lattice-draft:"))[1]).id);
+    assert.notEqual(target, "2026-12-12@abc");
+    await page.evaluate(() => { host.failure = undefined; });
+    if (retry === "reopen") {
+      await page.reload();
+      assert.equal(await field.inputValue(), "Amended copy");
+      await page.keyboard.press("Shift+Enter");
+    } else if (retry === "shortcut") await page.keyboard.press("Meta+s");
+    else await button("Retry copy").click();
+    await field.waitFor({state:"detached"});
+    assert.deepEqual(await page.evaluate(() => host.folders[""].files), {
+      "2026-12-12@abc": "Starter", [target]: "Amended copy",
+    });
+    assert.equal(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("lattice-draft:"))), false);
+  });
+}
+
+it("recognizes a durable copy after interruption between writing the file and receiving a reply", async t => {
+  const {page, call, release, field, capture, button} = await open(t, {gate: "read_space"});
+  await call("read_space");
+  await release("read_space");
+  await page.locator(".glassnote").click();
+  await button("Edit Markdown").click();
+  await field.fill("Save separately");
+  await page.evaluate(() => { host.failure = "write_day"; });
+  await page.keyboard.press("Shift+Enter");
+  await page.getByText(/Save failed/).waitFor();
+  await page.evaluate(() => {
+    host.failure = undefined;
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (name, args) => {
+      const reply = await invoke(name, args);
+      if (name === "write_day") {
+        host.written = true;
+        await new Promise(() => {});
+      }
+      return reply;
+    };
+  });
+  await button("Save as copy").click();
+  await page.waitForFunction(() => host.written);
+  const written = await page.evaluate(() => host.folders[""].files);
+  assert.deepEqual(Object.values(written), ["Starter", "Save separately"]);
+  await page.reload();
+  await call("read_space");
+  await page.evaluate(files => { host.folders[""].files = files; }, written);
+  await release("read_space");
+  await capture.waitFor();
+  await page.locator(".glassnote").getByText("Save separately").waitFor();
+  assert.equal(await field.count(), 0);
+  assert.deepEqual(await page.evaluate(() => host.folders[""].files), written);
+  assert.equal(await page.evaluate(() => host.calls.includes("write_day")), false);
 });
