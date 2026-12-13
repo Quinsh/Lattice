@@ -50,3 +50,22 @@ it("one editor cannot clear a newer draft held by a second window", () => {
   a.clear();
   b.clear();
 });
+it("rebases live typing against each successful snapshot without losing a pending undo", () => {
+  const backup = new DraftBackup("typing",id,"Initial");
+  backup.store("One");
+  backup.store("Two");
+  assert.ok(backup.committed("One", "Two"));
+  const active = findDraft("typing", parse({[id]:"One"}));
+  assert.equal(active?.id, id);
+  assert.equal(active?.text, "Two");
+  assert.ok(backup.committed("Two", "Two", true));
+  // If a queued save reaches disk immediately before a crash, the return
+  // to the previous text must still be recoverable, as a separate copy.
+  const interrupted = findDraft("typing", parse({[id]:"Three"}));
+  assert.equal(interrupted?.text, "Two");
+  assert.equal(interrupted?.changed,true);
+  assert.ok(backup.committed("Three","Two"));
+  assert.equal(findDraft("typing", parse({[id]:"Three"}))?.id,id);
+  assert.ok(backup.committed("Two","Two"));
+  assert.equal(findDraft("typing", parse({[id]:"Two"})),undefined);
+});

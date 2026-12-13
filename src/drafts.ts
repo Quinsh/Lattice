@@ -18,7 +18,7 @@ const prefix = (dir: string) => "lattice-draft:v1:" + JSON.stringify(dir) + ":";
 export class DraftBackup {
   private readonly dir: string;
   private readonly id: string;
-  private readonly baseHash: string | null;
+  private baseHash: string | null;
   private key: string;
   private raw: string | null;
 
@@ -44,6 +44,13 @@ export class DraftBackup {
     } catch {
       return false;
     }
+  }
+
+  // While an in-place save awaits disk, the editor can already contain a
+  // later revision. Rebase that draft only once its predecessor is durable.
+  committed(saved: string, current: string, pending = false): boolean {
+    this.baseHash = hashContent(saved);
+    return saved === current && !pending ? this.clear() : this.store(current);
   }
 
   clear(): boolean {

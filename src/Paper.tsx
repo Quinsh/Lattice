@@ -3,7 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Archive, ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { Reading } from "./readerHistory";
 import { searchQuery } from "./searchText";
-import type { DraftBackup, RecoveredDraft } from "./drafts";
+import { DraftBackup, type RecoveredDraft } from "./drafts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types";
 import type { LinkIndex } from "./linkCompletion";
 import { useLinkCompletion } from "./useLinkCompletion";
@@ -20,7 +20,7 @@ type Props = {
   isPinned?: boolean;
   onUnpin?: () => void;
   onArchive?: () => void;
-  backup: DraftBackup;
+  dir: string;
   recovery?: RecoveredDraft;
   links: LinkIndex;
   notes: readonly AtomicNote[];
@@ -41,11 +41,16 @@ type Selection = {
 
 export default function Paper({
   spaceName, markdown, isNew, isPinned, onUnpin, onArchive,
-  backup, recovery, links, notes, layout, reading, navigate, back, forward, save, saveCopy, close,
+  dir, recovery, links, notes, layout, reading, navigate, back, forward, save, saveCopy, close,
 }: Props) {
   const noteId = reading.id;
+  // Paper is keyed by note ID. Keep one recovery record through all its
+  // in-place saves, even when a new capture becomes a saved document.
+  const [backup] = useState(() => recovery?.backup ?? new DraftBackup(dir, noteId, isNew ? undefined : markdown));
   const [write, setWrite] = useState(isNew || !!recovery);
   const [draft, setDraft] = useState(recovery?.text ?? markdown);
+  const latest = useRef(draft);
+  const queued = useRef<{ text: string; then?: Action } | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [backupFailed, setBackupFailed] = useState(false);
@@ -68,7 +73,7 @@ export default function Paper({
   const backLabel = reading.query !== undefined ? "Back to results" : "Back";
   const composing = useRef(false);
   const ignoreCancel = useRef(false);
-  const busy = useRef(false);
+  const busy = useRef<"typing" | "finishing" | null>(null);
   const pressedBackdrop = useRef(false);
   const blank = !draft.trim();
   const dirty = draft !== markdown && !(isNew && blank);
@@ -174,16 +179,23 @@ export default function Paper({
   }
 
   function edit(next: string) {
-    if (busy.current) return;
+    if (busy.current === "finishing") return;
+    latest.current = next;
     // Write through in the input event. An effect could be lost on window close.
-    const clean = next === markdown || (isNew && !next.trim());
+    // Undoing back to the original while its replacement is being written
+    // is also an edit. Keep it until the write has definitively settled.
+    const clean = !busy.current && (next === markdown || (isNew && !next.trim()));
     setBackupFailed(!(clean ? backup.clear() : backup.store(next)));
     setDraft(next);
     setError("");
   }
 
   async function persist(next: string, then?: Action, copy = false) {
-    if (busy.current || composing.current) return;
+    if (composing.current) return;
+    if (busy.current) {
+      if (busy.current === "typing" && next.trim()) queued.current = { text: next, then };
+      return;
+    }
     if (next === markdown && !copy) {
       finish(then);
       return;
@@ -193,19 +205,35 @@ export default function Paper({
       field.current?.focus();
       return;
     }
-    busy.current = true;
+    busy.current = write && !then && !copy ? "typing" : "finishing";
     setSaving(true);
     setError("");
     try {
-      await (copy ? saveCopy : save)(next);
+      if (copy) {
+        await saveCopy(next);
+      } else {
+        for (;;) {
+          await save(next);
+          // Only a second deliberate save can submit more text. Typing
+          // alone never changes the exact snapshot requested by Command-S.
+          const pending = queued.current;
+          queued.current = undefined;
+          setBackupFailed(!backup.committed(next, latest.current, !!pending && pending.text !== next));
+          if (!pending) break;
+          then = pending.then;
+          if (pending.text === next) break;
+          next = pending.text;
+        }
+      }
     } catch (reason) {
+      queued.current = undefined;
       setError("Save failed. " + (reason instanceof Error ? reason.message : String(reason)));
       return;
     } finally {
-      busy.current = false;
+      busy.current = null;
       setSaving(false);
     }
-    finish(then);
+    if (latest.current === next && !composing.current && (copy || then)) finish(then);
   }
 
   function toggle(at: number) {
@@ -253,9 +281,9 @@ export default function Paper({
         ignoreCancel.current = ime;
         if (command && key === "s") e.preventDefault();
         if (ime || dialogOpen() || e.altKey) return;
-        if (!busy.current && completion.key(e)) return;
+        if (busy.current !== "finishing" && completion.key(e)) return;
         const el = field.current;
-        if (write && el && e.target === el && !e.shiftKey && !busy.current) {
+        if (write && el && e.target === el && !e.shiftKey && busy.current !== "finishing") {
           if (command && (key === "b" || key === "i")) {
             e.preventDefault();
             if (!e.repeat) applyEdit(el, emphasis(el.value, el.selectionStart, el.selectionEnd, key === "b" ? "**" : "_"));
@@ -348,7 +376,7 @@ export default function Paper({
           placeholder="Start writing…"
           autoCorrect="off" autoCapitalize="off"
           spellCheck={false}
-          readOnly={saving}
+          readOnly={saving && busy.current === "finishing"}
           aria-autocomplete="list"
           aria-controls={completion.popup ? "link-choices" : undefined}
           aria-activedescendant={completion.activeId}

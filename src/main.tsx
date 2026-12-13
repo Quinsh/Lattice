@@ -30,7 +30,7 @@ import {
 import { pinNote, pinNotesBatch, unpinNote } from "./layoutStore";
 import { placementCurrent, rememberPlacement, undoPlacement, type PlacementUndo } from "./placementUndo";
 import { ArchiveDialog, Popover, ShortcutDialog, SpaceDialog } from "./WorkspaceDialogs";
-import { DraftBackup, findDraft, newNoteId, type RecoveredDraft } from "./drafts";
+import { findDraft, newNoteId, type RecoveredDraft } from "./drafts";
 import "./style.css";
 
 const SpaceMap = memo(SpaceMapView);
@@ -197,8 +197,6 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
   const status = feedback?.placement && !placementCurrent(layout, feedback.placement) ? undefined : feedback;
   const activeNote = all.find((n) => n.id === selected);
   const links = useMemo(() => createWikilinkIndex(all), [all]);
-  const backup = useMemo(() => recovery?.backup ?? new DraftBackup(dir, selected, activeNote?.markdown),
-    [dir, selected, recovery, activeNote?.markdown]);
 
   useEffect(() => {
     if (!ready || recoveryChecked.current) return;
@@ -892,7 +890,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
           <Paper
             key={selected}
             spaceName={space.name}
-            backup={backup}
+            dir={dir}
             recovery={recovery}
             links={links}
             notes={all}

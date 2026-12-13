@@ -919,3 +919,84 @@ it("coalesces consecutive pinned-distance changes into a single keyboard Undo", 
   await button("Undo").waitFor({state:"hidden"});
   assert.equal(await page.evaluate(id => JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].x,second),810);
 });
+
+// Hold the browser backend's actual per-Space writer lock to simulate slow
+// storage, without relying on timers or replacing the persistence functions.
+async function holdWriter(page) {
+  await page.evaluate(() => new Promise(ready => {
+    navigator.locks.request("lattice-space:", () => new Promise(release => {
+      window.releaseWriter = release;
+      ready();
+    }));
+  }));
+  return () => page.evaluate(() => window.releaseWriter());
+}
+
+it("keeps typing during a slow in-place save and recovers later edits on the same document", async t => {
+  const {page, field, key, stored, backups} = await open(t, {fallback:true});
+  await key("Enter");
+  await field.fill("First");
+  const release = await holdWriter(page);
+  await key("Meta+s");
+  await page.getByText("Saving…",{exact:true}).waitFor();
+  await page.keyboard.insertText(" + 서울");
+  assert.equal(await field.inputValue(),"First + 서울");
+  await key("Escape");
+  assert.ok(await field.isVisible());
+  await release();
+  await page.getByText("Unsaved changes",{exact:true}).waitFor();
+  assert.deepEqual(Object.values(await stored()),["First"]);
+  assert.equal(await backups(),1);
+  await page.reload();
+  await field.waitFor();
+  assert.equal(await field.inputValue(),"First + 서울");
+  await key("Shift+Enter");
+  await field.waitFor({state:"hidden"});
+  assert.deepEqual(Object.values(await stored()),["First + 서울"]);
+  assert.equal(await backups(),0);
+});
+
+it("honors a second explicit save but leaves later typing unsaved", async t => {
+  const files = {[first]:"One"};
+  const {page, field, key, stored, card} = await open(t,{files,fallback:true});
+  await card(first).click();
+  await key("Meta+e");
+  await field.fill("Two");
+  const release = await holdWriter(page);
+  await key("Meta+s");
+  await page.keyboard.insertText(" Three");
+  await key("Meta+s");
+  await page.keyboard.insertText(" Four");
+  await release();
+  await page.getByText("Unsaved changes",{exact:true}).waitFor();
+  assert.equal(await field.inputValue(),"Two Three Four");
+  assert.equal((await stored())[first],"Two Three");
+  await key("Shift+Enter");
+  await field.waitFor({state:"hidden"});
+  assert.deepEqual(await stored(),{[first]:"Two Three Four"});
+});
+
+it("retains the latest typed snapshot if a concurrent writer wins during a queued save", async t => {
+  const {page, field, key, stored, card, backups} = await open(t,{files:{[first]:"One"},fallback:true});
+  await card(first).click();
+  await key("Meta+e");
+  await field.fill("Two");
+  const release = await holdWriter(page);
+  await key("Meta+s");
+  await page.keyboard.insertText(" after");
+  await key("Shift+Enter");
+  await page.keyboard.insertText(" save");
+  await page.evaluate(id => localStorage.setItem("lattice-days",JSON.stringify({[id]:"External"})),first);
+  await release();
+  await page.locator(".paper-warning").getByText(/Save failed/).waitFor();
+  assert.equal(await field.inputValue(),"Two after save");
+  assert.equal(await backups(),1);
+  assert.deepEqual(await stored(),{[first]:"External"});
+  await page.reload();
+  await field.waitFor();
+  assert.equal(await field.inputValue(),"Two after save");
+  await key("Shift+Enter");
+  await field.waitFor({state:"hidden"});
+  assert.deepEqual(Object.values(await stored()).sort(),["External","Two after save"]);
+  assert.equal(await backups(),0);
+});
