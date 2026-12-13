@@ -56,19 +56,22 @@ export function markSearchHit(root: Root, source: string, query: string) {
     const to = Math.min(child.value.length, hit.end - offset);
     const value = child.value.slice(from, to);
     if (!value.trim()) continue;
-    // A synthesized link label has its own source range. For surrounding
+    // Link labels and image descriptions have their own ranges. For surrounding
     // fragments without a position, never select a hidden URL or wiki target
     // merely because it matches a word in the fragment.
     const decoded = parent.type === "element" && parent.properties["data-source-caret"];
-    const label = parent.type === "element" && parent.tagName === "button" && parent.properties["data-source-block"];
-    const base = typeof label === "number" ? label : sourceOffset(source, position?.start.offset ?? 0);
-    const raw = source.slice(base, sourceOffset(source, position?.end.offset ?? source.length));
+    const label = parent.type === "element" && /^(?:button|span|img)$/.test(parent.tagName)
+      ? parent.properties : undefined;
+    const explicit = typeof label?.["data-source-block"] === "number";
+    const base = explicit ? Number(label["data-source-block"]) : sourceOffset(source, position?.start.offset ?? 0);
+    const end = explicit ? Number(label["data-source-end"]) : sourceOffset(source, position?.end.offset ?? source.length);
+    const raw = source.slice(base, end);
     let start = base + from, caret = false;
     if (typeof decoded === "number") {
-      const point = child.position ? decodedHit(raw, child.value, from, to) : { at: 0, caret: true };
+      const point = child.position || explicit ? decodedHit(raw, child.value, from, to) : { at: 0, caret: true };
       start = decoded + point.at;
       caret = point.caret;
-    } else if (typeof label !== "number" && raw !== child.value) {
+    } else if (!explicit && raw !== child.value) {
       const at = raw.indexOf(child.value);
       start = base + (child.position ? textRange(raw, value)?.start ?? 0
         : at >= 0 && at === raw.lastIndexOf(child.value) ? at + from : 0);

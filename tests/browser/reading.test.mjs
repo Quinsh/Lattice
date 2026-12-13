@@ -734,6 +734,66 @@ it("takes Space search to a visible label instead of a matching target or URL", 
     [source.lastIndexOf("Blue"), "Blue"]);
 });
 
+for (const via of ["Space search", "Find"]) it("edits visible link and image text before matching URLs via " + via, async t => {
+  const other = "2026-12-01@2", archived = "2026-12-01@3";
+  const cases = [
+    ["River", "[[River]]"],
+    ["Forest", "[[Missing|Forest]]"],
+    ["Night", "[[2026-12-01@ff|Night]]"],
+    ["Cedar", "[[" + first + "|Cedar]]"],
+    ["Dawn", "![Dawn](https://example.test/Dawn)"],
+    ["Pine", "[[" + other + "|Pine]]"],
+    ["Maple", "[[" + archived + "|Maple]]"],
+    ["Glade", "[[2026-12-01@0#1234567890abcdef|Glade]]"],
+  ];
+  const source = "\uFEFF" + cases.map(([word, label]) =>
+    "[Guide](https://example.test/" + word + ") " + label).join("\r\n\r\n");
+  const plain = source.replaceAll("\r\n", "\n");
+  const { page, key, card, field } = await open(t, {
+    [first]: source, [other]: "A second document", [archived]: "A former document",
+  }, { version: 1, nextCaptureOrder: 2, notes: {
+    [archived]: { id: archived, date: "2026-12-01", captureOrder: 1, pinned: false, archivedAt: 10 },
+  } });
+  await card.waitFor();
+  for (const [word, label] of cases) {
+    if (via === "Find") {
+      await card.click();
+      await key("Meta+f");
+      await page.locator(".paper-find input").fill(word);
+      await key("Escape");
+    } else {
+      await key("Meta+k");
+      await page.getByRole("combobox").fill('"' + word + '"');
+      await page.getByRole("option").click();
+      assert.deepEqual(await page.locator("article mark").allTextContents(), [word]);
+    }
+    await key("Meta+e");
+    const at = plain.indexOf(label) + label.indexOf(word);
+    assert.deepEqual(await field.evaluate(el => [el.selectionStart, el.value.slice(el.selectionStart, el.selectionEnd)]), [at, word]);
+    await page.keyboard.insertText("Edited");
+    assert.equal(await field.inputValue(), plain.slice(0, at) + "Edited" + plain.slice(at + word.length));
+    await key(process.platform === "darwin" ? "Meta+z" : "Control+z");
+    await key("Escape");
+    await field.waitFor({ state: "detached" });
+  }
+});
+
+it("keeps source-only URL hits and leaves decoded image text intact", async t => {
+  const source = "[Guide](https://example.test/raw-only/A&B) ![A&amp;B](https://example.test/A&B)";
+  const { page, key, card, field } = await open(t, { [first]: source });
+  await card.waitFor();
+  for (const [query, spelling, selection] of [["raw-only", "raw-only", "raw-only"], ["A&B", "A&amp;B", ""]]) {
+    await key("Meta+k");
+    await page.getByRole("combobox").fill('"' + query + '"');
+    await page.getByRole("option").click();
+    await key("Meta+e");
+    assert.deepEqual(await field.evaluate(el => [el.selectionStart, el.value.slice(el.selectionStart, el.selectionEnd)]),
+      [source.indexOf(spelling), selection]);
+    await key("Escape");
+    await field.waitFor({ state: "detached" });
+  }
+});
+
 for (const fresh of [false,true]) it("resumes the " + (fresh ? "new" : "existing") + " editor after Save and search", async t => {
   const { page, field, card, button, key } = await open(t, { [first]:"# Research" });
   if (fresh) await key("Meta+n");

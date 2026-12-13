@@ -2,13 +2,11 @@ import { Component, createContext, memo, useContext, type RefObject } from "reac
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowUpRight, ImageOff } from "lucide-react";
-import { journalTarget, type WikilinkIndex } from "./engine/wikilinks";
+import type { WikilinkIndex } from "./engine/wikilinks";
 import { needsPlainText } from "./markdownSafety";
 import { enhancePreview, externalDestination, previewWikilinks } from "./editorMarkdown";
 
 type Actions = {
-  links: WikilinkIndex;
-  noteId: string;
   saving: boolean;
   toggle: (at: number) => void;
   follow: (id: string) => void;
@@ -34,24 +32,13 @@ const components: Components = {
     );
   },
   button: function Wikilink({ node, children }) {
-    const { links, noteId, follow, saving } = useContext(ActionsContext)!;
+    const { follow, saving } = useContext(ActionsContext)!;
     const target = String(node?.properties["data-target"]);
-    const note = links.resolve(target);
-    const label = {
-      "data-source-block": node?.properties["data-source-block"],
-      "data-source-end": node?.properties["data-source-end"],
-    };
-    if (!note && links.isArchived(target)) return <span {...label} title="Linked note is archived">{children}</span>;
-    if (!note && journalTarget(target)) {
-      return <span {...label} title="The original scratchpad line changed or is unavailable">{children}</span>;
-    }
-    if (!note || note.id === noteId) {
-      return <span title={note ? "This note" : "No unique match in this Space"}>
-        {String(node?.properties["data-original"])}
-      </span>;
-    }
+    const id = String(node?.properties["data-destination"]);
     return (
-      <button {...label} className="paper-link" disabled={saving} title={target} onClick={() => follow(note.id)}>
+      <button className="paper-link" disabled={saving} title={target} onClick={() => follow(id)}
+        data-source-block={node?.properties["data-source-block"]}
+        data-source-end={node?.properties["data-source-end"]}>
         {children}
       </button>
     );
@@ -66,21 +53,24 @@ const components: Components = {
       </button>
     );
   },
-  img: ({ alt }) => (
-    <span className="paper-image" title="Images are not loaded from Markdown">
-      <ImageOff aria-hidden="true" size={14} /> {alt || "Image"}
+  img: ({ node, alt, children }) => (
+    <span className="paper-image" title="Images are not loaded from Markdown"
+      data-source-block={node?.properties["data-source-block"]}
+      data-source-end={node?.properties["data-source-end"]}
+      data-source-caret={node?.properties["data-source-caret"]}>
+      <ImageOff aria-hidden="true" size={14} /> {children || alt || "Image"}
     </span>
   ),
   table: ({ children }) => <div className="paper-table"><table>{children}</table></div>,
 };
 
-type Content = { source: string; highlight?: string };
-const RenderMarkdown = memo(function RenderMarkdown({ source, highlight }: Content) {
-  const { beforeGfm, links, markers } = previewWikilinks(source);
+type Content = { source: string; highlight?: string; links: WikilinkIndex; noteId: string };
+const RenderMarkdown = memo(function RenderMarkdown({ source, highlight, links, noteId }: Content) {
+  const preview = previewWikilinks(source, { links, noteId });
   return (
     <Markdown
-      remarkPlugins={[beforeGfm, remarkGfm]}
-      rehypePlugins={[() => enhancePreview(source, highlight, links, markers)]}
+      remarkPlugins={[preview.beforeGfm, remarkGfm]}
+      rehypePlugins={[() => enhancePreview(source, highlight, preview)]}
       components={components}
     >
       {source || "*Empty note*"}
@@ -106,14 +96,14 @@ class SafePreview extends Component<Content, { failed: boolean }> {
   }
 }
 
-export default function NotePreview({ source, highlight, article, ...actions }: Actions & Content & {
+export default function NotePreview({ source, highlight, links, noteId, article, ...actions }: Actions & Content & {
   article: RefObject<HTMLElement | null>;
 }) {
-  const backlinks = actions.links.incoming(actions.noteId);
+  const backlinks = links.incoming(noteId);
   return (
     <article ref={article} className="paper-text" aria-label="Note preview" tabIndex={0}>
       <ActionsContext.Provider value={actions}>
-        <SafePreview source={source} highlight={highlight} />
+        <SafePreview source={source} highlight={highlight} links={links} noteId={noteId} />
       </ActionsContext.Provider>
       {backlinks.length > 0 && (
         <aside className="paper-backlinks" aria-label="Backlinks">

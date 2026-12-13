@@ -4,7 +4,7 @@ import type { Element, Root, Text } from "hast";
 import type { Link, Nodes } from "mdast";
 import type {} from "remark-parse";
 import type { Processor } from "unified";
-import { linkedText, parseWikilinks, sourceOffset, type Wikilink } from "./engine/wikilinks.ts";
+import { journalTarget, linkedText, parseWikilinks, sourceOffset, type Wikilink, type WikilinkIndex } from "./engine/wikilinks.ts";
 
 export { authoredText, editorText } from "./lineEndings.ts";
 
@@ -23,19 +23,34 @@ export function externalDestination(href?: string): string | undefined {
   }
 }
 
-type LinkMap = Map<number, Wikilink>;
-const indexLinks = (source: string) => new Map(parseWikilinks(source).map(link => [link.start, link]));
+type Scope = { links: WikilinkIndex; noteId: string };
 
-function wikiButton(link: Wikilink | undefined, original: string, source: string) {
+// Choose the actual visible text before highlighting it. Replacing a marked
+// alias later in React can send Edit to a matching URL earlier in the note.
+function linkDisplay(target: string, scope?: Scope) {
+  if (!scope) return {};
+  const note = scope.links.resolve(target);
+  if (note) return note.id === scope.noteId
+    ? { title: "This note", literal: true }
+    : { destination: note.id };
+  if (scope.links.isArchived(target)) return { title: "Linked note is archived" };
+  if (journalTarget(target)) return { title: "The original scratchpad line changed or is unavailable" };
+  return { title: "No unique match in this Space", literal: true };
+}
+
+function wikiElement(link: Wikilink | undefined, original: string, source: string, scope?: Scope) {
   if (!link) return;
-  const label = link.alias || link.target;
+  const { title, literal, destination } = linkDisplay(link.target, scope);
+  const label = literal ? original : link.alias || link.target;
   const from = link.alias ? source.indexOf("|", link.start) + 1 : link.start + 2;
-  const start = source.indexOf(label, from);
+  const start = literal ? link.start : source.indexOf(label, from);
+  const end = literal ? link.end : start + label.length;
   return {
-    type: "element" as const, tagName: "button",
+    type: "element" as const, tagName: title ? "span" : "button",
     properties: {
-      "data-target": link.target, "data-original": original,
-      "data-source-block": start, "data-source-end": start + label.length,
+      ...(title ? { title } : { "data-target": link.target, "data-destination": destination }),
+      "data-source-block": start, "data-source-end": end,
+      ...(literal && source.slice(start, end) !== label && { "data-source-caret": start }),
     },
     children: [{ type: "text" as const, value: label }],
   };
@@ -44,8 +59,9 @@ function wikiButton(link: Wikilink | undefined, original: string, source: string
 // GFM turns email and web addresses into links and discards the surrounding
 // text offsets. Protect wiki syntax before that pass, using only targets from
 // the same parser as the graph. Escaped examples stay plain text.
-export function previewWikilinks(source: string) {
-  const links = indexLinks(source);
+export function previewWikilinks(source: string, scope?: Scope) {
+  const links = new Map(parseWikilinks(source).map(link => [link.start, link]));
+  const render = (link: Wikilink | undefined, original: string) => wikiElement(link, original, source, scope);
   const { markers, capture } = taskMarkers(source);
   function visit(node: Nodes) {
     if (!("children" in node) || node.type === "link" || node.type === "linkReference") return;
@@ -55,11 +71,11 @@ export function previewWikilinks(source: string) {
       if (child.type !== "text") { visit(child); continue; }
       if (!/@|https?:\/\/|www\./i.test(child.value)) continue;
       const parts = linkedText<Link>(child, source, links, (link, original) => {
-        const button = wikiButton(link, original, source);
+        const element = render(link, original);
         return {
           type: "link", url: "",
-          data: { hName: button ? "button" : "span", hProperties: button?.properties },
-          children: button?.children ?? [{ type: "text", value: original }],
+          data: { hName: element?.tagName ?? "span", hProperties: element?.properties },
+          children: element?.children ?? [{ type: "text", value: original }],
         };
       }, (text, start) => ({
         ...text, data: { hName: "span", hProperties: { "data-source-caret": start } },
@@ -72,7 +88,7 @@ export function previewWikilinks(source: string) {
     extensions.push(capture);
     if (source.includes("[[")) extensions.push({ transforms: [visit] });
   }
-  return { beforeGfm, links, markers };
+  return { beforeGfm, links, markers, render };
 }
 
 // Decoded fragments need their own source anchor. A matching literal in
@@ -83,7 +99,7 @@ function decodedText(text: Text, start: number): Element {
 
 /** Attach source coordinates to GFM's own checkboxes. No raw HTML is parsed. */
 export function enhancePreview(
-  source: string, highlight?: string, links = indexLinks(source), markers?: ReadonlyMap<number, number>,
+  source: string, highlight?: string, { links, markers, render } = previewWikilinks(source),
 ) {
   function visit(node: Element, item?: number, allowLinks = true) {
     if (node.position && /^(?:p|li|pre|h[1-6]|tr)$/.test(node.tagName)) {
@@ -91,6 +107,20 @@ export function enhancePreview(
       node.properties["data-source-end"] = sourceOffset(source, node.position.end.offset ?? source.length);
     }
     if (node.tagName === "code" || node.tagName === "pre") return;
+    // The reader replaces an image with its alt text. Never include the
+    // destination in the visible range, even if it repeats the same words.
+    if (node.tagName === "img") {
+      const alt = node.properties.alt;
+      if (typeof alt === "string" && alt && node.position) {
+        const start = sourceOffset(source, node.position.start.offset ?? 0) + 2;
+        if (source.startsWith(alt + "]", start)) {
+          node.properties["data-source-block"] = start;
+          node.properties["data-source-end"] = start + alt.length;
+        } else node.properties["data-source-caret"] = start;
+        node.children = [{ type: "text", value: alt }];
+      }
+      return;
+    }
     if (node.tagName === "a") allowLinks = false;
     if (node.tagName === "li") item = markers?.get(node.position?.start.offset ?? -1);
     if (node.tagName === "input" && node.properties.type === "checkbox" && item !== undefined) {
@@ -105,8 +135,7 @@ export function enhancePreview(
       const child = node.children[i];
       if (child.type === "element") visit(child, item, allowLinks);
       else if (child.type === "text") {
-        const parts = allowLinks && links.size && linkedText<Element>(child, source, links,
-          (link, original) => wikiButton(link, original, source), decodedText);
+        const parts = allowLinks && links.size && linkedText<Element>(child, source, links, render, decodedText);
         if (parts) node.children.splice(i, 1, ...parts);
         else if (child.position?.start.offset !== undefined) {
           const start = sourceOffset(source, child.position.start.offset);
