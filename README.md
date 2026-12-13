@@ -45,7 +45,7 @@ Press **?** on the canvas to open the shortcut guide. Choose the current Space a
 | Rearrange pins | **Auto place** arranges the visible pins by similarity. **⌘,** opens spacing controls for the current Space. Older settings remain the default until you adjust each Space. With at least two visible pins, changing pinned note distance also moves them. **Undo** or **⌘Z** restores both positions and the setting while the control is visible, even during movement. |
 | Archive or restore | Open a note and click Archive. Use **Undo** immediately or **⋯ → Archived notes** later. The Markdown stays in place. |
 
-The map fits visible cards until you pan, zoom or drag. Cards wrap at 40 characters and show up to ten lines. Hover or focus to see relationship threads. When zoomed out, pause over a card or focus it with the keyboard to read a full-size preview. Each floating note follows its strongest relevant pin. The **⋯** filters affect visibility. Hidden notes still keep their places and participate in gravity and search. A checklist starting with a task stays incomplete while any item remains open.
+The map fits visible cards until you pan, zoom or drag. Cards wrap at 40 characters and show up to ten lines. Hover or focus to see relationship threads. When zoomed out, pause over a card or focus it with the keyboard to read a full-size preview. Each floating note follows its strongest relevant pin. Drag a settled pin through open space to move its group together. When cards get close, Lattice adjusts their positions to make room. The **⋯** filters affect visibility. Hidden notes still keep their places and participate in gravity and search. A checklist starting with a task stays incomplete while any item remains open.
 
 Search combines language-model similarity with literal and keyword matches. A unique full title takes priority. A relevance score describes the ranking for this query. Search continues with literal matches while the engine warms up or rebuilds. Search and reading history stay in the current session. Archived notes have a separate view.
 
@@ -72,6 +72,6 @@ npm run test:browser
 (cd src-tauri && cargo test --locked && cargo check --locked && cargo fmt --check)
 ```
 
-Set `CHROMIUM_PATH` to reuse an existing compatible headless Chromium executable. The browser suite uses synthetic, isolated profiles on loopback. For a manual browser preview run `npm run dev`. That preview stores authored data in the browser’s local storage and caches vectors in IndexedDB.
+Set `CHROMIUM_PATH` to reuse an existing compatible headless Chromium executable. The browser suite uses synthetic, isolated profiles on loopback. For a manual browser preview run `npm run dev`. That preview stores authored data in the browser’s local storage and caches vectors in IndexedDB. Saving in the browser requires Web Locks or IndexedDB to coordinate tabs. If neither is available, the editor keeps your text open.
 
 See the [semantic engine and layout guide](docs/SEMANTIC_ENGINE.md), [retrieval evaluation](benchmarks/semantic/RESULTS.md), [title navigation study](benchmarks/navigation/README.md), [spatial benchmark](benchmarks/spatial/README.md) and [interaction measurements](benchmarks/performance/README.md).

@@ -57,6 +57,8 @@ For unquoted search, [`rankByRelevance`](../src/engine/lexicalSearch.ts) combine
 
 At the UI layer, [title navigation](../benchmarks/navigation/README.md) places a single unambiguous normalized full-title match first for an unquoted query. This also works in text mode. In ranked results only, an [interrupted first line](../benchmarks/navigation/prefixes/README.md) can also go first if the query ends mid-word, contains at least three letters or numbers, identifies one title and has no whole phrase match in the text, displayed aliases or Markdown. Ambiguous starts and CJK substrings keep their ranked order. The UI shows “Title” instead of a score. Neither lookup changes engine scores, pin gravity or link resolution.
 
+The [independent Unicode and alias tests](../benchmarks/canonical/blind/README.md) cover visible title ambiguity, phrasing across aliases and composed and decomposed Korean. Written cues use NFC before extracting character pairs. Authored Markdown keeps its original spelling.
+
 Document features live in a weak map keyed by note identity and checked against current source strings. Queries and query vectors never enter the persistent index. Search scans the current notes and sorts the results. No approximate nearest-neighbor database or remote reranker is involved.
 
 ## Graph and constellations
@@ -113,6 +115,8 @@ Solves of at least 300 cards at startup, or 100 cards during interaction, run in
 
 Each floating card chooses its strongest qualifying pin, if any. Even a tiny positive score difference determines the winner. A tie favors higher raw cosine, then the smaller ID. Pin coordinates do not affect ranking. Only the winner attracts the card. Other pins still provide clearance. Attractive springs between floating notes assigned to different pins are suppressed. For a card following a pin, each floating neighbor's attractive force scales by .5 divided by the number of floating neighbors.
 
+Dragging a settled pin records its original neighborhood. When the pin remains the same winner for its followers, the Space can translate that group together. It first checks that the swept area is clear of other cards, that no loose peer pulls across the boundary and that the move would not put a follower nearer a competing pin than its winner. Otherwise, it solves from the pre-drag positions so pointer detours do not rearrange the map. See [pin movement checks](../tests/movingPin.test.ts).
+
 For unit direction $(u_x,u_y)$ between two axis-aligned cards and gap $g$ (14 at default spacing), the required directional clearance is
 
 $$ b_{ij}=\min\left(\frac{(w_i+w_j)/2+g}{\max(|u_x|,.05)},\frac{(h_i+h_j)/2+g}{\max(|u_y|,.05)}\right). $$
@@ -137,8 +141,6 @@ At the end of a solve, a follower still blocked by another pin at twice its pref
 | Authored Markdown | Space directory, including legacy journals and individual documents | Browser storage scoped to the Space |
 | Authored layout | `lattice-layout.json` alongside Markdown | `localStorage` key starting with `lattice-layout:` |
 | Derived index | `semantic-cache-<hash>.json` in the app cache directory | IndexedDB `lattice-cache` / `semantic-cache`, with legacy local storage support |
-
-The [independent Unicode and alias tests](../benchmarks/canonical/blind/README.md) cover visible title ambiguity, phrasing across aliases and composed and decomposed Korean. Written cues use NFC before extracting character pairs. Authored Markdown keeps its original spelling.
 
 Back up both Markdown and layout. Layout version 1 preserves capture order, pin state and coordinates, timestamps, optional archive state and optional fingerprints and reservations for legacy scratchpad lines. [`layoutStore.ts`](../src/layoutStore.ts) bridges the frontend and [Tauri commands](../src-tauri/src/main.rs). Rebuilding the semantic cache does not rewrite Markdown or authored pins.
 
