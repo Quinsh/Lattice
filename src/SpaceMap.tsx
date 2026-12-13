@@ -24,7 +24,8 @@ import {
   type PhysicsEdge,
   type PhysicsOptions,
 } from "./engine/physics2d";
-import { BACKGROUND_LAYOUT_SIZE, settleLayout } from "./engine/settleLayout";
+import { BACKGROUND_LAYOUT_SIZE, INTERACTIVE_LAYOUT_SIZE, settleLayout } from "./engine/settleLayout";
+import { layoutMotion } from "./layoutMotion";
 import { RegionGlows, Threads } from "./MapRelations";
 import CardPeek, { type Inspection } from "./CardPeek";
 import { cardBounds, cardText, estimateCardDimensions, taskLabel } from "./cards";
@@ -230,7 +231,6 @@ export default function SpaceMap(p: MapProps) {
   ) | null>(null);
   const beforeAutoPlace = useRef<Map<string, PlanePos> | null>(null);
   const hasMountedRef = useRef<boolean>(false);
-  const simFrameRef = useRef<number>(0);
   const cancelJob = useRef<(() => void) | undefined>(undefined);
   const { arranging, onArranging: setArranging } = p;
   const pendingMotion = useRef<Set<string> | "all" | null>(null);
@@ -350,7 +350,6 @@ export default function SpaceMap(p: MapProps) {
   }, []);
 
   function stopMotion() {
-    cancelAnimationFrame(simFrameRef.current);
     cancelJob.current?.();
     cancelJob.current = undefined;
   }
@@ -418,16 +417,42 @@ export default function SpaceMap(p: MapProps) {
     }
   }
 
-  function startSimulation(
+  function settleCards(
     nodes: PhysicsCardNode[],
-    options: PhysicsOptions,
+    options: Omit<PhysicsOptions, "mode">,
+    animate: boolean,
     onAutoPlace?: (nodes: PhysicsCardNode[]) => void,
   ) {
-    if (options.mode !== "instant") return new SpaceSimulation(nodes, edges, options);
+    // Solve to the same destination at every refresh rate. Only a live
+    // pointer drag uses an open-ended, frame-by-frame physics simulation.
+    const done = (target: PhysicsCardNode[]) => {
+      cancelJob.current = undefined;
+      if (onAutoPlace) return onAutoPlace(target);
+      commitPositions(target, true);
+      if (animate) {
+        settleFadeTimerRef.current = window.setTimeout(() => setSettlingIds(new Set()), 1400);
+      }
+    };
+    const solved = (target: PhysicsCardNode[]) => {
+      const motion = animate && layoutMotion(nodes, target,
+        next => commitPositions(next, false), () => done(target));
+      if (!motion) return done(target);
+      const play = () => {
+        cancelJob.current = motion.pause;
+        motion.play();
+      };
+      if (!onAutoPlace) resumeMotion.current = play;
+      play();
+    };
 
-    const done = onAutoPlace ?? ((next: PhysicsCardNode[]) => commitPositions(next, true));
-    if (nodes.length < BACKGROUND_LAYOUT_SIZE) {
-      done(new SpaceSimulation(nodes, edges, options).settleAll());
+    const background = nodes.length >= (hasMountedRef.current ? INTERACTIVE_LAYOUT_SIZE : BACKGROUND_LAYOUT_SIZE);
+    if (!onAutoPlace && (animate || background)) {
+      pendingMotion.current = options.activeIds ?? "all";
+      if (!hasMountedRef.current) setArranging(true);
+      else commitPositions(nodes, false);
+    }
+    if (!background) {
+      solved(new SpaceSimulation(nodes, edges, options).settleAll());
       return;
     }
 
@@ -440,39 +465,11 @@ export default function SpaceMap(p: MapProps) {
       config.kingAutoPlace = { ...kings, kingEdges: kings.kingEdges.map(weight) };
     }
     const run = () => {
-      cancelJob.current = settleLayout({ nodes, edges: weights, options: config }, next => {
-        cancelJob.current = undefined;
-        done(next);
-      });
+      cancelJob.current = settleLayout({ nodes, edges: weights, options: config }, solved);
     };
-    if (!onAutoPlace) {
-      // A drag can interrupt this work. Escape should resume the previous
-      // solve from the same snapshot, without keeping its old worker alive.
-      pendingMotion.current = options.activeIds ?? "all";
-      resumeMotion.current = run;
-      if (!hasMountedRef.current) setArranging(true);
-    }
+    // A drag can interrupt the worker. Escape restarts the same solve.
+    if (!onAutoPlace) resumeMotion.current = run;
     run();
-  }
-
-  // Drags and Auto place temporarily take ownership of the frame loop.
-  // Cancelling restores the previous simulation as well as card positions.
-  function animateFloating(sim: SpaceSimulation) {
-    let lastFrameTime = performance.now();
-    const animate = (now: number) => {
-      const dtScale = Math.min(2, Math.max(.25, (now - lastFrameTime) / 16.667));
-      lastFrameTime = now;
-      sim.step(dtScale);
-      commitPositions(sim.nodes, sim.settled);
-      if (sim.settled) {
-        settleFadeTimerRef.current = window.setTimeout(() => setSettlingIds(new Set()), 1400);
-      } else simFrameRef.current = requestAnimationFrame(animate);
-    };
-    resumeMotion.current = () => {
-      lastFrameTime = performance.now();
-      simFrameRef.current = requestAnimationFrame(animate);
-    };
-    resumeMotion.current();
   }
 
   useEffect(() => {
@@ -653,20 +650,14 @@ export default function SpaceMap(p: MapProps) {
     }
     const instant = initial || deferMotion(p.allNotes.length) || (!changed.size && !pinsChanged);
     const distance = p.nodeDistance ?? 1;
-    const sim = startSimulation(physicsNodes, {
+    if (!instant) setSettlingIds(new Set(activeIds ?? changed));
+    settleCards(physicsNodes, {
       pinWinners: winners, nodeDistanceScale: distance, activeIds,
-      mode: instant ? "instant" : "space",
       repulsionRange: 90 * distance,
-      existingAnchor: instant ? .016 : .0003,
+      existingAnchor: .016,
       newAnchor: initial ? .016 : 0,
       maxTicks: initial ? 90 : undefined,
-    });
-    if (!sim) return;
-
-    pendingMotion.current = activeIds ?? "all";
-    setSettlingIds(new Set(activeIds ?? changed));
-    commitPositions(sim.nodes, false);
-    animateFloating(sim);
+    }, !instant);
   }, [p.notes, p.allNotes, edges, p.pinCandidates, p.emptySpace, p.layoutReadOnly, releasedGraph]);
 
   useLayoutEffect(() => {
@@ -741,9 +732,12 @@ export default function SpaceMap(p: MapProps) {
     };
 
     kingSimActiveRef.current = true;
-    const sim = startSimulation(physicsNodes, {
+    if (!instant) {
+      setActiveKingEdges(req.kingEdges);
+      setSettlingIds(new Set(p.notes.map(n => n.id)));
+    }
+    settleCards(physicsNodes, {
       pinCandidates: p.pinCandidates,
-      mode: instant ? "instant" : "space",
       nodeDistanceScale: p.nodeDistance ?? 1,
       repulsionRange: 90 * (p.nodeDistance ?? 1),
       kingAutoPlace: {
@@ -751,26 +745,7 @@ export default function SpaceMap(p: MapProps) {
         kingEdges: req.kingEdges,
         kingDistanceScale: req.kingDistance ?? p.kingDistance ?? 1,
       },
-    }, finalizeKingPlace);
-
-    if (!sim) return;
-    setActiveKingEdges(req.kingEdges);
-    setSettlingIds(new Set(p.notes.map((n) => n.id)));
-
-    let lastFrameTime = performance.now();
-    const animateKings = (now: number) => {
-      if (!kingSimActiveRef.current) return;
-      const dtScale = Math.min(2.0, Math.max(0.25, (now - lastFrameTime) / 16.667));
-      lastFrameTime = now;
-      sim.step(dtScale);
-      if (sim.settled) {
-        finalizeKingPlace(sim.nodes);
-        return;
-      }
-      commitPositions(sim.nodes, false);
-      simFrameRef.current = requestAnimationFrame(animateKings);
-    };
-    simFrameRef.current = requestAnimationFrame(animateKings);
+    }, !instant, finalizeKingPlace);
   }, [p.autoPlaceRequest]);
 
   useLayoutEffect(() => {
@@ -792,18 +767,12 @@ export default function SpaceMap(p: MapProps) {
     stopMotion();
     const physicsNodes = liveNodes();
     const instant = deferMotion(p.allNotes.length);
-    const sim = startSimulation(physicsNodes, {
+    settleCards(physicsNodes, {
       pinCandidates: p.pinCandidates,
-      mode: instant ? "instant" : "space",
       nodeDistanceScale: nextDist,
       repulsionRange: 90 * nextDist,
       rebalanceSpacing: true,
-    });
-
-    if (!sim) return;
-
-    pendingMotion.current = "all";
-    animateFloating(sim);
+    }, !instant);
   }, [p.nodeDistance]);
 
   const inspecting = draggingId || p.preview?.id || inspection?.id || p.selected;

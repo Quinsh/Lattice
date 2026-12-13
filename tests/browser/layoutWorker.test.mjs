@@ -140,3 +140,33 @@ it("does not apply a completed layout to a different Space", async t => {
   assert.equal(await cards.count(), 0);
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("lattice-days"))), files);
 });
+
+it("ignores a late animation target after a second keyboard pin", async t => {
+  const { page, cards, ready } = await large(t, "hold");
+  await page.waitForFunction(() => !!jobs[0]?.deliver);
+  await page.evaluate(() => jobs[0].deliver());
+  const before = await ready();
+  await page.waitForFunction(() => cacheWrites > 0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const toggle = async i => {
+    await cards.nth(i).focus();
+    await page.keyboard.press("p");
+    await page.keyboard.press("Escape");
+  };
+  await toggle(8);
+  await page.waitForFunction(() => !!jobs[1]?.deliver);
+  await toggle(11);
+  await page.waitForFunction(() => jobs[1].terminated && !!jobs[2]?.deliver);
+  // A browser can already have queued a reply when we terminate the worker.
+  await page.evaluate(() => jobs[1].deliver());
+  await page.waitForTimeout(550);
+  assert.deepEqual(await ready(), before);
+  await page.evaluate(() => { window.cacheWrites = 0; jobs[2].deliver(); });
+  await page.waitForFunction(() => cacheWrites > 0);
+  const after = await ready();
+  assert.notDeepEqual(after, before);
+  for (const i of [0, 1, 8, 11]) assert.equal(after[i], before[i]);
+  assert.equal(await page.locator(".glassnote.pinned").count(), 4);
+  await page.reload();
+  assert.deepEqual(await ready(), after);
+});

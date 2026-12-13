@@ -1,9 +1,10 @@
 import type { LayoutJob } from "./layoutWorker.ts";
 import { SpaceSimulation, type PhysicsCardNode } from "./physics2d.ts";
 
-// Subsequent frames of an animation have their own time step. Only instant
-// settlement uses this path, and only the final positions are published.
+// First open can amortize worker startup over a larger job. Once interactive,
+// prefer to keep input available even while rearranging a medium-sized map.
 export const BACKGROUND_LAYOUT_SIZE = 300;
+export const INTERACTIVE_LAYOUT_SIZE = 100;
 
 export function settleLayout(job: LayoutJob, publish: (nodes: PhysicsCardNode[]) => void) {
   let worker: Worker | undefined;

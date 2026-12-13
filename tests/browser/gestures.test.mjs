@@ -358,3 +358,33 @@ it("fades crowded inferred threads only at overview scale, leaving explicit link
   assert.equal(await opacity(),1);
   assert.equal(await page.locator(".threads line").count(),count + 1);
 });
+
+it("settles keyboard pins to the same clear layout with both motion preferences and after reload", async t => {
+  const texts = Array.from({ length: 38 }, (_, i) => "West " + (i + 1) + (i % 3 === 0 ? "\n\nA longer observation" : ""));
+  const pin = async preference => {
+    const { page, key, card } = await open(t, texts, [], preference);
+    await page.waitForFunction(() => window.writes.some(c => c.settledLayout));
+    const geometry = () => page.locator(".glassnote").evaluateAll(nodes => nodes.map(el => el.style.transform));
+    const before = await geometry();
+    await card(2).focus();
+    await key("p");
+    await key("Escape");
+    await page.waitForFunction(() => window.writes.some(c => c.settledLayout &&
+      c.settledLayout !== window.writes[0].settledLayout));
+    assert.equal(await page.locator(".glassnote.pinned").count(), 1);
+    const after = await geometry();
+    assert.notDeepEqual(before, after);
+    assert.equal(after[2], before[2]);
+    assert.equal(await page.locator(".glassnote").evaluateAll(nodes => {
+      const r = nodes.map(n => n.getBoundingClientRect());
+      return r.some((a, i) => r.slice(0, i).some(b =>
+        Math.min(a.right,b.right) > Math.max(a.left,b.left) &&
+        Math.min(a.bottom,b.bottom) > Math.max(a.top,b.top)));
+    }), false);
+    await page.reload();
+    await card(2).waitFor();
+    assert.deepEqual(await geometry(), after);
+    return after;
+  };
+  assert.deepEqual(await pin("no-preference"), await pin("reduce"));
+});
