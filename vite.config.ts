@@ -3,8 +3,10 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import tailwind from "@tailwindcss/vite";
+import { modelAssets } from "./scripts/model-assets.mjs";
 
 const require = createRequire(import.meta.url);
+const localModel = modelAssets("public");
 const runtime = "ort-wasm-simd-threaded.asyncify";
 const runtimeFile = (name: string) => require.resolve("onnxruntime-web/" + name);
 
@@ -13,6 +15,12 @@ const runtimeFile = (name: string) => require.resolve("onnxruntime-web/" + name)
 function localInference(): Plugin {
   return {
     name: "lattice-local-inference",
+    buildStart() {
+      if (localModel.unexpected.length) {
+        this.warn("MiniLM assets are missing or changed. Local fallback stays available. " +
+          "Run node scripts/download-model.mjs before building a neural bundle.");
+      }
+    },
     configureServer(server) {
       server.middlewares.use("/ort", (req, res, next) => {
         const name = req.url?.split("?")[0].slice(1);
@@ -41,6 +49,7 @@ function localInference(): Plugin {
 
 export default defineConfig({
   plugins: [tailwind(), localInference()],
+  define: { __LATTICE_MODEL_FINGERPRINT__: JSON.stringify(localModel.fingerprint) },
   optimizeDeps: { include: ["@huggingface/transformers"] },
   server: { port: 1420, strictPort: true },
   build: { copyPublicDir: false },

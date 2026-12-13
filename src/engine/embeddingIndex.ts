@@ -14,10 +14,16 @@ export type EmbeddingIndex = {
   settledLayout?: string;
 };
 
+// The app build includes a digest of its local weights and tokenizer. Standalone
+// Node clients with a supplied embedder rely on the explicit model revision.
+declare const __LATTICE_MODEL_FINGERPRINT__: string;
+const assetPrefix = typeof __LATTICE_MODEL_FINGERPRINT__ === "string"
+  ? __LATTICE_MODEL_FINGERPRINT__.slice(0, 24) + "-" : "";
+
 // Version the input recipe independently of the model. Older cache files
 // could contain neural and fallback vectors under a single model name.
 function inputHash(text: string) {
-  return "2-" + hashContent(text);
+  return "2-" + assetPrefix + hashContent(text);
 }
 
 // The embedding input is deliberately short. A link, heading or line break

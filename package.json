@@ -8,6 +8,7 @@
     "tauri": "tauri",
     "build:site": "vite build site --base=./",
     "test": "node --test tests/*.test.ts",
+    "check:offline": "node scripts/check-offline.mjs",
     "test:browser": "node --test tests/browser/*.test.mjs"
   },
   "license": "ISC",
