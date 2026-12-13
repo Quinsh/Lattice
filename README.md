@@ -28,7 +28,7 @@ The offline check verifies the MiniLM assets and both matching ONNX runtime file
 
 ## Capture and explore
 
-Press **?** on the canvas to open the shortcut guide. Choose the current Space at top left to switch notebooks or create another one.
+Press **?** on the canvas to open the shortcut guide. Choose the current Space at top left to switch notebooks or create another one. Selecting the same Space reloads its files. If your last Space is unavailable on launch, reconnect the folder and try again, or choose a different Space explicitly.
 
 | Action | How |
 | --- | --- |

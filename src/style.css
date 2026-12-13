@@ -136,7 +136,12 @@ dialog.modal::backdrop {
 .overlay p {
   margin: 12px 0;
 }
-.overlay button, .empty-location button, .workspace-notice button {
+.available-spaces {
+  margin-top: 14px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.overlay button:not(.space-result), .empty-location button, .workspace-notice button {
   border-radius: 6px;
   border: 1px solid var(--line);
   font-size: 12px;
@@ -342,6 +347,13 @@ header,
   text-align: left;
   padding: 5px 8px;
   border-radius: 4px;
+}
+.folder-error {
+  max-width: 28ch;
+  padding: 0 8px 4px;
+  line-height: 1.45;
+  color: #ffb4a4;
+  overflow-wrap: anywhere;
 }
 .filter input {
   accent-color: #a8b6e3;

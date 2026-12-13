@@ -53,6 +53,20 @@ export function Popover({ name, className, close, children }: {
   );
 }
 
+export function SpaceRows({ spaces, dir, busy, choose }: {
+  spaces: Space[]; dir?: string; busy: boolean; choose: (item: Space) => void;
+}) {
+  return spaces.map(item => (
+    <button className="result space-result" aria-current={item.dir === dir}
+      title={item.dir === dir ? item.name + " · Reload this Space" : item.name}
+      key={item.dir} disabled={busy} onClick={() => choose(item)}>
+      <Layers size={15} />
+      <span>{item.name}</span>
+      {item.dir === dir && <Check size={15} />}
+    </button>
+  ));
+}
+
 export function SpaceDialog({ root, dir, busy, error, folder, choose, close }: {
   root: string; dir: string; busy: boolean; error: string; folder: boolean;
   choose: (name: string, target?: Space) => void; close: () => void;
@@ -122,14 +136,7 @@ export function SpaceDialog({ root, dir, busy, error, folder, choose, close }: {
           </form>
           {(error || failure) && <p role="alert">{error || failure}</p>}
           {!spaces && !busy && <p role="status">Loading Spaces…</p>}
-          {spaces?.map(item => (
-            <button className="result space-result" aria-current={item.dir === dir}
-              key={item.dir} disabled={busy} onClick={() => choose("", item)}>
-              <Layers size={15} />
-              <span>{item.name}</span>
-              {item.dir === dir && <Check size={15} />}
-            </button>
-          ))}
+          {spaces && <SpaceRows spaces={spaces} dir={dir} busy={busy} choose={item => choose("", item)} />}
         </>
       )}
     </dialog>

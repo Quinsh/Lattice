@@ -25,7 +25,7 @@ import { createSpace, listSpaces, type Space } from "./spaces";
 import type { AtomicNote } from "./engine/semanticEngine";
 import { pinNote, unpinNote } from "./layoutStore";
 import { placementCurrent, type PlacementUndo, type SettledMap } from "./placementUndo";
-import { Popover, ReviewDialog, ShortcutDialog, SpaceDialog } from "./WorkspaceDialogs";
+import { Popover, ReviewDialog, ShortcutDialog, SpaceDialog, SpaceRows } from "./WorkspaceDialogs";
 import { newNoteId, type RecoveredDraft } from "./drafts";
 import { useDraftRecovery } from "./useDraftRecovery";
 import "./style.css";
@@ -72,7 +72,7 @@ function OpeningFolder({ choose, picking }: { choose: () => void; picking: boole
 function App() {
   const [root, setRoot] = useState(() => preferred("lattice-dir") || "");
   const [revision, setRevision] = useState<{ key: number; erased?: string }>({ key: 0 });
-  const [discovery, setDiscovery] = useState(0);
+  const [missing, setMissing] = useState<{ dir: string; choices: Space[] }>();
   const [current, setCurrent] = useState<Space | null>(null);
   const [error, setError] = useState("");
   const { picking, pick } = useFolderPicker(chooseRoot, setError);
@@ -92,36 +92,64 @@ function App() {
   }, []);
 
   useLayoutEffect(() => {
-    if (picking || error) return;
+    if (current || picking || error || missing) return;
     let active = true;
-    listSpaces(root, true).then((items) => {
+    const last = preferred(lastSpace);
+    // Only a first open may bootstrap the default folder. A missing Space
+    // must not redirect the next capture or draft recovery into the root.
+    const bootstrap = !root && last === null;
+    listSpaces(root, bootstrap).then((items) => {
       if (!active) return;
-      const last = preferred(lastSpace);
-      setCurrent(items.find((s) => s.dir === last) ?? items[0]);
+      const dir = last ?? root;
+      const next = items.find(s => s.dir === dir);
+      if (!next) return setMissing({ dir, choices: items });
+      if (isTauri() && bootstrap && preferred(lastSpace) === null) remember(lastSpace, dir);
+      setCurrent(next);
     }).catch((err) => {
-      if (active) setError(String(err));
+      if (active) setError(message(err) || "Couldn’t read the list of Spaces.");
     });
     return () => { active = false; };
-  }, [root, lastSpace, discovery, picking, error]);
+  }, [root, lastSpace, current, picking, error, missing]);
+
+  function selectSpace(next: Space) {
+    remember(lastSpace, next.dir);
+    setMissing(undefined);
+    setCurrent(next);
+  }
+
+  function retry() {
+    setError("");
+    setMissing(undefined);
+  }
 
   function chooseRoot(path: string) {
-    if (root === path) setDiscovery(n => n + 1);
     remember("lattice-dir", path);
     setCurrent(null);
-    setError("");
+    retry();
     setRoot(path);
   }
 
-  if (error) return (
-    <div className="overlay">
-      <div className="modal panel">
-        <h2>Couldn’t open your notes folder</h2>
-        <p role="alert">{error}</p>
-        <button disabled={picking} onClick={() => { setError(""); setDiscovery(n => n + 1); }}>Try again</button>
-        {isTauri() && <button disabled={picking} onClick={pick}>Choose notes folder…</button>}
-      </div>
-    </div>
-  );
+  if (error || missing) {
+    const name = isTauri() && missing?.dir.split("/").pop();
+    return (
+      <main className="overlay">
+        <section className="modal panel" role="alertdialog" aria-labelledby="opening-title" aria-describedby="opening-detail">
+          <h2 id="opening-title">{missing
+            ? (name ? "“" + name + "”" : "Your last Space") + " is unavailable"
+            : "Couldn’t open your notes folder"}</h2>
+          <p id="opening-detail">{!missing ? error : isTauri()
+            ? "Check the folder in Finder or open a Space below."
+            : "Try again or open a Space below."}</p>
+          {missing && error && <p role="alert">{error}</p>}
+          <button autoFocus disabled={picking} onClick={retry}>Try again</button>
+          {isTauri() && <button disabled={picking} onClick={pick}>Choose notes folder…</button>}
+          {missing && <div className="available-spaces">
+            <SpaceRows spaces={missing.choices} busy={picking} choose={selectSpace} />
+          </div>}
+        </section>
+      </main>
+    );
+  }
   if (!current || picking) return <OpeningFolder key={root} choose={pick} picking={picking} />;
 
   return (
@@ -132,10 +160,7 @@ function App() {
       root={root}
       space={current}
       chooseRoot={chooseRoot}
-      selectSpace={(next) => {
-        remember(lastSpace, next.dir);
-        setCurrent(next);
-      }}
+      selectSpace={selectSpace}
     />
   );
 }
@@ -189,7 +214,8 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
   const [erasing, setErasing] = useState(false);
   const [eraseError, setEraseError] = useState("");
   const [changingSpace, setSwitching] = useState(false);
-  const { picking, pick: chooseFolder } = useFolderPicker(chooseRoot, notify, async () => {
+  const [folderError, setFolderError] = useState("");
+  const { picking, pick: chooseFolder } = useFolderPicker(chooseRoot, setFolderError, async () => {
     cancelAutoPlace();
     await flushWrites();
   });
@@ -452,6 +478,7 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
       await flushWrites();
       const next = target ?? await createSpace(root, spaceName, { dir, opened: session.folderIdentity });
       selectSpace(next);
+      if (next.dir === dir) reloadSpace();
       setPop("");
     } catch (err) {
       setSpaceError(message(err));
@@ -497,6 +524,7 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
   function folder() {
     if (switching) return;
     if (!isTauri()) return setPop("folder");
+    setFolderError("");
     void chooseFolder();
   }
 
@@ -513,6 +541,7 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
     } finally { setSwitching(false); }
   }
 
+  const folderAlert = folderError && <p role="alert" className="folder-error">{folderError}</p>;
   const autoPlaceDisabled = !canPlace || arranging || autoPlacing || !!pendingPlacement;
   function placePins() {
     setPop("");
@@ -613,7 +642,7 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
               aria-label="Workspace options"
               aria-expanded={pop === "options"}
               className="more"
-              onClick={() => toggle("options")}
+              onClick={() => { setFolderError(""); toggle("options"); }}
             >
               <Ellipsis size={18} />
             </button>
@@ -666,6 +695,7 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
                     <span>{loadError}</span>
                     <button onClick={() => reloadSpace()}>Try again</button>
                     {isTauri() && <button onClick={folder}>Choose notes folder…</button>}
+                    {!optionsOpen && folderAlert}
                   </> : !ready ? "Opening Space…" : all.length ? <>
                     <strong>{arranging ? "Arranging" : "Organizing"} {all.length} {all.length === 1 ? "note" : "notes"}…</strong>
                     <span>{index.progress ? `Indexing locally · ${index.progress}` : "You can write or search while the map loads."}</span>
@@ -700,6 +730,7 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
                       Original scratchpad lines ({originals.length})
                     </button>}
                     <button onClick={folder}>Choose notes folder…</button>
+                    {folderAlert}
                     <button onClick={reload}>{isTauri() ? "Reload from disk" : "Reload Space"}</button>
                     <button
                       onClick={() => {

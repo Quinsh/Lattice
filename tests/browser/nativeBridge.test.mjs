@@ -25,7 +25,7 @@ function installHost({ gate }) {
   const callbacks = [];
   const gates = {};
   const host = window.host = {
-    folders, calls: [], closed: 0, release: {},
+    folders, calls: [], closed: 0, release: {}, discovery: [],
     hold(command) {
       gates[command] = new Promise(resolve => {
         host.release[command] = () => { delete gates[command]; resolve(); };
@@ -47,7 +47,9 @@ function installHost({ gate }) {
           return 1;
         case "plugin:window|destroy": host.closed++; return;
         case "plugin:dialog|open": return host.cancel ? null : "/temp/base";
-        case "list_spaces": return [["Other", "/temp/other"]];
+        case "list_spaces":
+          host.discovery.push(args);
+          return host.spaces ?? [["Other", "/temp/other"]];
         case "create_space": {
           host.creation = args;
           if (!folders[args.activeDir] || args.opened !== folders[args.activeDir].identity) {
@@ -615,6 +617,99 @@ it("reviews a deliberately kept Undo even when the old in-memory text is identic
   const files = await page.evaluate(() => host.folders[""].files);
   assert.equal(files[id],"Changed elsewhere");
   assert.deepEqual(Object.values(files).sort(),["Changed elsewhere","Starter"]);
+});
+
+it("only bootstraps the default notes folder on the first successful discovery", async t => {
+  const {page, capture} = await open(t);
+  await capture.waitFor();
+  assert.equal(await page.evaluate(() => host.discovery[0].bootstrap), true);
+  await page.reload();
+  await capture.waitFor();
+  assert.equal(await page.evaluate(() => host.discovery[0].bootstrap), false);
+});
+
+it("holds capture when the remembered Space is missing and retries discovery without bootstrapping a directory", async t => {
+  const remembered = "/temp/Spaces/Seminar";
+  const {page, button, call, capture, field} = await open(t, {records: {"lattice-current-space:": remembered}});
+  await call("list_spaces");
+  await page.getByRole("heading", {name:/Seminar.*unavailable/}).waitFor();
+  const current = () => page.evaluate(() => localStorage.getItem("lattice-current-space:"));
+  assert.equal(await current(), remembered);
+  assert.equal(await page.evaluate(() => host.discovery[0].bootstrap), false);
+  await page.keyboard.press("Meta+n");
+  assert.equal(await field.count(), 0);
+  assert.equal(await capture.count(), 0);
+  assert.equal(await page.evaluate(() => host.calls.includes("read_space")), false);
+
+  // A panel cancellation is not a choice to start writing in a different Space.
+  await page.evaluate(() => { host.cancel = true; });
+  await button("Choose notes folder…").click();
+  await call("plugin:dialog|open");
+  await button("Try again").waitFor();
+  assert.equal(await current(), remembered);
+  await page.evaluate(dir => {
+    host.spaces = [["Seminar", dir]];
+    host.folders[dir] = host.folders["/temp/other"];
+  }, remembered);
+  await button("Try again").press("Enter");
+  await page.locator(".space-picker").filter({hasText:"Seminar"}).waitFor();
+  await page.locator(".glassnote").getByText("Other Space").waitFor();
+  assert.equal(await field.count(), 0);
+  assert.equal(await current(), remembered);
+  assert.equal(await page.evaluate(() => host.calls.filter(cmd => cmd === "read_space").length), 1);
+  assert.equal(await page.evaluate(() => host.folders[""].layout), null);
+});
+
+it("opens a different Space from startup recovery only after an explicit choice", async t => {
+  const records = {"lattice-current-space:": "/temp/Spaces/Unavailable"};
+  const {page, button, capture, field} = await open(t, {records});
+  await button("Try again").click();
+  await page.waitForFunction(() => host.calls.filter(name => name === "list_spaces").length === 2);
+  await button("Other").click();
+  await capture.waitFor();
+  await page.keyboard.press("Meta+n");
+  await field.fill("Saved in Other");
+  await page.keyboard.press("Shift+Enter");
+  await field.waitFor({state:"detached"});
+  assert.equal(await page.evaluate(() => localStorage.getItem("lattice-current-space:")), "/temp/other");
+  assert.deepEqual(await page.evaluate(() => Object.values(host.folders[""].files)), ["Starter"]);
+  assert.deepEqual(await page.evaluate(() => Object.values(host.folders["/temp/other"].files)), ["Other Space", "Saved in Other"]);
+  await page.reload();
+  await page.locator(".space-picker").filter({hasText:"Other"}).waitFor();
+  await page.locator(".glassnote").getByText("Other Space").waitFor();
+});
+
+it("shows a folder chooser error in Workspace options and leaves it ready to retry", async t => {
+  const {page, button, capture} = await open(t);
+  await capture.waitFor();
+  await page.evaluate(() => { host.failure = "plugin:dialog|open"; });
+  await button("Workspace options").click();
+  const choose = button("Choose notes folder…");
+  await choose.click();
+  const options = page.getByRole("dialog", {name:"Workspace options"});
+  const alert = options.getByRole("alert");
+  await alert.filter({hasText:"Read-only file system"}).waitFor();
+  assert.ok(await choose.evaluate(el => el === document.activeElement));
+  assert.equal(await page.evaluate(() => localStorage.getItem("lattice-dir")), null);
+  await page.evaluate(() => { host.failure = undefined; host.cancel = true; });
+  await choose.click();
+  await alert.waitFor({state:"hidden"});
+  assert.ok(await options.isVisible());
+  await page.evaluate(() => { host.cancel = false; });
+  await choose.click();
+  await options.waitFor({state:"hidden"});
+  assert.equal(await page.evaluate(() => localStorage.getItem("lattice-dir")), "/temp/base");
+});
+
+it("reopens the current Space from the picker to review changes made outside Lattice", async t => {
+  const {page, capture} = await open(t);
+  await capture.waitFor();
+  await page.locator(".glassnote").getByText("Starter").waitFor();
+  await page.evaluate(() => { host.folders[""].files["2026-12-12@abc"] = "External revision"; });
+  await page.locator(".space-picker").click();
+  await page.locator('.space-result[aria-current="true"]').click();
+  await page.locator(".glassnote").getByText("External revision").waitFor();
+  assert.equal(await page.evaluate(() => host.calls.filter(name => name === "read_space").length), 2);
 });
 
 it("keeps a pending folder panel exclusive and restores focus on cancellation", async t => {
