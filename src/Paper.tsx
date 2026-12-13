@@ -422,6 +422,8 @@ export default function Paper({
               ? "This draft belongs to another folder previously at this path. Saving adds a separate copy to this Space."
               : recovery.changed
               ? "Draft recovered. The original changed, moved or was archived. This will save as a new note."
+              : recovery.alternatePath
+              ? "Draft recovered from another path to this folder. Review your changes before saving."
               : "Draft recovered. Review your changes before saving."}
           </p>
         )}

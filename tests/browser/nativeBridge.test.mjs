@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { after, before, it } from "node:test";
+import { chromium } from "playwright";
+import { preview } from "vite";
+
+let server, origin, browser;
+before(async () => {
+  server = await preview({ configFile: false, logLevel: "error", preview: { host: "127.0.0.1", port: 0 } });
+  origin = new URL(server.resolvedUrls.local[0]).origin;
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+});
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+// Only the desktop IPC boundary is simulated. Keep the real React app,
+// storage events, Web Locks and Space lifecycle in a disposable profile.
+function installHost({ gate }) {
+  window.Worker = undefined;
+  window.isTauri = true;
+  const make = (title, identity) => ({ files: { "2026-12-12@abc": title }, identity, layout: null });
+  const base = make("Starter", "1:101");
+  const folders = { "": base, "/temp/base": base, "/temp/other": make("Other Space", "1:102") };
+  const callbacks = [];
+  const gates = {};
+  const host = window.host = {
+    folders, calls: [], closed: 0, release: {},
+    hold(command) {
+      gates[command] = new Promise(resolve => {
+        host.release[command] = () => { delete gates[command]; resolve(); };
+      });
+    },
+  };
+  if (gate) host.hold(gate);
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: "main" } },
+    transformCallback(handler) { return callbacks.push(handler) - 1; },
+    async invoke(command, args = {}) {
+      host.calls.push(command);
+      if (gates[command]) await gates[command];
+      const f = folders[args.dir];
+      switch (command) {
+        case "plugin:event|listen":
+          host.quit = () => callbacks[args.handler]({ event: "tauri://close-requested", id: 1 });
+          return 1;
+        case "plugin:window|destroy": host.closed++; return;
+        case "plugin:dialog|open": return "/temp/base";
+        case "list_spaces": return [["Other", "/temp/other"]];
+        case "read_space": return [{ ...f.files }, [], f.identity, f.layout, null];
+        case "write_day":
+          if (args.opened !== f.identity || (f.files[args.date] ?? null) !== args.expected) throw Error("Stale");
+          f.files[args.date] = args.body;
+          return;
+        case "write_layout":
+          if (args.opened !== f.identity || f.layout !== args.expectedRaw) throw Error("Layout changed");
+          f.layout = args.body;
+          return;
+        case "read_semantic_cache": return null;
+        case "write_semantic_cache": case "clear_semantic_cache": return;
+        default: throw Error("Unexpected command " + command);
+      }
+    },
+  };
+}
+
+async function open(t, { gate, records = {} } = {}) {
+  const context = await browser.newContext({
+    serviceWorkers: "block", reducedMotion: "reduce", viewport: { width: 850, height: 560 },
+    storageState: { cookies: [], origins: [{ origin, localStorage:
+      Object.entries(records).map(([name, value]) => ({ name, value })) }] },
+  });
+  const errors = [];
+  await context.route("**/*", route => {
+    if (new URL(route.request().url()).origin === origin) return route.continue();
+    errors.push("Unexpected external request");
+    return route.abort();
+  });
+  t.after(async () => {
+    await context.close();
+    assert.deepEqual(errors, []);
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  page.on("pageerror", error => errors.push(error.message));
+  await page.addInitScript(installHost, { gate });
+  await page.goto(origin);
+  const button = name => page.getByRole("button", { name, exact: true });
+  const call = name => page.waitForFunction(name => window.host.calls.includes(name), name);
+  const release = name => page.evaluate(name => window.host.release[name](), name);
+  const capture = page.locator(".capture:enabled");
+  return { page, button, call, release, capture, field: page.locator("textarea") };
+}
+
+it("offers a draft at the default folder's full path only on explicit review of the same directory", async t => {
+  const key = 'lattice-draft:v1:"":old';
+  const record = folder => JSON.stringify({ id: "2026-12-12@def", baseHash: null, text: "From " + folder, folder, updated: 7 });
+  const foreign = 'lattice-draft:v1:"/temp/outside":new';
+  const { page, field, button, capture } = await open(t, { records: {
+    "lattice-dir": "/temp/other", [key]: record("1:101"), [foreign]: record("1:103"),
+  } });
+  await capture.waitFor();
+  await button("Workspace options").click();
+  assert.equal(await page.getByRole("button", { name: /Review next draft/ }).count(), 0);
+  await button("Choose notes folder…").click();
+  await button("Review next draft").waitFor();
+  assert.equal(await field.count(), 0);
+  await button("Review next draft").click();
+  assert.equal(await field.inputValue(), "From 1:101");
+  await page.getByText(/another path to this folder/).waitFor();
+  await page.keyboard.press("Shift+Enter");
+  await field.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(k => localStorage.getItem(k), key), null);
+  assert.equal(await page.evaluate(k => localStorage.getItem(k), foreign), record("1:103"));
+  assert.equal(await page.evaluate(() => host.folders[""].files["2026-12-12@def"]), "From 1:101");
+});
+
+it("vetoes Quit during an authored write and preserves later edits", async t => {
+  const { page, call, release, field, capture } = await open(t, { gate: "write_day" });
+  await capture.waitFor();
+  await page.keyboard.press("Meta+n");
+  await field.fill("Written");
+  await page.keyboard.press("Meta+s");
+  await call("write_day");
+  await page.evaluate(() => host.quit());
+  assert.equal(await page.evaluate(() => host.closed), 0);
+  await page.keyboard.insertText(" and pending");
+  await release("write_day");
+  await page.getByText("Unsaved changes", { exact: true }).waitFor();
+  assert.equal(await field.inputValue(), "Written and pending");
+  assert.ok(await page.evaluate(() => Object.values(host.folders[""].files).includes("Written")));
+  assert.ok(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("lattice-draft:") &&
+    JSON.parse(localStorage.getItem(k)).text === "Written and pending")));
+  await page.evaluate(() => host.quit());
+  assert.equal(await page.evaluate(() => host.closed), 1);
+});

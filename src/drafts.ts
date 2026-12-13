@@ -10,15 +10,16 @@ type Draft = {
   text: string;
   updated: number;
 };
-type Recovery = { key: string; raw: string; draft: Draft; differentFolder: boolean };
+type Recovery = { key: string; raw: string; draft: Draft; differentFolder: boolean; alternatePath: boolean };
 type DraftScan = { occupied?: ReadonlySet<string>; source?: "fresh" | "session"; folder?: string };
 
 export const newNoteId = () => day() + "@" + crypto.randomUUID();
-const prefix = (dir: string) => "lattice-draft:v1:" + JSON.stringify(dir) + ":";
+const draftPrefix = "lattice-draft:v1:";
+const prefix = (dir: string) => draftPrefix + JSON.stringify(dir) + ":";
 
 // A recovery record belongs to an open editor until that editor goes away.
 // Browser-managed locks disappear after a crash and need no expiry timestamp.
-export async function occupiedDrafts(dir: string) {
+export async function occupiedDrafts(dir: string, folder?: string) {
   const occupied = new Set<string>();
   if (typeof window === "undefined") return occupied;
   let timer: number | undefined;
@@ -29,7 +30,7 @@ export async function occupiedDrafts(dir: string) {
       new Promise<undefined>(resolve => { timer = window.setTimeout(resolve, 300); }),
     ]);
     for (const { name } of locks?.held ?? []) {
-      if (name?.startsWith(prefix(dir))) occupied.add(name);
+      if (name?.startsWith(folder ? draftPrefix : prefix(dir))) occupied.add(name);
     }
   } catch { /* The storage listener below also covers unavailable Web Locks. */ }
   finally { clearTimeout(timer); }
@@ -175,16 +176,21 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
                           { occupied, source = "fresh", folder }: DraftScan = {}) {
   const start = prefix(dir);
   let newest: Recovery | undefined;
+  let priority = 3;
   let count = 0;
   let byId: Map<string, string | undefined> | undefined;
   // Removing a completed write can reorder the browser's remaining keys.
   const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
   for (const key of keys) {
-    if (!key?.startsWith(start) || occupied?.has(key)) continue;
+    if (!key?.startsWith(folder ? draftPrefix : start) || occupied?.has(key)) continue;
+    const alternatePath = !key.startsWith(start);
     const raw = localStorage.getItem(key);
     if (!raw) continue;
     try {
       const draft = parseAuthoredJson(raw) as Draft;
+      // A Mac folder selected by its absolute path can be the same default
+      // Space previously addressed by "". Never cross paths on name alone.
+      if (alternatePath && draft?.folder !== folder) continue;
       if (!draft || typeof draft.text !== "string" || !draft.text.trim() ||
           typeof draft.id !== "string" || !draft.id ||
           (draft.folder !== undefined && typeof draft.folder !== "string") ||
@@ -198,13 +204,14 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
         // A successful write may have reached disk just before a crash.
         // Only prune against a fresh load. A later scan of this session
         // could have a stale copy of a note edited in a different window.
-        if (source === "fresh" && localStorage.getItem(key) === raw) localStorage.removeItem(key);
+        if (!alternatePath && source === "fresh" && localStorage.getItem(key) === raw) localStorage.removeItem(key);
         continue;
       }
       ++count;
-      if (!newest || (newest.differentFolder && !differentFolder) ||
-          (newest.differentFolder === differentFolder && draft.updated > newest.draft.updated)) {
-        newest = { key, raw, draft, differentFolder };
+      const rank = differentFolder ? 2 : alternatePath ? 1 : 0;
+      if (!newest || rank < priority || (rank === priority && draft.updated > newest.draft.updated)) {
+        newest = { key, raw, draft, differentFolder, alternatePath };
+        priority = rank;
       }
     } catch {
       // Preserve malformed records for manual recovery.
@@ -220,7 +227,8 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
     draft.baseHash !== (current === undefined ? null : hashContent(current));
   const id = changed ? newNoteId() : draft.id;
   return {
-    id, text: draft.text, changed, differentFolder: newest.differentFolder, remaining: count - 1,
+    id, text: draft.text, changed, differentFolder: newest.differentFolder,
+    alternatePath: newest.alternatePath, remaining: count - 1,
     backup: new DraftBackup(dir, id, changed ? undefined : current, folder, newest),
   };
 }

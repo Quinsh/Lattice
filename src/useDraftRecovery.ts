@@ -28,13 +28,13 @@ export function useDraftRecovery({
     const current = () => generation.current === token && !eraseStarted.current;
     const launch = reason === "launch";
     try {
-      const occupied = await occupiedDrafts(session.dir);
+      const occupied = await occupiedDrafts(session.dir, session.folderIdentity);
       if (!current()) return;
       const { notes, layout } = session.snapshot();
       const next = findDraft(session.dir, notes, layout, {
         occupied, source: launch ? "fresh" : "session", folder: session.folderIdentity,
       });
-      const automatic = launch && !next?.differentFolder && !afterErase && !pop && !switching;
+      const automatic = launch && !next?.differentFolder && !next?.alternatePath && !afterErase && !pop && !switching;
       if (next && (automatic || reason === "review")) {
         const claimed = await next.backup.claim();
         if (!current()) {

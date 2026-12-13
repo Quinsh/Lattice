@@ -172,3 +172,28 @@ it("prefers drafts from the active folder over a newer mismatched capture", () =
   assert.equal(old.differentFolder, false);
   old.backup.clear();
 });
+
+it("finds a native folder by identity after it is explicitly selected or renamed", () => {
+  const scope = { folder: "12:1983" };
+  const original = parse({ [id]: "Base" });
+  const alias = "/temporary/Sample";
+  const d = new DraftBackup("", id, "Base", scope.folder);
+  d.store("Started in the default folder");
+  const lock = [...map].find(([key, raw]) => key.startsWith('lattice-draft:v1:"":') && raw.includes(scope.folder))![0];
+  assert.equal(findDraft(alias, original, undefined, { folder: "12:1984" }), undefined);
+  assert.equal(findDraft(alias, original), undefined);
+  assert.equal(findDraft(alias, original, undefined, { ...scope, occupied: new Set([lock]) }), undefined);
+  const candidate = findDraft(alias, original, undefined, scope)!;
+  assert.equal(candidate.alternatePath, true);
+  assert.equal(candidate.differentFolder, false);
+  assert.equal(candidate.changed, false);
+  assert.equal(candidate.id, id);
+  assert.equal(candidate.text, "Started in the default folder");
+  const direct = new DraftBackup(alias, id, "Base", scope.folder);
+  direct.store("Here first");
+  assert.equal(findDraft(alias, original, undefined, scope)?.text, "Here first");
+  direct.clear();
+  assert.equal(findDraft(alias, parse({ [id]: "New revision" }), undefined, scope)?.changed, true);
+  assert.ok(candidate.backup.clear());
+  assert.equal(map.has(lock), false);
+});
