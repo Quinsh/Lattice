@@ -1,3 +1,4 @@
+import { markSearchHit } from "./markSearchHit.ts";
 import { isChecked, task } from "./markdownTasks.ts";
 import type { Element, Root } from "hast";
 import type { Link, Nodes } from "mdast";
@@ -6,10 +7,6 @@ import type { Processor } from "unified";
 import { linkedText, parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
 
 export { authoredText, editorText } from "./lineEndings.ts";
-
-export function literalPattern(text: string) {
-  return new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
-}
 
 // Never let Markdown choose a custom protocol, include credentials, supply
 // email headers, or navigate the local WebView. The destination is confirmed
@@ -91,25 +88,6 @@ export function enhancePreview(source: string, highlight?: string, links = index
   }
   return (root: Root) => {
     for (const node of root.children) if (node.type === "element") visit(node);
-    if (highlight) markFirstHit(root, literalPattern(highlight));
+    if (highlight) markSearchHit(root, source, highlight);
   };
-}
-
-// Mark one rendered occurrence, including code and link labels. Never guess
-// a text offset for a semantic-only hit or a hidden Markdown destination.
-function markFirstHit(node: Root | Element, pattern: RegExp): boolean {
-  for (const [i, child] of node.children.entries()) {
-    if (child.type === "element" && markFirstHit(child, pattern)) return true;
-    if (child.type !== "text") continue;
-    const match = pattern.exec(child.value);
-    if (!match) continue;
-    node.children.splice(i, 1,
-      { type: "text", value: child.value.slice(0, match.index) },
-      { type: "element", tagName: "mark", properties: { "data-source-start": child.position?.start.offset },
-        children: [{ type: "text", value: match[0] }] },
-      { type: "text", value: child.value.slice(match.index + match[0].length) },
-    );
-    return true;
-  }
-  return false;
 }

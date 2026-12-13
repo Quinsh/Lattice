@@ -7,7 +7,8 @@ import { DraftBackup, type RecoveredDraft } from "./drafts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types";
 import type { LinkIndex } from "./linkCompletion";
 import { useLinkCompletion } from "./useLinkCompletion";
-import { authoredText, editorText, literalPattern } from "./editorMarkdown";
+import { authoredText, editorText } from "./lineEndings";
+import { textRange } from "./textRange";
 import { firstTask, footerTask, toggleTask } from "./markdownTasks";
 import NotePreview from "./NotePreview";
 import { applyEdit, emphasis, listReturn } from "./writing";
@@ -40,11 +41,15 @@ type Selection = {
   start: number; end: number; direction: "forward" | "backward" | "none"; top: number;
 };
 
-function revealMatch(field: HTMLTextAreaElement, query: string, from: number) {
-  const hit = literalPattern(query).exec(field.value.slice(from));
-  if (!hit) return;
-  const start = from + hit.index;
-  const end = start + hit[0].length;
+function revealMatch(field: HTMLTextAreaElement, query: string, renderedStart?: number) {
+  const from = renderedStart ?? 0;
+  const hit = textRange(field.value.slice(from), query);
+  // For a phrase interrupted by markup, leave a caret at the first word.
+  // Selecting half a formatting delimiter would damage the Markdown on type.
+  if (!hit && renderedStart === undefined) return;
+  const exact = hit && (renderedStart === undefined || hit.start === 0);
+  const start = exact ? from + hit.start : from;
+  const end = exact ? from + hit.end : from;
   field.setSelectionRange(start, end);
   if (field.scrollHeight <= field.clientHeight) return;
   // Textareas don't expose selection geometry. Measure the wrapped prefix
@@ -94,7 +99,7 @@ export default function Paper({
   const previewChecks = useRef<{ at: number; insert: string }[]>([]);
   const preview = useRef<HTMLElement>(null);
   const previewScroll = useRef(reading.scroll);
-  const matchFrom = useRef(0);
+  const matchFrom = useRef<number | undefined>(undefined);
   const currentScroll = () => preview.current?.scrollTop ?? previewScroll.current ?? 0;
   const highlight = reading.query && searchQuery(reading.query).text;
   const backLabel = reading.query !== undefined ? "Back to results" : "Back";
@@ -152,8 +157,8 @@ export default function Paper({
       if (article) {
         const mark = article.querySelector("mark");
         // Prefer the rendered match over an earlier hidden link destination.
-        const offset = Number(mark?.dataset.sourceStart ?? 0);
-        matchFrom.current = editorText(draft.slice(0, offset)).length;
+        matchFrom.current = mark
+          ? editorText(draft.slice(0, Number(mark.dataset.sourceStart))).length : undefined;
         if (previewScroll.current !== undefined) article.scrollTop = previewScroll.current;
         else mark?.scrollIntoView({ block: "center", inline: "nearest" });
       }

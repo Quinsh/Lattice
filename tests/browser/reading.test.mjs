@@ -170,3 +170,40 @@ it("opens bracketed addresses locally while preserving examples and external con
   await key("Meta+e");
   assert.equal(await field.inputValue(), source);
 });
+
+it("follows visible tail phrases across Unicode, line breaks, emphasis and aliases without selecting hidden syntax", async t => {
+  const intro = "Earlier lines 📎\r\n".repeat(70) + "\r\n";
+  const cases = [
+    ["café", "cafe\u0301", "cafe\u0301"],
+    ["Project Aurora", "Project **Aurora**", ""],
+    ["Alpha Beta", "Alpha\r\nBeta", "Alpha\nBeta"],
+    ["near Daily task", "near [[2026-12-01@2|Daily]] task", ""],
+    ["Korea 서울", "Korea " + "서울".normalize("NFD"), "Korea " + "서울".normalize("NFD")],
+  ];
+  const source = intro + cases.map(([, line]) => line).join("\r\n\r\n");
+  const { page, field, card, key } = await open(t, { [first]: source, "2026-12-01@2": "# Daybook" });
+  await card.waitFor();
+  for (const [query, line, selection] of cases) {
+    await key("Meta+f");
+    await page.getByRole("combobox").fill('"' + query + '"');
+    await key("Enter");
+    const reader = page.locator(".paper-text");
+    await reader.waitFor();
+    const hit = await reader.evaluate(el => {
+      const marks = [...el.querySelectorAll("mark")];
+      const view = el.getBoundingClientRect(), m = marks[0]?.getBoundingClientRect();
+      return {
+        visible: m && m.top >= view.top && m.bottom <= view.bottom,
+        text: marks.map(el => el.textContent).join("").replace(/\s+/g, " ").normalize(),
+      };
+    });
+    assert.deepEqual(hit, { visible: true, text: query });
+    await key("Meta+e");
+    await field.waitFor();
+    assert.deepEqual(await field.evaluate(el => ({
+      start: el.selectionStart, selection: el.value.slice(el.selectionStart, el.selectionEnd), scrolled: el.scrollTop > 0,
+    })), { start: source.replaceAll("\r\n", "\n").indexOf(line.replaceAll("\r\n", "\n")), selection, scrolled: true });
+    await key("Escape");
+    await field.waitFor({ state: "detached" });
+  }
+});

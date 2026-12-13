@@ -1,3 +1,4 @@
+import { textRange } from "./textRange.ts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
 
 export type SearchMatch = { note: AtomicNote; score?: number; direct?: boolean };
@@ -51,31 +52,30 @@ export function textMatches(notes: readonly AtomicNote[], query: string) {
 // Show context around a literal hit, including identifiers near the end of
 // long documents. Use the actual matched range rather than lowercased offsets.
 export function excerptParts(note: AtomicNote, query: string) {
-  const q = query.slice(0, 2048).trim().normalize();
-  const pattern = q && new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
+  const q = query.slice(0, 2048).trim();
   let text = (note.previewText ?? note.text).replace(/\s+/g, " ").normalize();
-  let hit = pattern ? pattern.exec(text) : null;
-  if (!hit && pattern && note.markdown) {
+  let hit = textRange(text, q);
+  if (!hit && q && note.markdown) {
     const markdown = note.markdown.normalize().replace(/\s+/g, " ");
-    hit = pattern.exec(markdown);
+    hit = textRange(markdown, q);
     if (hit) text = markdown;
   }
   // The two-line result row can clip a late highlight well before the end
   // of the 136-character excerpt, especially when it also shows a score.
   const shortNote = 64;
   let left = 0;
-  if (hit && text.length > shortNote && hit.index > 32) {
+  if (hit && text.length > shortNote && hit.start > 32) {
     // Prefer a whole word in the leading context. Keep the window bounded
     // for long identifiers and writing systems without spaces.
-    const start = hit.index - 32;
-    const boundary = text.slice(start - 1, hit.index + 1).search(/\s\S/u);
-    left = boundary < 0 ? hit.index - 22 : start + boundary;
+    const start = hit.start - 32;
+    const boundary = text.slice(start - 1, hit.start + 1).search(/\s\S/u);
+    left = boundary < 0 ? hit.start - 22 : start + boundary;
     if (/[\uDC00-\uDFFF]/.test(text[left])) left--;
   }
   const end = Math.min(text.length, left + 136);
   const right = /[\uD800-\uDBFF]/.test(text[end - 1]) ? end - 1 : end;
-  const pos = hit?.index ?? right;
-  const stop = Math.min(right, pos + (hit?.[0].length ?? 0));
+  const pos = hit?.start ?? right;
+  const stop = Math.min(right, hit?.end ?? right);
   return {
     before: (left ? "…" : "") + text.slice(left, pos),
     match: text.slice(pos, stop),
