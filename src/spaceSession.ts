@@ -1,6 +1,7 @@
 import { loadSpace, parse, save, eraseSpaceNotes, type Files } from "./storage.ts";
 import { emptyLayout, ensureCaptureOrders, loadLayoutSnapshot, saveLayout } from "./layoutStore.ts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
+import { bindLegacyLines, type LegacyConflict } from "./legacy.ts";
 
 export function message(reason: unknown) {
   return reason instanceof Error ? reason.message : String(reason);
@@ -12,6 +13,7 @@ type SpaceData = {
   archived: AtomicNote[];
   layout: WorkspaceLayoutFile;
   warnings: string[];
+  legacyConflicts: LegacyConflict[];
   readOnlyLayout: boolean;
   layoutError: string;
   ready: boolean;
@@ -23,13 +25,14 @@ type SpaceData = {
 export class SpaceSession {
   readonly dir: string;
   private files: Files = {};
+  private scratchpads: Files = {};
   private opened?: string;
   private layoutRaw: string | null = null;
   private manualLayoutPending = false;
   private pending = Promise.resolve();
   private listeners = new Set<() => void>();
   private state: SpaceData = {
-    notes: [], active: [], archived: [], layout: emptyLayout(), warnings: [], readOnlyLayout: false,
+    notes: [], active: [], archived: [], layout: emptyLayout(), warnings: [], legacyConflicts: [], readOnlyLayout: false,
     layoutError: "", ready: false, loadError: "",
   };
 
@@ -38,6 +41,7 @@ export class SpaceSession {
   }
 
   snapshot = () => this.state;
+  get hasUnsavedLayout() { return this.manualLayoutPending; }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
@@ -60,16 +64,20 @@ export class SpaceSession {
       const snapshot = await loadLayoutSnapshot(this.dir, data.native).catch(reason => ({ error: message(reason) }));
       if (signal?.aborted) return;
       const notes = parse(data.files);
-      const readOnlyLayout = "error" in snapshot;
-      const ordered = ensureCaptureOrders(notes, readOnlyLayout ? emptyLayout() : snapshot.layout);
-      this.layoutRaw = readOnlyLayout ? null : snapshot.raw;
+      const damaged = "error" in snapshot;
+      const ordered = ensureCaptureOrders(notes, damaged ? emptyLayout() : snapshot.layout);
+      const bound = bindLegacyLines(data.files, ordered.layout);
+      const readOnlyLayout = damaged || bound.conflicts.length > 0;
+      this.scratchpads = bound.days;
+      this.layoutRaw = damaged ? null : snapshot.raw;
       this.files = data.files;
       this.opened = data.native?.opened;
       this.publish({
-        notes, layout: ordered.layout, warnings: data.warnings, readOnlyLayout,
-        layoutError: readOnlyLayout ? snapshot.error : "", ready: true,
+        notes, layout: bound.layout, warnings: data.warnings, readOnlyLayout, legacyConflicts: bound.conflicts,
+        layoutError: damaged ? snapshot.error : bound.conflicts.length
+          ? "A daily scratchpad changed. Check the affected lines before restoring the original layout." : "", ready: true,
       });
-      if (!readOnlyLayout && ordered.dirty) this.persistLayout(ordered.layout);
+      if (!readOnlyLayout && (ordered.dirty || bound.layout !== ordered.layout)) this.persistLayout(bound.layout);
     } catch (reason) {
       this.publish({ loadError: message(reason) });
     }
@@ -81,6 +89,9 @@ export class SpaceSession {
       if (!this.state.ready) throw new Error("This Space is unavailable.");
       if (this.state.layout.notes[id]?.archivedAt) {
         throw new Error("This note is archived. Restore it before editing or save a separate copy.");
+      }
+      if (this.state.legacyConflicts.some(c => !c.document && c.date + "@" + (c.line - 1) === id)) {
+        throw new Error("This scratchpad line moved. Save a copy to protect the original.");
       }
       const files = { ...this.files, [id]: value };
       const notes = parse(files, this.state.notes);
@@ -126,7 +137,7 @@ export class SpaceSession {
       // A complete newer snapshot includes all changes in this one.
       if (layout !== this.state.layout) return;
       try {
-        this.layoutRaw = await saveLayout(this.dir, layout, this.layoutRaw, this.opened);
+        this.layoutRaw = await saveLayout(this.dir, layout, this.layoutRaw, this.opened, this.scratchpads);
         if (layout === this.state.layout) this.manualLayoutPending = false;
         if (this.state.layoutError) this.publish({ layoutError: "" });
       } catch (reason) {

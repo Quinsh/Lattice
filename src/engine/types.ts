@@ -53,6 +53,8 @@ export interface TopicCluster {
 export interface NoteLayoutRecord {
   /** Hides the document in Lattice without touching the portable Markdown. */
   archivedAt?: number;
+  /** Prevent a shifted scratchpad line from inheriting an unrelated pin or archive. */
+  legacyLineHash?: string;
   id: string;
   date: string;
   x?: number;

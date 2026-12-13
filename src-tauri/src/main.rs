@@ -194,6 +194,7 @@ async fn write_layout(
     opened: String,
     body: String,
     expected_raw: Option<String>,
+    scratchpads: Files,
 ) -> Result<(), String> {
     on_disk(move || {
         persistence::write_layout(
@@ -201,6 +202,7 @@ async fn write_layout(
             &opened,
             &body,
             expected_raw.as_deref(),
+            &scratchpads,
         )
     })
     .await

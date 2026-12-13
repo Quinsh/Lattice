@@ -1,0 +1,45 @@
+import { hashContent } from "./engine/embedder.ts";
+import type { WorkspaceLayoutFile } from "./engine/types.ts";
+import type { Files } from "./storage.ts";
+
+export type LegacyConflict = {
+  date: string;
+  line: number;
+  text: string;
+  document?: string;
+};
+
+// Early daily scratchpads used the physical, zero-based line number as an ID.
+// Inserting a row can silently give another thought an override, pin or archive.
+// Bind the old IDs without changing either Markdown file or guessing new IDs.
+export function bindLegacyLines(files: Files, layout: WorkspaceLayoutFile) {
+  const days: Files = {};
+  const conflicts: LegacyConflict[] = [];
+  let next = layout;
+  for (const date of Object.keys(files)) {
+    if (!/^\d{4}-\d\d-\d\d$/.test(date)) continue;
+    days[date] = files[date];
+    files[date].split("\n").forEach((line, i) => {
+      if (!line.trim()) return;
+      const id = date + "@" + i;
+      const record = layout.notes[id];
+      if (!record) return;
+      const hash = hashContent(line.replace(/\r$/, ""));
+      if (record.legacyLineHash === hash) return;
+      if (next === layout) next = { ...layout, notes: { ...layout.notes } };
+      const overridden = Object.hasOwn(files, id);
+      if (record.legacyLineHash && (record.pinned || record.archivedAt || overridden)) {
+        conflicts.push({ date, line:i + 1, text:line, document:overridden ? id + ".md" : undefined });
+        if (!overridden) {
+          // This projection is read-only. An original's pin or archive can
+          // never be applied to its replacement or removed from the disk.
+          const { archivedAt, x, y, ...base } = record;
+          next.notes[id] = { ...base, pinned: false };
+        }
+        return;
+      }
+      next.notes[id] = { ...record, legacyLineHash: hash };
+    });
+  }
+  return { layout:next, days, conflicts };
+}

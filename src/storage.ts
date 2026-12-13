@@ -4,14 +4,13 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { toString } from "mdast-util-to-string";
 import type { Nodes } from "mdast";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { parseAuthoredJson } from "./authoredJson.ts";
+import { browserFiles, writeBrowserFiles } from "./browserFiles.ts";
 import type { AtomicNote } from "./engine/types.ts";
 import {
   clearBrowserLayout,
   withBrowserWriteLock,
 } from "./layoutStore.ts";
 
-const memoryFiles = new Map<string, string>();
 export function day() {
   const d = new Date();
   return [
@@ -93,31 +92,6 @@ export function parse(files: Files, previous?: readonly AtomicNote[]): AtomicNot
 export function excerpt(text: string) {
   return text.length <= 140 ? text : text.slice(0, 137).trimEnd() + "…";
 }
-function hasLocalStorage(): boolean {
-  return (
-    typeof localStorage !== "undefined" &&
-    typeof localStorage.getItem === "function" &&
-    typeof localStorage.setItem === "function"
-  );
-}
-
-function notesKey(dir: string) {
-  return dir ? "lattice-notes:" + dir : "lattice-days";
-}
-
-function browserFiles(dir: string): Files {
-  const raw = hasLocalStorage()
-    ? localStorage.getItem(notesKey(dir))
-    : memoryFiles.get(dir);
-  if (raw == null) return {};
-  const files = parseAuthoredJson(raw);
-  if (!files || typeof files !== "object" || Array.isArray(files) ||
-      Object.values(files).some((value) => typeof value !== "string")) {
-    throw new Error("The notes in browser storage are damaged. No changes were made.");
-  }
-  return files as Files;
-}
-
 type SpaceFiles = {
   files: Files;
   warnings: string[];
@@ -154,11 +128,7 @@ export async function save(dir: string, date: string, body: string, snapshot?: F
       throw new Error("This note changed outside Lattice. Reopen the Space to see the latest copy.");
     }
     const serialized = JSON.stringify({ ...files, [date]: body });
-    if (hasLocalStorage()) {
-      localStorage.setItem(notesKey(dir), serialized);
-    } else {
-      memoryFiles.set(dir, serialized);
-    }
+    writeBrowserFiles(dir, serialized);
   });
 }
 
@@ -174,9 +144,6 @@ export async function eraseSpaceNotes(dir: string, expected: Files, expectedRaw?
         ids.some((id) => current[id] !== expected[id])) {
       throw new Error("Notes changed. Reopen this Space and try again.");
     }
-    clearBrowserLayout(dir, expectedRaw, () => {
-      if (hasLocalStorage()) localStorage.removeItem(notesKey(dir));
-      else memoryFiles.delete(dir);
-    });
+    clearBrowserLayout(dir, expectedRaw, () => writeBrowserFiles(dir, null));
   });
 }

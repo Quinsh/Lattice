@@ -217,13 +217,13 @@ fn preserve_access(original: &fs::Metadata, replacement: &fs::File) -> Result<()
     Ok(())
 }
 
-fn write_authored(
+fn write_authored<'a>(
     folder: &Path,
     opened: &str,
     name: &str,
     body: &str,
     expected: Option<&str>,
-    legacy: Option<(&str, Option<&str>)>,
+    legacy: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
 ) -> Result<(), String> {
     check_folder(folder, opened)?;
     let mut tmp = tempfile::NamedTempFile::new_in(folder).map_err(|e| e.to_string())?;
@@ -234,8 +234,10 @@ fn write_authored(
     check_folder(folder, opened)?;
     let target = folder.join(name);
     let conflict = || format!("{name} changed on disk. Reopen this Space to see the latest copy.");
-    if let Some((day, snapshot)) = legacy {
-        if read_regular(&folder.join(format!("{day}.md")))?.as_deref() != snapshot {
+    for (day, snapshot) in legacy {
+        if !valid_day(day)
+            || read_regular(&folder.join(format!("{day}.md")))?.as_deref() != snapshot
+        {
             return Err(format!(
                 "{day}.md changed on disk. Reopen this Space before editing."
             ));
@@ -316,8 +318,12 @@ pub fn write_layout(
     opened: &str,
     body: &str,
     expected: Option<&str>,
+    scratchpads: &Files,
 ) -> Result<(), String> {
-    write_authored(folder, opened, LAYOUT, body, expected, None)
+    let days = scratchpads
+        .iter()
+        .map(|(day, content)| (day.as_str(), Some(content.as_str())));
+    write_authored(folder, opened, LAYOUT, body, expected, days)
 }
 
 fn verify_space(
@@ -419,7 +425,7 @@ mod tests {
     }
 
     fn write_layout(dir: &Path, body: &str, old: Option<&str>) -> Result<(), String> {
-        super::write_layout(dir, &folder_id(dir)?, body, old)
+        super::write_layout(dir, &folder_id(dir)?, body, old, &Files::new())
     }
 
     fn erase_notes(
@@ -452,7 +458,9 @@ mod tests {
                 super::write_note(&path, &opened, NOTE, "edit", Some("original"), None).is_err()
             );
             assert!(super::write_note(&path, &opened, "2026-12-11@de", "new", None, None).is_err());
-            assert!(super::write_layout(&path, &opened, "edit", Some("layout")).is_err());
+            assert!(
+                super::write_layout(&path, &opened, "edit", Some("layout"), &Files::new()).is_err()
+            );
             assert!(
                 super::erase_notes(&path, &opened, &files, layout.as_deref(), |_| panic!(
                     "No Trash"
@@ -546,6 +554,22 @@ mod tests {
         write_note(dir, line, "edited", None, Some(changed)).unwrap();
         assert_eq!(fs::read_to_string(legacy).unwrap(), changed);
         assert_eq!(read_space(dir).unwrap().0[line], "edited");
+    }
+
+    #[test]
+    fn archived_line_changes_require_the_original_daily_document() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let opened = folder_id(dir).unwrap();
+        let date = "2026-12-11";
+        let days = Files::from([(date.to_string(), "- One\n- Two".to_string())]);
+        let path = dir.join(format!("{date}.md"));
+        fs::write(&path, &days[date]).unwrap();
+        super::write_layout(dir, &opened, "pins", None, &days).unwrap();
+        fs::write(&path, "- Added\n- One\n- Two").unwrap();
+        assert!(super::write_layout(dir, &opened, "archived", Some("pins"), &days).is_err());
+        assert_eq!(read_layout(dir).unwrap().as_deref(), Some("pins"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "- Added\n- One\n- Two");
     }
 
     #[test]

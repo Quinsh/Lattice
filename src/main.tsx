@@ -154,12 +154,22 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
 }) {
   const dir = space.dir;
   const [session] = useState(() => new SpaceSession(dir));
-  const { active: all, archived, notes: documents, layout, ready: loaded, loadError, layoutError, readOnlyLayout, warnings } =
+  const { active: all, archived, notes: documents, layout, ready: loaded, loadError, layoutError, readOnlyLayout, warnings, legacyConflicts } =
     useSyncExternalStore(session.subscribe, session.snapshot);
   const [occupied, setOccupied] = useState<Set<string>>();
   const ready = loaded && !!occupied;
   const index = useSpaceIndex(session);
   const { graph, engine } = index;
+  useEffect(() => {
+    if (isTauri()) return;
+    function protectPins(event: BeforeUnloadEvent) {
+      if (!session.hasUnsavedLayout) return;
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", protectPins);
+    return () => window.removeEventListener("beforeunload", protectPins);
+  }, [session]);
   useEffect(() => {
     const controller = new AbortController();
     void session.open(controller.signal);
@@ -956,6 +966,17 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
           <aside className="workspace-notice panel" role="alert">
             <div>
               <span>{notices[0]}</span>
+              {legacyConflicts.length > 0 && <details>
+                <summary>Review affected lines ({legacyConflicts.length})</summary>
+                <p>These are the current lines on disk. Restore the earlier line order and reload to use the saved pins and archive.</p>
+                {legacyConflicts.map(item => (
+                  <p key={item.date + "-" + item.line}>
+                    <b>{item.date}.md, line {item.line}</b>
+                    {item.document && <span> · The map uses {item.document}</span>}
+                    <br />{item.text}
+                  </p>
+                ))}
+              </details>}
               {notices.length > 1 && <details>
                 <summary>{notices.length - 1} more {notices.length === 2 ? "issue" : "issues"}</summary>
                 {notices.slice(1).map(issue => <p key={issue}>{issue}</p>)}

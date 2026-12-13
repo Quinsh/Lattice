@@ -1130,3 +1130,43 @@ it("bounds blocked derived transactions while switching Spaces and retains the s
   await page.locator(".space-result").first().click();
   await card(first).and(page.locator(".pinned")).waitFor();
 });
+
+it("shows the displaced daily line and the separate revision without rewriting either", async t => {
+  const date = first.split("@")[0];
+  const {page, stored, field, card, button, key} = await open(t,{files:{[date]:"- Orchard\n- Stream"},fallback:true});
+  await card(first).click();
+  await button("Edit Markdown").click();
+  await field.fill("Waterfall");
+  await key("Shift+Enter");
+  await field.waitFor({state:"hidden"});
+  await page.waitForFunction(id=>!!JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].legacyLineHash,first);
+  const before = await page.evaluate(() => localStorage.getItem("lattice-layout:"));
+  const replaced = {[date]:"- Meadow\n- Orchard\n- Stream",[first]:"Waterfall"};
+  await page.evaluate(data=>localStorage.setItem("lattice-days",JSON.stringify(data)), replaced);
+  await page.reload();
+  await card(first).getByText("Waterfall").waitFor();
+  const notice = page.locator(".workspace-notice");
+  await notice.getByText(/Review affected/).click();
+  assert.match(await notice.innerText(),/line 2/);
+  assert.match(await notice.innerText(),/- Orchard/);
+  assert.deepEqual(await stored(),replaced);
+  assert.equal(await page.evaluate(()=>localStorage.getItem("lattice-layout:")),before);
+  await card(first).focus();
+  await key("p");
+  assert.equal(await page.locator(".pinned").count(),0);
+});
+
+it("guards browser reload only while manual pins are uncommitted", async t => {
+  const {page, key, card} = await open(t,{files:sample,fallback:true});
+  await card(first).waitFor();
+  const blocks = () => page.evaluate(()=>!window.dispatchEvent(new Event("beforeunload",{cancelable:true})));
+  assert.equal(await blocks(),false);
+  const release = await holdWriter(page);
+  await card(first).focus();
+  await key("p");
+  await page.locator(".glassnote.pinned").waitFor();
+  assert.equal(await blocks(),true);
+  await release();
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].pinned,first);
+  assert.equal(await blocks(),false);
+});

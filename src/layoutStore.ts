@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { parseAuthoredJson } from "./authoredJson.ts";
+import { browserFiles, hasLocalStorage } from "./browserFiles.ts";
 import { usableCoordinate } from "./engine/coordinates.ts";
 import type {
   AtomicNote,
@@ -16,15 +17,6 @@ const LEGACY_ID_RE = /^\d{4}-\d{2}-\d{2}@(\d+)$/;
 
 const memoryLayouts = new Map<string, string>();
 const memoryCaches = new Map<string, string>();
-
-function hasLocalStorage(): boolean {
-  return (
-    typeof localStorage !== "undefined" &&
-    typeof localStorage.getItem === "function" &&
-    typeof localStorage.setItem === "function" &&
-    typeof localStorage.removeItem === "function"
-  );
-}
 
 function hasIndexedDb(): boolean {
   return typeof indexedDB !== "undefined" && typeof indexedDB.open === "function";
@@ -81,6 +73,7 @@ function normalizeLayout(raw: unknown): WorkspaceLayoutFile {
       !Number.isSafeInteger(rec.captureOrder) || rec.captureOrder < 0 ||
       rec.captureOrder >= Number.MAX_SAFE_INTEGER ||
       (rec.archivedAt !== undefined && (!Number.isSafeInteger(rec.archivedAt) || rec.archivedAt <= 0)) ||
+      (rec.legacyLineHash !== undefined && (typeof rec.legacyLineHash !== "string" || !/^[a-f0-9]{16}$/.test(rec.legacyLineHash))) ||
       (rec.createdAt !== undefined && !Number.isFinite(rec.createdAt)) ||
       (rec.updatedAt !== undefined && !Number.isFinite(rec.updatedAt)) ||
       ((rec.pinned || rec.x !== undefined || rec.y !== undefined) &&
@@ -175,13 +168,21 @@ export async function saveLayout(
   layout: WorkspaceLayoutFile,
   expectedRaw: string | null = null,
   opened?: string,
+  scratchpads: Record<string, string> = {},
 ): Promise<string> {
   const serialized = JSON.stringify(normalizeLayout(layout), null, 2);
   if (isTauri()) {
-    await invoke("write_layout", { dir, body: serialized, expectedRaw, opened });
+    await invoke("write_layout", { dir, body: serialized, expectedRaw, opened, scratchpads });
   } else {
     await withBrowserWriteLock(dir, () => {
       ensureCurrentLayout(readBrowserLayout(dir), expectedRaw);
+      const dates = Object.keys(scratchpads);
+      if (dates.length) {
+        const files = browserFiles(dir);
+        for (const date of dates) {
+          if (files[date] !== scratchpads[date]) throw new Error(date + ".md changed. Reload this Space to check its lines.");
+        }
+      }
       writeBrowserLayout(dir, serialized);
     });
   }
