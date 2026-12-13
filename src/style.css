@@ -790,6 +790,14 @@ header.space-header {
 .space-result span {
   flex: 1;
 }
+/* Clip before compositing the moving world against the stationary stars.
+   A scroll container here would also move when keyboard focus changes. */
+.space-viewport {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  contain: paint;
+}
 .space-content,
 .space-grid {
   position: absolute;
@@ -849,7 +857,20 @@ header.space-header {
   color: #f0c7b9;
   overflow-wrap: anywhere;
 }
+.workspace-notice > div {
+  min-width: 0;
+  max-height: min(34vh, 230px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.workspace-notice summary {
+  cursor: pointer;
+  color: var(--text);
+}
 .workspace-notice button {
+  flex: none;
   color: var(--text);
 }
 .filter-count {
@@ -1144,6 +1165,7 @@ header.space-header {
 }
 .archive pre {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: 12px;
   margin-top: 8px;
 }

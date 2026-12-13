@@ -15,7 +15,8 @@ export function useSpaceIndex(session: SpaceSession) {
   const { dir } = session;
   const { active: notes, layout, ready } = session.snapshot();
   const [engine] = useState(() => new LatticeSemanticEngine({ modelId, deferLayout: true }, null, worker));
-  const [result, setResult] = useState<{ graph: Graph; notes: AtomicNote[] }>();
+  const [result, setResult] = useState<{ graph: Graph; notes: AtomicNote[]; warming?: boolean }>();
+  const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [cacheError, setCacheError] = useState("");
   const [rebuilding, setRebuilding] = useState(false);
@@ -24,6 +25,7 @@ export function useSpaceIndex(session: SpaceSession) {
   const requestedRebuild = useRef(false);
   const jobs = useRef(Promise.resolve());
   const cacheWrites = useRef(Promise.resolve());
+  const savedVersion = useRef(0);
   const timer = useRef(0);
   const suspended = useRef(false);
 
@@ -31,10 +33,14 @@ export function useSpaceIndex(session: SpaceSession) {
     if (suspended.current) return;
     clearTimeout(timer.current);
     timer.current = 0;
+    const version = engine.cacheVersion;
+    if (version === savedVersion.current) return;
     const snapshot = engine.snapshotCache();
     cacheWrites.current = cacheWrites.current.then(async () => {
+      if (version === savedVersion.current) return;
       try {
         await saveSemanticCache(dir, snapshot);
+        savedVersion.current = version;
         setCacheError("");
       } catch {
         setCacheError("The search cache couldn’t be saved. Your notes are safe.");
@@ -44,8 +50,10 @@ export function useSpaceIndex(session: SpaceSession) {
 
   // Coalesce the index and immediate measured settlement into one disk write.
   const scheduleCache = useCallback(() => {
-    if (!suspended.current && !timer.current) timer.current = window.setTimeout(writeCache, 100);
-  }, [writeCache]);
+    if (!suspended.current && !timer.current && savedVersion.current !== engine.cacheVersion) {
+      timer.current = window.setTimeout(writeCache, 100);
+    }
+  }, [writeCache, engine]);
 
   const flushCache = useCallback(async () => {
     if (timer.current) writeCache();
@@ -66,11 +74,14 @@ export function useSpaceIndex(session: SpaceSession) {
     const controller = new AbortController();
     const { signal } = controller;
     setError("");
+    setProgress("");
+    let updated = 0;
     // Skip superseded snapshots, serialize the rest. A rebuild is sticky until
     // the newest set of notes has been processed, even across rapid saves.
     jobs.current = jobs.current.then(async () => {
       if (signal.aborted || suspended.current) return;
       const rebuild = requestedRebuild.current;
+      const opening = !didLoadCache.current;
       if (!didLoadCache.current) {
         if (!rebuild && notes.length) {
           try {
@@ -83,18 +94,43 @@ export function useSpaceIndex(session: SpaceSession) {
       }
       if (signal.aborted || suspended.current) return;
       const latest = session.snapshot().layout;
-      const graph = !notes.length ? emptyGraph : rebuild
-        ? await engine.rebuildCache(notes, latest, signal)
-        : await engine.processNotes(notes, latest, signal);
-      if (signal.aborted || suspended.current) return;
+      const stale = () => signal.aborted || suspended.current || notes !== session.snapshot().active;
+      engine.onProgress = (completed, total) => {
+        if (stale() || total < 10 || performance.now() - updated < 250) return;
+        updated = performance.now();
+        setProgress(`${completed} of ${total}`);
+      };
+
+      // Only validated same-model caches can be read before the local model is
+      // ready. Search remains literal during warm-up. Failed startup restages
+      // the entire index on the fallback, never mixing vector spaces.
+      const restore = opening && !rebuild && notes.length
+        ? engine.restoreNotes(notes, latest, signal) : undefined;
+      let graph: Graph;
+      if (restore) {
+        const started = worker.ensureInitialized();
+        graph = await restore;
+        if (stale()) return;
+        setResult({ graph, notes, warming: true });
+        const neural = await started;
+        if (stale()) return;
+        if (!neural) graph = await engine.processNotes(notes, session.snapshot().layout, signal);
+      } else {
+        graph = !notes.length ? emptyGraph : rebuild
+          ? await engine.rebuildCache(notes, latest, signal)
+          : await engine.processNotes(notes, latest, signal);
+      }
+      if (stale()) return;
       requestedRebuild.current = false;
       setResult({ graph, notes });
+      setProgress("");
       setRebuilding(false);
       if (notes.length) scheduleCache();
       else if (result?.notes.length) {
         clearTimeout(timer.current);
         timer.current = 0;
         cacheWrites.current = cacheWrites.current.then(() => clearSemanticCache(dir)).catch(() => {});
+        savedVersion.current = -1;
       }
     }).catch(reason => {
       if (signal.aborted || suspended.current) return;
@@ -103,11 +139,14 @@ export function useSpaceIndex(session: SpaceSession) {
       // Keep all authored content accessible if derived data fails.
       setResult({ graph: { ...emptyGraph, nodes: notes }, notes });
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      engine.onProgress = undefined;
+    };
   }, [ready, notes, revision, session, dir, engine, scheduleCache]);
 
+  const source = result?.graph ?? emptyGraph;
   const graph = useMemo(() => {
-    const source = result?.graph ?? emptyGraph;
     // An earlier index job may finish after a drag or unpin. Read final pin
     // state from the authored layout, never from an asynchronous result.
     return {
@@ -118,7 +157,7 @@ export function useSpaceIndex(session: SpaceSession) {
         return note.pinned ? { ...note, pinned: false } : note;
       }),
     };
-  }, [result, layout]);
+  }, [source, layout]);
 
   const settled = useCallback((positions: Record<string, Point>) => {
     if (suspended.current || error || result?.notes !== session.snapshot().active) return;
@@ -149,6 +188,7 @@ export function useSpaceIndex(session: SpaceSession) {
     }
   }
 
-  const indexing = ready && (result?.notes !== notes || rebuilding);
-  return { graph, engine, settled, flushCache, indexing, rebuilding, rebuild, error, cacheError, erase };
+  const warming = result?.notes === notes && !!result.warming;
+  const indexing = ready && (result?.notes !== notes || rebuilding || warming);
+  return { graph, engine, settled, flushCache, indexing, progress, warming, rebuilding, rebuild, error, cacheError, erase };
 }

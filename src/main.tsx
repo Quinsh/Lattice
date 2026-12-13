@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Paper from "./Paper";
 import { createRoot } from "react-dom/client";
 import {
@@ -14,7 +14,7 @@ import {
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
-import SpaceMap from "./SpaceMap";
+import SpaceMapView from "./SpaceMap";
 import SpaceSearch, { type SearchFocus } from "./SpaceSearch";
 import { createWikilinkIndex } from "./engine/wikilinks";
 import { SpaceSession, message } from "./spaceSession";
@@ -30,6 +30,7 @@ import { ArchiveDialog, Popover, SpaceDialog } from "./WorkspaceDialogs";
 import { DraftBackup, findDraft, newNoteId, type RecoveredDraft } from "./drafts";
 import "./style.css";
 
+const SpaceMap = memo(SpaceMapView);
 const PHYSICS_SETTINGS_KEY = "lattice-physics-settings";
 
 function clampDistance(value: unknown, fallback = 1): number {
@@ -293,17 +294,14 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
 
   const hidden = graph.nodes.length - filtered.length;
   function showAll() {
+    cancelAutoPlace();
     setTasks(true);
     setCompleted(true);
     setNotes(true);
   }
 
-  const edges = useMemo(() => {
-    const ids = new Set(filtered.map((n) => n.id));
-    return graph.edges.filter((e) => ids.has(e.source) && ids.has(e.target));
-  }, [graph, filtered]);
-
   async function write(id: string, value: string) {
+    cancelAutoPlace();
     const creating = !session.snapshot().notes.some(n => n.id === id);
     await session.write(id, value);
     if (!creating) return;
@@ -340,10 +338,12 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
   );
 
   async function triggerKingAutoPlace(overrideKingDistance?: number) {
-    if (!ready || readOnlyLayout || index.indexing || index.error) return;
+    if (!ready || readOnlyLayout || index.indexing || index.error ||
+        eraseStarted.current || session.snapshot().active !== all) return;
     const kings = filtered.filter((n) => n.pinned);
     if (kings.length < 2) return;
     const seq = ++autoPlaceSeq.current;
+    clearTimeout(kingRebalanceTimerRef.current);
     setAutoPlacing(true);
     try {
       const kingEdges = await engine.computeKingEdges(kings);
@@ -367,11 +367,13 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
   }
 
   function updateNodeDistance(nextValue: number) {
+    cancelAutoPlace();
     const clamped = clampDistance(nextValue, 1);
     setSpacing((prev) => ({ ...prev, nodeDistance: clamped }));
   }
 
   function updateKingDistance(nextValue: number) {
+    cancelAutoPlace();
     const clamped = clampDistance(nextValue, 1);
     setSpacing((prev) => ({ ...prev, kingDistance: clamped }));
     if (kingCount >= 2) {
@@ -383,7 +385,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
   }
 
   function resetSpacingSettings() {
-    clearTimeout(kingRebalanceTimerRef.current);
+    cancelAutoPlace();
     setSpacing({ nodeDistance: 1, kingDistance: 1 });
     if (kingCount >= 2) {
       void triggerKingAutoPlace(1);
@@ -398,10 +400,10 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
       const latest = session.snapshot().layout;
       if (kingUpdates.every(u => latest.notes[u.id]?.pinned)) {
         session.updateLayout(pinNotesBatch(latest, kingUpdates));
-        if (!hidden) index.settled(autoPositions);
+        index.settled(autoPositions);
       }
       cancelAutoPlace();
-    }, [session, cancelAutoPlace, index.settled, hidden],
+    }, [session, cancelAutoPlace, index.settled],
   );
 
   function handleRebuildCache() {
@@ -427,6 +429,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
       try {
         await session.flush();
         await index.flushCache();
+        if (eraseStarted.current || document.querySelector("[data-draft-unsafe]")) event.preventDefault();
       } catch {
         event.preventDefault();
       }
@@ -452,6 +455,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
 
   async function switchSpace(spaceName: string, target?: Space) {
     if (switching) return;
+    cancelAutoPlace();
     setSwitching(true);
     setSpaceError("");
     try {
@@ -466,13 +470,13 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     }
   }
 
-  function pick(n: AtomicNote) {
+  const pick = useCallback((n: AtomicNote) => {
     if (!ready) return;
     setRecovery(undefined);
     setBackStack([]);
     setSelected(n.id);
     setPop("editor");
-  }
+  }, [ready]);
 
   const toggle = (s: string) => setPop(pop === s ? "" : s);
 
@@ -488,29 +492,41 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     try {
       const path = await open({ directory: true });
       if (path) {
+        cancelAutoPlace();
+        setSwitching(true);
         await flushWrites();
         setPop("");
         chooseRoot(path);
       }
     } catch (err) { notify(message(err)); }
+    finally { setSwitching(false); }
   }
 
   async function reload() {
+    if (switching) return;
+    cancelAutoPlace();
+    setSwitching(true);
     setPop("");
     try {
       await flushWrites();
       reloadSpace();
     } catch {
       reloadDialog.current?.showModal();
-    }
+    } finally { setSwitching(false); }
   }
 
   const autoPlaceDisabled = !ready || readOnlyLayout || index.indexing || !!index.error || autoPlacing;
-  const notice = layoutError || warnings[0] || index.error || index.cacheError;
+  const notices = [...new Set([
+    layoutError && (readOnlyLayout ? "Pins unavailable. " : "Pins not saved. ") + layoutError,
+    ...warnings, index.error, index.cacheError,
+  ].filter(Boolean))];
+  const indexingMessage = index.warming ? "Starting local search…"
+    : (index.rebuilding ? "Rebuilding search index" : "Indexing notes") +
+      (index.progress ? ` · ${index.progress}` : "…");
 
   return (
     <main>
-      <div className="shell">
+      <div className="shell" inert={switching} aria-busy={switching}>
         <header data-tauri-drag-region className="space-header">
           <button
             className="space-picker"
@@ -604,13 +620,13 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                 allNotes={graph.nodes}
                 layoutReadOnly={readOnlyLayout || !ready}
                 onAutoPlaceCancelled={cancelAutoPlace}
-                edges={edges}
+                edges={graph.edges}
                 pinCandidates={graph.pinCandidates}
                 preview={pop === "search" && searchFocus
                   ? graph.nodes.find((note) => note.id === searchFocus.id)
                   : undefined}
                 panelLeft={pop === "search" ? searchFocus?.panelLeft : undefined}
-                selected={pop === "editor" ? selected : ""}
+                selected={pop === "editor" && activeNote ? selected : ""}
                 grid={grid}
                 stars={stars}
                 reset={reset}
@@ -632,7 +648,8 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                     {isTauri() && <button onClick={folder}>Choose notes folder…</button>}
                   </> : !ready ? "Opening Space…" : all.length ? <>
                     <strong>Organizing {all.length} {all.length === 1 ? "note" : "notes"}…</strong>
-                    <span>You can write or search while the map loads.</span>
+                    <span>{index.progress ? `Indexing locally · ${index.progress}` : "You can write or search while the map loads."}</span>
+                    <button onClick={() => setPop("search")}>Browse recent notes</button>
                   </> : archived.length ? <>
                     <strong>No active notes</strong>
                     <button onClick={() => setPop("archive")}>View archived notes ({archived.length})</button>
@@ -753,7 +770,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                       </span>
                       <input
                         type="range"
-                        disabled={readOnlyLayout}
+                        disabled={readOnlyLayout || index.indexing || !!index.error}
                         aria-label="Pinned note distance"
                         min="0.5"
                         max="2.5"
@@ -868,22 +885,28 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
         )}
         <dialog ref={reloadDialog} className="discard-note erase-dialog" aria-labelledby="reload-title">
           <h2 id="reload-title">Reload saved positions?</h2>
-          <p>Unsaved pin changes will be lost. Your Markdown notes will stay on disk.</p>
+          <p>Unsaved pin and archive changes will be lost. Your Markdown notes will stay on disk.</p>
           <div>
             <button onClick={() => reloadDialog.current?.close()}>Cancel</button>
             <button onClick={reloadSpace}>Reload</button>
           </div>
         </dialog>
-        {notice && (
+        {notices.length > 0 && (
           <aside className="workspace-notice panel" role="alert">
-            <span>{layoutError ? (readOnlyLayout ? "Pins unavailable. " : "Pins not saved. ") : ""}{notice}</span>
+            <div>
+              <span>{notices[0]}</span>
+              {notices.length > 1 && <details>
+                <summary>{notices.length - 1} more {notices.length === 2 ? "issue" : "issues"}</summary>
+                {notices.slice(1).map(issue => <p key={issue}>{issue}</p>)}
+              </details>}
+            </div>
             {layoutError && !readOnlyLayout && <button onClick={session.retryLayout}>Retry</button>}
             <button onClick={reload}>Reload</button>
           </aside>
         )}
         {(status || (index.indexing && graph.nodes.length > 0)) && (
           <div className="savefeedback" role="status">
-            {status || (index.rebuilding ? "Rebuilding search index…" : "Indexing notes…")}
+            {status || indexingMessage}
             {undoId && <button onClick={() => restore(undoId)}>Undo</button>}
           </div>
         )}
