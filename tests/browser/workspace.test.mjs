@@ -878,6 +878,9 @@ it("navigates by card direction, zooms, fits and explains shortcuts without inte
   await key("Shift+/");
   const guide = page.getByRole("dialog",{name:"Keyboard shortcuts"});
   await guide.waitFor();
+  assert.equal(await guide.locator("dl > div").filter({hasText:"Undo archive or Auto place"}).locator("kbd").innerText(),"⌘ Z");
+  const writing = guide.locator("section").filter({hasText:"Reading and writing"});
+  assert.equal(await writing.locator("dl > div").filter({hasText:"Search this Space"}).locator("kbd").innerText(),"⌘ K");
   assert.equal(await guide.evaluate(el => el.scrollHeight <= el.clientHeight),true);
   await key("Tab");
   assert.ok(await button("Close shortcuts").evaluate(el => document.activeElement === el));

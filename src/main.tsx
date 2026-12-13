@@ -985,7 +985,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
           <div className="savefeedback" role="status">
             {statusText || indexingMessage}
             {(status?.archive || status?.placement) && (
-              <button ref={undoButton} onClick={undo} title="Undo (⌘Z)">Undo</button>
+              <button ref={undoButton} onClick={undo} title="Undo (⌘Z)" aria-keyshortcuts="Meta+z Control+z">Undo</button>
             )}
           </div>
         )}
