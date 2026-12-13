@@ -1044,6 +1044,10 @@ header.space-header {
 
 /* Keep the search field centered independently of the Space name and tools. */
 .space-header .space-picker span {
+  /* The browser preview has no traffic lights on the leading edge. */
+  max-width: clamp(118px, calc(34vw - 198px), 320px);
+}
+.native .space-header .space-picker span {
   max-width: clamp(56px, calc(34vw - 260px), 320px);
 }
 .search-bar {
@@ -1176,7 +1180,10 @@ header.space-header {
     padding: 3px 6px;
   }
   .space-header .space-picker span {
-    max-width: 54px;
+    max-width: calc(36vw - 190px);
+  }
+  .native .space-header .space-picker span {
+    max-width: calc(36vw - 252px);
   }
   .search-bar {
     width: 28vw;

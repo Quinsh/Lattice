@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from "react-dom";
 import type { Reading } from "./readerHistory";
 import { Search, X } from "lucide-react";
-import { interruptedTitle } from "./engine/lexicalSearch";
+import { interruptedTitle, missingIdentifier } from "./engine/lexicalSearch";
 import type { AtomicNote, LatticeSemanticEngine, WorkspaceLayoutFile } from "./engine/semanticEngine";
 import { excerptParts, prioritizeTitle, recentNotes, searchQuery, textMatches, type SearchMatch } from "./searchText";
 
@@ -137,6 +137,9 @@ export default function SpaceSearch({ resume, resultTop, engine, notes, layout, 
   // Only an explicit choice (including Back to results) follows a note when
   // relevance replaces text order. Otherwise keep the best match at the top.
   const active = selected && matches ? Math.max(0, matches.findIndex(hit => hit.note.id === selected)) : 0;
+  const suggestions = useMemo(() => !!matches?.length && !literal && !matches[0].direct &&
+    missingIdentifier(text, matches[0].note), [matches, literal, text]);
+  const tentative = suggestions && !selected;
   const activeId = matches?.[active]?.note.id;
   const select = useCallback((id: string) => {
     restore.current = undefined;
@@ -209,14 +212,16 @@ export default function SpaceSearch({ resume, resultTop, engine, notes, layout, 
   useLayoutEffect(() => {
     if (!matches || !submitted.current) return;
     submitted.current = false;
-    if (!literal && activeId && (!selected || selected === activeId) && document.activeElement === input.current) {
+    // A Return queued during inference should not open an unseen,
+    // unrelated note for a missing identifier. A visible row can still open.
+    if (!literal && !tentative && activeId && (!selected || selected === activeId) && document.activeElement === input.current) {
       pick(matches[active].note, query);
     }
-  }, [matches, active, activeId, selected, literal, pick, query]);
+  }, [matches, active, activeId, selected, literal, tentative, pick, query]);
 
   useLayoutEffect(() => {
     const el = panel.current;
-    if (!text || !activeId || !el) {
+    if (!text || !activeId || !el || tentative) {
       preview(null);
       return;
     }
@@ -239,12 +244,13 @@ export default function SpaceSearch({ resume, resultTop, engine, notes, layout, 
       window.clearTimeout(timer);
       window.removeEventListener("resize", inspect);
     };
-  }, [activeId, preview, query, text, selected, literal, target]);
+  }, [activeId, preview, query, text, selected, literal, target, tentative]);
 
   const hint = !notes.length ? "This Space is empty"
     : !text ? "Recent captures"
     : !matches ? "Searching…"
     : !matches.length ? (indexing && !exact ? "Indexing notes…" : "No text matches")
+    : suggestions ? "No exact match"
     : `${matches.length} ${matches.length === 1 ? "note" : "notes"}`;
 
   return (
@@ -314,7 +320,7 @@ export default function SpaceSearch({ resume, resultTop, engine, notes, layout, 
           <div className="search-heading">
             <span role="status">{hint}</span>
             {text
-              ? <span>{exact ? "Exact text" : literal ? (indexing ? "Text · indexing" : "Text only") : "Relevance"}</span>
+              ? <span>{exact ? "Exact text" : literal ? (indexing ? "Text · indexing" : "Text only") : suggestions ? "Ranked suggestions" : "Relevance"}</span>
               : <span>Use “quotes” for exact text</span>}
           </div>
           {!!matches?.length && (

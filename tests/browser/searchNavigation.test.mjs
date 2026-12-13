@@ -300,3 +300,34 @@ it("does not flash through camera previews while typing but previews a pause or 
   await key("Enter");
   assert.equal(await reader.innerText(), "Another mention");
 });
+
+it("labels guesses for a missing identifier and keeps queued Return from opening one", async t => {
+  const {page, box, key, card, reader, hold, waiting, release} = await open(t, [
+    "Build receipt XS-418731-b", "Unrelated lunch plans", "Trip to Taipei",
+  ]);
+  await hold();
+  await key("Meta+k");
+  await box.fill("XS-418731-a");
+  await key("Enter");
+  await waiting();
+  await release();
+  await page.getByText("No exact match", {exact:true}).waitFor();
+  assert.equal(await reader.count(),0);
+  assert.equal(await card.count(),0);
+  assert.equal(await page.getByRole("option").count(),3);
+  await key("ArrowDown");
+  await card.waitFor();
+  await key("Enter");
+  await reader.waitFor();
+  await key("Escape");
+  await key("Meta+k");
+  await box.fill("XS-418731-b");
+  await key("Enter");
+  await reader.waitFor();
+  assert.match(await reader.innerText(), /Build receipt/);
+  await key("Escape");
+  await key("Meta+k");
+  await box.fill('"XS-418731-a"');
+  await page.getByText("No text matches").waitFor();
+  assert.equal(await page.getByRole("option").count(),0);
+});

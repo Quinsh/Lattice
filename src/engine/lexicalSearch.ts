@@ -71,6 +71,14 @@ function containsPhrase({ body, markdown, visible }: SearchDocument, key: string
   return hasPhrase(body, key) || hasPhrase(markdown, key) || (visible !== body && hasPhrase(visible, key));
 }
 
+// A code-like query often means "find this exact record". Phrase hits
+// always lead the ranked list, so inspecting the first result suffices.
+export function missingIdentifier(query: string, first: AtomicNote) {
+  const key = searchText(query);
+  return key.length >= 4 && /^[\p{L}\p{M}\d_@:./#-]+$/u.test(key) &&
+    /\d/.test(key) && /[\p{L}_@:#-]/u.test(key) && !containsPhrase(documentFor(first), key);
+}
+
 /** For navigation only, after ranking. Never promote "ham" in "Hammock"
  * over a complete word elsewhere. Keep ambiguous starts in relevance order. */
 export function interruptedTitle(query: string, hits: readonly { note: AtomicNote }[]) {
