@@ -50,5 +50,36 @@ it("toggles emphasis over a selection while preserving Unicode and surrounding s
     const empty = emphasis("", 0, 0, marker);
     assert.equal(apply("", empty), marker + marker);
     assert.deepEqual(empty.selection, [marker.length, marker.length]);
+    const inserted = apply("", empty);
+    assert.equal(apply(inserted, emphasis(inserted, ...empty.selection, marker)), "");
+  }
+});
+
+it("uses reversible italics inside a word, next to particles and across combining marks", () => {
+  for (const [before, word, after] of [
+    ["我們","明天","要去臺北。"], ["다음 ","서울","에서"], ["東","京","へ"],
+    ["a", "bc", "d"], ["𝒜", "bc", "d"], ["바", "람", " "], ["e\u0301", "clair", ""],
+  ]) {
+    const value = before + word + after;
+    const edit = emphasis(value, before.length, before.length + word.length,"_");
+    const result = apply(value,edit);
+    assert.equal(result,before + "*" + word + "*" + after);
+    assert.equal(result.slice(...edit.selection),word);
+    assert.equal(apply(result,emphasis(result,...edit.selection,"_")),value);
+    assert.equal(apply(result,emphasis(result,edit.from,edit.from + word.length + 2,"_")),value);
+  }
+});
+
+it("does not consume bold markers or the underscores in an identifier when toggling italics", () => {
+  for (const [value, target] of [
+    ["我們**明天**出發","我們***明天***出發"],
+    ["Use **明天** today","Use ***明天*** today"],
+    ["key_明天_label","key_*明天*_label"],
+    ["*明天*","明天"],
+  ]) {
+    const at = value.indexOf("明天");
+    const edit = emphasis(value,at,at+2,"_");
+    assert.equal(apply(value,edit),target);
+    if (target !== "明天") assert.equal(apply(target,emphasis(target,...edit.selection,"_")),value);
   }
 });

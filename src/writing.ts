@@ -57,23 +57,45 @@ export function listReturn(value: string, start: number, end: number): TextEdit 
   return { from: start, to: start, insert, selection: [cursor, cursor] };
 }
 
+// Underscore emphasis cannot split a CommonMark word. Check both adjacent
+// code points, including Korean particles, combining marks and surrogate pairs.
+function touchesWord(value: string, start: number, end: number) {
+  return /[\p{L}\p{M}\p{N}]$/u.test(value.slice(Math.max(0, start - 2), start)) ||
+    /^[\p{L}\p{M}\p{N}]/u.test(value.slice(end, end + 2));
+}
+
 export function emphasis(value: string, start: number, end: number, marker: "**" | "_"): TextEdit {
   const text = value.slice(start, end);
-  const n = marker.length;
-  if (text.length >= n * 2 && text.startsWith(marker) && text.endsWith(marker)) {
-    return { from: start, to: end, insert: text.slice(n, -n), selection: [start, end - n * 2] };
+  // Accept both italic spellings. A double run is bold. A triple run
+  // contains one layer of each, so removing italics leaves two stars.
+  function wrapped(from: number, to: number, token: string) {
+    if (from < 0 || to > value.length || to - from < 2 * token.length ||
+        !value.startsWith(token, from) || !value.endsWith(token, to)) return false;
+    if (token === "**" || (start === end && to - from === 2)) return true;
+    if (token === "_" && touchesWord(value, from, to)) return false;
+    const doubles = (at: number) => value[at] === token && value[at + 1] === token &&
+      value[at - 1] !== token && value[at + 2] !== token;
+    return !(doubles(from) || doubles(from - 1) || doubles(to - 2) || doubles(to - 1));
   }
-  if (start >= n && value.slice(start - n, start) === marker && value.slice(end, end + n) === marker) {
-    return { from: start - n, to: end + n, insert: text, selection: [start - n, end - n] };
+  for (const token of marker === "_" ? ["_", "*"] : ["**"]) {
+    const n = token.length;
+    if (wrapped(start, end, token)) {
+      return { from: start, to: end, insert: text.slice(n, -n), selection: [start, end - n * 2] };
+    }
+    if (wrapped(start - n, end + n, token)) {
+      return { from: start - n, to: end + n, insert: text, selection: [start - n, end - n] };
+    }
   }
   // Keep surrounding spaces outside the Markdown delimiters.
   const trimmed = text.trim();
   const left = trimmed ? text.indexOf(trimmed) : 0;
   const body = trimmed || text;
-  const from = start + left;
+  const from = start + left, to = from + body.length;
+  const adjacent = value.charAt(from - 1) + value.charAt(to);
+  const token = marker === "_" && (touchesWord(value, from, to) || /[*_]/.test(adjacent)) ? "*" : marker;
   return {
-    from, to: from + body.length, insert: marker + body + marker,
-    selection: [from + n, from + n + body.length],
+    from, to, insert: token + body + token,
+    selection: [from + token.length, to + token.length],
   };
 }
 

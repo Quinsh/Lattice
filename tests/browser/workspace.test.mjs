@@ -2282,3 +2282,27 @@ it("confirms and opens the latest saved capture while a populated Space waits fo
   assert.equal(await openSaved.count(),0);
   assert.equal(await page.locator(".glassnote").count(),4);
 });
+
+it("renders italic phrases inside Chinese, Korean and Japanese text and keeps bold intact", async t => {
+  const {page,key,field} = await open(t, {fallback:true});
+  await key("Meta+n");
+  const text = "我們明天要去臺北。 다음 서울에서 東京へ出發 我們**下午**出發";
+  await field.fill(text);
+  const words = ["明天","서울","京","下午"];
+  for (const word of words) {
+    await field.evaluate((el,word) => {
+      const at = el.value.indexOf(word);
+      el.setSelectionRange(at,at+word.length);
+    }, word);
+    await key("Meta+i");
+    assert.equal(await field.evaluate(el => el.value.slice(el.selectionStart,el.selectionEnd)),word);
+  }
+  await key("Meta+e");
+  assert.deepEqual(await page.locator("article em").allTextContents(),words);
+  assert.deepEqual(await page.locator("article strong").allTextContents(),["下午"]);
+  await key("Meta+e");
+  await key("Meta+i");
+  assert.ok((await field.inputValue()).endsWith("我們**下午**出發"));
+  await key(process.platform === "darwin" ? "Meta+z":"Control+z");
+  assert.ok((await field.inputValue()).endsWith("我們***下午***出發"));
+});
