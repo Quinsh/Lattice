@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { SpaceSimulation, seedCloud, type PhysicsCardNode } from "../src/engine/physics2d.ts";
+import { fullScale, zoomAt } from "../src/camera.ts";
+import { SpaceSimulation, seedCloud, resolvePairwiseCollisions, type PhysicsCardNode } from "../src/engine/physics2d.ts";
 
 function noOverlaps(nodes: PhysicsCardNode[]) {
   for (const [i, a] of nodes.entries()) {
@@ -78,4 +79,30 @@ it("cold placement is repeatable and never reseeds pins or cached cards", () => 
   assert.deepEqual(first, second);
   assert.deepEqual(first.slice(0, 2), nodes.slice(0, 2));
   assert.equal(new Set(first.map(n => n.x)).size, nodes.length);
+});
+
+it("restore repairs dense overlaps without nudging unrelated cards or author pins", () => {
+  const distant = { id: "distant", x: 30000, y: -4000, width: 120, height: 70 };
+  const input = [distant, ...grid(60).map((n, i) => ({ ...n, x: 0, y: 0, pinned: i === 0 }))];
+  const settled = resolvePairwiseCollisions(input, undefined, 1);
+  noOverlaps(settled);
+  assert.deepEqual(settled[0], distant);
+  assert.deepEqual(settled[1], input[1]);
+  assert.deepEqual(input[2].x, 0);
+  assert.deepEqual(input[2].y, 0);
+  assert.deepEqual(resolvePairwiseCollisions(settled, undefined, .9), settled);
+});
+
+it("wheel zoom keeps the world point under the cursor through clamping and bursts", () => {
+  const camera = { x: -630, y: 220, zoom: .47 };
+  const dx = 450, dy = -280;
+  const worldX = camera.x + dx / (camera.zoom * fullScale);
+  const worldY = camera.y - dy / (camera.zoom * fullScale);
+  let current = camera;
+  for (const delta of [8, 8, 3, -40, 8000, -9500, 260]) {
+    current = zoomAt(current, dx, dy, delta, .75);
+    assert.ok(current.zoom <= 5 && current.zoom >= .02);
+    assert.ok(Math.abs((worldX - current.x) * current.zoom * fullScale - dx) < 1e-7);
+    assert.ok(Math.abs((current.y - worldY) * current.zoom * fullScale - dy) < 1e-7);
+  }
 });

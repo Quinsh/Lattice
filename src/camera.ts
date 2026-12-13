@@ -37,3 +37,13 @@ export function cameraBetween(from: Camera, to: Camera, progress: number, size: 
     zoom,
   };
 }
+
+// Pointer offsets are CSS pixels from the viewport center. In world space
+// positive Y points up. Accumulate against the previous camera for trackpads
+// that deliver several wheel events between animation frames.
+export function zoomAt(camera: Camera, dx: number, dy: number, delta: number, fit: number): Camera {
+  const zoom = Math.max(Math.min(.02, fit / 2),
+    Math.min(5, camera.zoom * Math.exp(-delta * .002)));
+  const shift = (1 / camera.zoom - 1 / zoom) / fullScale;
+  return { x: camera.x + dx * shift, y: camera.y - dy * shift, zoom };
+}

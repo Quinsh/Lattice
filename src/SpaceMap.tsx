@@ -14,11 +14,12 @@ import type {
 } from "./engine/semanticEngine";
 import {
   SpaceSimulation,
-  seedPosition,
+  seedCloud,
+  resolvePairwiseCollisions,
   type PhysicsCardNode,
 } from "./engine/physics2d";
 import { cardBounds, cardSize, estimateCardDimensions } from "./cards";
-import { cameraBetween, frameNote, fullScale, type Camera, type Size } from "./camera";
+import { cameraBetween, frameNote, fullScale, zoomAt, type Camera, type Size } from "./camera";
 import { cardPreview } from "./cardPreview";
 import {
   createStars,
@@ -31,6 +32,9 @@ import {
 type MapProps = {
   clusters: TopicCluster[];
   notes: AtomicNote[];
+  allNotes: AtomicNote[];
+  layoutReadOnly: boolean;
+  onAutoPlaceCancelled: () => void;
   emptySpace: boolean;
   edges: SemanticEdge[];
   pinCandidates?: PinCandidates;
@@ -55,6 +59,22 @@ type MapProps = {
 
 type PlanePos = { x: number; y: number };
 const DRAG_THRESHOLD_PX = 5;
+
+function measureCards(nodes: AtomicNote[], list: HTMLDivElement | null) {
+  const buttons = list?.children;
+  const dims = new Map<string, { width: number; height: number }>();
+  nodes.forEach((note, i) => {
+    const el = buttons?.[i] as HTMLButtonElement | undefined;
+    dims.set(note.id, el?.offsetWidth && el.offsetHeight
+      ? { width: el.offsetWidth / fullScale, height: el.offsetHeight / fullScale }
+      : estimateCardDimensions(note.previewText ?? note.text));
+  });
+  return dims;
+}
+
+function reducedMotion() {
+  return matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 function Sky({
   size,
@@ -217,8 +237,10 @@ export default function SpaceMap(p: MapProps) {
     Map<string, { text: string; pinned: boolean; x: number; y: number }>
   >(new Map());
   const prevEdgeKeyRef = useRef<string>("");
+  const beforeAutoPlace = useRef<Map<string, PlanePos> | null>(null);
   const hasMountedRef = useRef<boolean>(false);
   const simFrameRef = useRef<number>(0);
+  const pendingMotion = useRef<Set<string> | "all" | null>(null);
   const settleFadeTimerRef = useRef<number>(0);
   const handledAutoPlaceSeqRef = useRef<number>(0);
   const kingSimActiveRef = useRef<boolean>(false);
@@ -231,7 +253,7 @@ export default function SpaceMap(p: MapProps) {
       position: positions[note.id] ?? note.position ?? { x: 0, y: 0 },
       ...(measuredDimsRef.current.get(note.id) ??
         estimateCardDimensions(note.previewText ?? note.text)),
-    })));
+    })), 28);
     return {
       x: bounds.x,
       y: bounds.y,
@@ -264,14 +286,10 @@ export default function SpaceMap(p: MapProps) {
       const rect = el.getBoundingClientRect();
       const dx = event.clientX - rect.left - rect.width / 2;
       const dy = event.clientY - rect.top - rect.height / 2;
-      const c = cameraRef.current;
-      setManual(() => {
-        const zoom = Math.max(Math.min(0.02, fitted.zoom / 2),
-          Math.min(5, c.zoom * Math.exp(-event.deltaY * 0.002)));
-        // Keep the world point under the pointer fixed as the scale changes.
-        const shift = (1 / c.zoom - 1 / zoom) / fullScale;
-        return { x: c.x + dx * shift, y: c.y - dy * shift, zoom };
-      });
+      const current = cameraRef.current;
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
+      const delta = event.deltaY * unit;
+      setManual(prev => zoomAt(prev ?? current, dx, dy, delta, fitted.zoom));
     }
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
@@ -289,6 +307,7 @@ export default function SpaceMap(p: MapProps) {
     lastX: number;
     lastY: number;
     sim: SpaceSimulation | null;
+    snapshot?: Map<string, PlanePos>;
     lastFrameTime: number;
     simFrame: number;
   } | null>(null);
@@ -306,414 +325,241 @@ export default function SpaceMap(p: MapProps) {
     };
   }, []);
 
-  useLayoutEffect(() => {
-    if (kingSimActiveRef.current) {
-      return;
-    }
+  function restorePositions(snapshot: Map<string, PlanePos>) {
+    livePositionsRef.current = snapshot;
+    liveVelocitiesRef.current.clear();
+    setPositions(Object.fromEntries(snapshot));
+  }
 
+  function cancelAutoPlace() {
+    if (!kingSimActiveRef.current) return;
+    kingSimActiveRef.current = false;
     cancelAnimationFrame(simFrameRef.current);
+    clearTimeout(settleFadeTimerRef.current);
+    setActiveKingEdges([]);
+    setSettlingIds(new Set());
+    if (beforeAutoPlace.current) restorePositions(beforeAutoPlace.current);
+    beforeAutoPlace.current = null;
+    p.onAutoPlaceCancelled();
+  }
 
+  function cancelDrag(pointerId?: number) {
+    const drag = dragRef.current;
+    if (!drag || (pointerId !== undefined && drag.pointerId !== pointerId)) return;
+    dragRef.current = null;
+    cancelAnimationFrame(drag.simFrame);
+    setDraggingId("");
+    if (drag.snapshot) restorePositions(drag.snapshot);
+  }
+
+  function commitPositions(nodes: PhysicsCardNode[], settled: boolean) {
+    const next: Record<string, PlanePos> = {};
+    const autoOnly: Record<string, PlanePos> = {};
+    for (const n of nodes) {
+      const pos = settled && !n.pinned
+        ? { x: Math.round(n.x * 100) / 100, y: Math.round(n.y * 100) / 100 }
+        : { x: n.x, y: n.y };
+      next[n.id] = pos;
+      livePositionsRef.current.set(n.id, pos);
+      liveVelocitiesRef.current.set(n.id, settled || n.pinned
+        ? { vx: 0, vy: 0 }
+        : { vx: n.vx ?? 0, vy: n.vy ?? 0 });
+      if (settled && !n.pinned) autoOnly[n.id] = pos;
+    }
+    setPositions(next);
+    // A filter may temporarily hide the winning pin. Do not replace a
+    // complete cached layout with that partial arrangement.
+    if (settled) {
+      pendingMotion.current = null;
+      if (p.notes.length === p.allNotes.length) p.onPositionsSettled?.(autoOnly);
+    }
+  }
+
+  useEffect(() => {
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      const drag = dragRef.current;
+      if (!drag?.moved) return;
+      event.preventDefault();
+      suppressClickIdRef.current = drag.id;
+      cancelDrag();
+    }
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, []);
+
+  // One measured layout per graph. Cached coordinates and pins are inputs,
+  // not a second approximate simulation to run again on every reload.
+  useLayoutEffect(() => {
+    cancelAutoPlace();
+    cancelDrag();
+    cancelAnimationFrame(simFrameRef.current);
+    clearTimeout(settleFadeTimerRef.current);
+    setSettlingIds(new Set());
+    setActiveKingEdges([]);
+
+    const allIds = new Set(p.allNotes.map(n => n.id));
+    for (const id of livePositionsRef.current.keys()) {
+      if (!allIds.has(id)) {
+        livePositionsRef.current.delete(id);
+        liveVelocitiesRef.current.delete(id);
+      }
+    }
     if (!p.notes.length) {
-      // First capture after panning an empty Space should spawn in view.
-      // Loading an existing Space must instead honor saved positions.
-      hasMountedRef.current = p.emptySpace;
-      livePositionsRef.current.clear();
-      liveVelocitiesRef.current.clear();
+      // Preserve coordinates hidden by filters. A first capture in a truly
+      // empty Space should appear at the user's current framing.
+      if (!p.allNotes.length && p.emptySpace) hasMountedRef.current = true;
       prevNoteSnapshotRef.current.clear();
       prevEdgeKeyRef.current = "";
       setPositions({});
       return;
     }
 
-    // Measure actual DOM button dimensions before any zoom transform.
-    const buttons = cardList.current?.children;
-    const dims = new Map<string, { width: number; height: number }>();
-    p.notes.forEach((note, i) => {
-      const button = buttons?.[i] as HTMLButtonElement | undefined;
-      const fallback = estimateCardDimensions(note.previewText ?? note.text);
-      const width = button?.offsetWidth
-        ? Math.max(24, button.offsetWidth / fullScale)
-        : fallback.width;
-      const height = button?.offsetHeight
-        ? Math.max(18, button.offsetHeight / fullScale)
-        : fallback.height;
-      dims.set(note.id, { width, height });
-    });
+    const dims = measureCards(p.notes, cardList.current);
     measuredDimsRef.current = dims;
-
-    if (dragRef.current) {
-      return;
-    }
-
-    const edgeKey = edges
-      .map((e) => `${e.source}:${e.target}:${e.similarity.toFixed(3)}`)
-      .sort()
-      .join("|");
-
-    const prevSnap = prevNoteSnapshotRef.current;
-    const isInitialMount = !hasMountedRef.current;
+    const initial = !hasMountedRef.current;
     hasMountedRef.current = true;
-    const changedIds = new Set<string>();
-    const justUnpinnedIds = new Set<string>();
-    const brandNewIds = new Set<string>();
-
-    for (const n of p.notes) {
-      const prev = prevSnap.get(n.id);
-      const isPinned = Boolean(n.pinned);
-      const px = n.position?.x ?? 0;
-      const py = n.position?.y ?? 0;
-      if (!prev) {
-        if (!isInitialMount) {
-          brandNewIds.add(n.id);
-          changedIds.add(n.id);
-        }
-      } else {
-        if (prev.text !== n.text) {
-          changedIds.add(n.id);
-        }
-        if (prev.pinned !== isPinned) changedIds.add(n.id);
-        if (prev.pinned && !isPinned) {
-          justUnpinnedIds.add(n.id);
-        }
-        if (
-          isPinned &&
-          (Math.abs(prev.x - px) > 0.25 || Math.abs(prev.y - py) > 0.25)
-        ) {
-          changedIds.add(n.id);
-        }
-      }
-    }
-
-    if (!isInitialMount && prevEdgeKeyRef.current !== edgeKey) {
-      for (const e of edges) {
-        if (changedIds.has(e.source) || changedIds.has(e.target)) {
-          changedIds.add(e.source);
-          changedIds.add(e.target);
-        }
-      }
-    }
-
-    const nextSnap = new Map<
-      string,
-      { text: string; pinned: boolean; x: number; y: number }
-    >();
-    for (const n of p.notes) {
-      const live = livePositionsRef.current.get(n.id);
-      nextSnap.set(n.id, {
-        text: n.text,
-        pinned: Boolean(n.pinned),
-        x: n.pinned ? (n.position?.x ?? live?.x ?? 0) : (live?.x ?? n.position?.x ?? 0),
-        y: n.pinned ? (n.position?.y ?? live?.y ?? 0) : (live?.y ?? n.position?.y ?? 0),
-      });
-    }
-    prevNoteSnapshotRef.current = nextSnap;
-    prevEdgeKeyRef.current = edgeKey;
-
-    // Clean deleted note IDs from live maps
-    const currentIdSet = new Set(p.notes.map((n) => n.id));
-    for (const id of [...livePositionsRef.current.keys()]) {
-      if (!currentIdSet.has(id)) {
-        livePositionsRef.current.delete(id);
-        liveVelocitiesRef.current.delete(id);
-      }
-    }
-
-    // Build physics nodes: preserve pinned coordinates unconditionally; preserve
-    // live unpinned positions & velocities for seamless momentum continuity.
-    const placedForSeed: PhysicsCardNode[] = [];
+    const previous = prevNoteSnapshotRef.current;
+    // A rapid second edit must not freeze cards still traveling toward
+    // a changed pin, or stop the first edit's neighborhood mid-flight.
+    const pending = pendingMotion.current;
+    const changed = new Set<string>(pending instanceof Set ? pending : []);
+    const snapshot = new Map<string, {text: string; pinned: boolean; x: number; y: number}>();
+    let pinsChanged = pending === "all";
+    let visibilityChanged = p.notes.length !== previous.size;
     const physicsNodes: PhysicsCardNode[] = [];
-    const brandNewNodes: PhysicsCardNode[] = [];
-
+    const placed: PhysicsCardNode[] = [];
+    const incoming: PhysicsCardNode[] = [];
     for (const n of p.notes) {
-      const d = dims.get(n.id)!;
-      const isPinned = Boolean(n.pinned);
+      const prev = previous.get(n.id);
       const live = livePositionsRef.current.get(n.id);
-      const vel = liveVelocitiesRef.current.get(n.id);
-
-      if (isPinned) {
-        const x = n.position?.x ?? live?.x ?? 0;
-        const y = n.position?.y ?? live?.y ?? 0;
-        const pNode: PhysicsCardNode = {
-          id: n.id,
-          x,
-          y,
-          vx: 0,
-          vy: 0,
-          width: d.width,
-          height: d.height,
-          pinned: true,
-          hasSavedPosition: true,
-          isNew: false,
-          savedX: x,
-          savedY: y,
-        };
-        physicsNodes.push(pNode);
-        placedForSeed.push(pNode);
-        continue;
+      const pinned = Boolean(n.pinned);
+      const pos = pinned ? n.position : live ?? n.position;
+      const x = pos?.x ?? 0, y = pos?.y ?? 0;
+      const text = n.previewText ?? n.text;
+      const justReleased = prev?.pinned && !pinned;
+      if (!prev) visibilityChanged = true;
+      const needsLayout = initial ? n.layoutChanged || !pos
+        : !prev ? !pos || pinned
+        : prev.text !== text || prev.pinned !== pinned ||
+          (pinned && (prev.x !== x || prev.y !== y));
+      if (needsLayout) {
+        changed.add(n.id);
+        if (pinned || justReleased) pinsChanged = true;
       }
-
-      if (justUnpinnedIds.has(n.id)) {
-        const curX = live?.x ?? n.position?.x ?? 0;
-        const curY = live?.y ?? n.position?.y ?? 0;
-        const pNode: PhysicsCardNode = {
-          id: n.id,
-          x: curX,
-          y: curY,
-          vx: vel?.vx ?? 0,
-          vy: vel?.vy ?? 0,
-          width: d.width,
-          height: d.height,
-          pinned: false,
-          hasSavedPosition: true,
-          isNew: true,
-          savedX: curX,
-          savedY: curY,
-        };
-        physicsNodes.push(pNode);
-        placedForSeed.push(pNode);
-        continue;
-      }
-
-      if (brandNewIds.has(n.id)) {
-        const pNode: PhysicsCardNode = {
-          id: n.id,
-          x: spawnCenterRef.current.x,
-          y: spawnCenterRef.current.y,
-          vx: 0,
-          vy: 0,
-          width: d.width,
-          height: d.height,
-          pinned: false,
-          hasSavedPosition: false,
-          isNew: true,
-        };
-        physicsNodes.push(pNode);
-        brandNewNodes.push(pNode);
-        continue;
-      }
-
-      const x = live?.x ?? n.position?.x ?? 0;
-      const y = live?.y ?? n.position?.y ?? 0;
-      const hasPos = Boolean(live || n.position);
-      const pNode: PhysicsCardNode = {
-        id: n.id,
-        x,
-        y,
-        vx: vel?.vx ?? 0,
-        vy: vel?.vy ?? 0,
-        width: d.width,
-        height: d.height,
-        pinned: false,
-        hasSavedPosition: hasPos,
-        isNew: !hasPos,
-        savedX: n.position?.x ?? x,
-        savedY: n.position?.y ?? y,
+      snapshot.set(n.id, {text, pinned, x, y});
+      const velocity = liveVelocitiesRef.current.get(n.id);
+      const node: PhysicsCardNode = {
+        id: n.id, x, y, ...dims.get(n.id)!, pinned,
+        vx: pinned ? 0 : velocity?.vx ?? 0, vy: pinned ? 0 : velocity?.vy ?? 0,
+        hasSavedPosition: Boolean(pos), isNew: !pos || justReleased,
+        savedX: pos?.x, savedY: pos?.y,
       };
-      physicsNodes.push(pNode);
-      if (hasPos) placedForSeed.push(pNode);
+      physicsNodes.push(node);
+      if (!initial && !pos) incoming.push(node);
+      else placed.push(node);
     }
-
-    // Spawn brand-new notes near the current view center (with a small 34-unit
-    // angular offset when another card is already nearby) so push & pull motion
-    // is clearly visible as the simulation pulls neighbors in or pushes apart.
-    for (let bi = 0; bi < brandNewNodes.length; bi++) {
-      const bNode = brandNewNodes[bi];
-      const sc = spawnCenterRef.current;
-      if (placedForSeed.length === 0) {
-        bNode.x = sc.x;
-        bNode.y = sc.y;
-      } else {
-        let hash = 2166136261;
-        for (let ci = 0; ci < bNode.id.length; ci++) {
-          hash ^= bNode.id.charCodeAt(ci);
-          hash = Math.imul(hash, 16777619);
-        }
-        const baseAngle = ((hash >>> 0) / 4294967296) * Math.PI * 2;
-        let bestX = sc.x + 34 * Math.cos(baseAngle);
-        let bestY = sc.y + 34 * Math.sin(baseAngle);
-        let bestScore = -Infinity;
-        for (let k = 0; k < 8; k++) {
-          const theta = baseAngle + (k * Math.PI * 2) / 8;
-          const cx = sc.x + 34 * Math.cos(theta);
-          const cy = sc.y + 34 * Math.sin(theta);
-          let minD = Infinity;
-          for (const other of placedForSeed) {
-            minD = Math.min(minD, Math.hypot(cx - other.x, cy - other.y));
-          }
-          if (minD > bestScore) {
-            bestScore = minD;
-            bestX = cx;
-            bestY = cy;
-          }
-        }
-        bNode.x = bestX;
-        bNode.y = bestY;
-      }
-      bNode.savedX = bNode.x;
-      bNode.savedY = bNode.y;
-      placedForSeed.push(bNode);
+    for (const [id, n] of previous) {
+      if (n.pinned && !snapshot.has(id)) pinsChanged = true;
     }
+    prevNoteSnapshotRef.current = snapshot;
 
-    for (const pNode of physicsNodes) {
-      if (!pNode.hasSavedPosition && !brandNewNodes.includes(pNode)) {
-        seedPosition(pNode, placedForSeed, edges, 14);
-        placedForSeed.push(pNode);
-      }
-    }
-
-    // A pin change can reassign any floating card, including ones with no
-    // visible edge to the changed pin. Only ordinary edits stay local.
-    const pinsChanged = justUnpinnedIds.size > 0 ||
-      p.notes.some(n => n.pinned && changedIds.has(n.id)) ||
-      [...prevSnap].some(([id, prev]) => prev.pinned && !nextSnap.has(id));
-    let activeIds: Set<string> | undefined;
-    if (!isInitialMount && !pinsChanged && changedIds.size > 0) {
-      activeIds = new Set(changedIds);
-      for (const e of edges) {
-        if (changedIds.has(e.source) && !nextSnap.get(e.target)?.pinned) activeIds.add(e.target);
-        if (changedIds.has(e.target) && !nextSnap.get(e.source)?.pinned) activeIds.add(e.source);
-      }
-    }
-
-    const commitPositions = (nodes: PhysicsCardNode[], notifySettled: boolean) => {
-      const next: Record<string, PlanePos> = {};
-      for (const n of nodes) {
-        const pos = notifySettled
-          ? {
-              x: Math.round(n.x * 100) / 100,
-              y: Math.round(n.y * 100) / 100,
-            }
-          : { x: n.x, y: n.y };
-        next[n.id] = pos;
-        livePositionsRef.current.set(n.id, pos);
-        if (notifySettled || n.pinned) {
-          liveVelocitiesRef.current.set(n.id, { vx: 0, vy: 0 });
-        } else {
-          liveVelocitiesRef.current.set(n.id, {
-            vx: n.vx ?? 0,
-            vy: n.vy ?? 0,
-          });
-        }
-      }
-      setPositions(next);
-      if (notifySettled && p.onPositionsSettled) {
-        const autoOnly: Record<string, PlanePos> = {};
-        for (const n of nodes) {
-          if (!n.pinned) autoOnly[n.id] = next[n.id];
-        }
-        p.onPositionsSettled(autoOnly);
-      }
-    };
-
-    const reducedMotion =
-      typeof matchMedia === "function" &&
-      matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    if (isInitialMount || reducedMotion || (!pinsChanged && changedIds.size === 0)) {
-      const sim = new SpaceSimulation(physicsNodes, edges, {
-        pinCandidates: p.pinCandidates,
-        mode: "instant",
-        nodeDistanceScale: p.nodeDistance ?? 1,
-        activeIds,
-        maxTicks: 160,
-      });
-      sim.settleAll(isInitialMount ? 90 : 160);
-      commitPositions(sim.nodes, !isInitialMount);
+    const edgeKey = edges.map(e => e.source + ":" + e.target + ":" + e.similarity).join("|");
+    const linksChanged = edgeKey !== prevEdgeKeyRef.current;
+    prevEdgeKeyRef.current = edgeKey;
+    if (!pinsChanged && !changed.size && (initial || visibilityChanged || !linksChanged)) {
+      // Changing filters or reopening a settled Space should preserve spatial
+      // memory. Only repair actual collisions, e.g. after a font change.
+      commitPositions(resolvePairwiseCollisions(physicsNodes, undefined, 1), true);
       return;
     }
 
-    // Animated zero-G space drift: frame-rate-independent dtScale across
-    // 60Hz/120Hz displays, preserving momentum and softly fading threads.
-    clearTimeout(settleFadeTimerRef.current);
-    setSettlingIds(new Set(activeIds ?? changedIds));
+    if (initial || incoming.length > 1) {
+      seedCloud(physicsNodes, edges, p.nodeDistance);
+    } else if (incoming.length) {
+      // Spawn by the current view center, toward the least crowded side.
+      const node = incoming[0];
+      const center = spawnCenterRef.current;
+      node.x = center.x;
+      node.y = center.y;
+      let best = -Infinity;
+      for (let k = 0; k < 8 && placed.length; k++) {
+        const angle = k * Math.PI / 4;
+        const x = center.x + 34 * Math.cos(angle), y = center.y + 34 * Math.sin(angle);
+        let distance = Infinity;
+        for (const other of placed) {
+          distance = Math.min(distance, (other.x - x) ** 2 + (other.y - y) ** 2);
+        }
+        if (distance > best) {
+          node.x = x;
+          node.y = y;
+          best = distance;
+        }
+      }
+      node.savedX = node.x;
+      node.savedY = node.y;
+    }
 
+    // Any pin change can reassign every floating note. Edits only wake
+    // their actual one-hop semantic neighbors and nearby cards.
+    const activeIds = !initial && !pinsChanged && changed.size ? changed : undefined;
+    const instant = initial || reducedMotion() || (!changed.size && !pinsChanged);
+    const distance = p.nodeDistance ?? 1;
     const sim = new SpaceSimulation(physicsNodes, edges, {
-      pinCandidates: p.pinCandidates,
-      mode: "space",
-      nodeDistanceScale: p.nodeDistance ?? 1,
-      activeIds,
+      pinCandidates: p.pinCandidates, nodeDistanceScale: distance, activeIds,
+      mode: instant ? "instant" : "space",
+      repulsionRange: 90 * distance,
+      existingAnchor: instant ? .016 : .0003,
+      newAnchor: initial ? .016 : 0,
+      maxTicks: initial ? 90 : undefined,
     });
+    if (instant) {
+      commitPositions(sim.settleAll(), true);
+      return;
+    }
 
+    pendingMotion.current = activeIds ?? "all";
+    setSettlingIds(new Set(activeIds ?? changed));
     commitPositions(sim.nodes, false);
-
     let lastFrameTime = performance.now();
     const animate = (now: number) => {
-      const dtScale = Math.min(2.0, Math.max(0.25, (now - lastFrameTime) / 16.667));
+      const dtScale = Math.min(2, Math.max(.25, (now - lastFrameTime) / 16.667));
       lastFrameTime = now;
       sim.step(dtScale);
+      commitPositions(sim.nodes, sim.settled);
       if (sim.settled) {
-        commitPositions(sim.nodes, true);
-        settleFadeTimerRef.current = window.setTimeout(() => {
-          setSettlingIds(new Set());
-        }, 1400);
-        return;
-      }
-      commitPositions(sim.nodes, false);
-      simFrameRef.current = requestAnimationFrame(animate);
+        settleFadeTimerRef.current = window.setTimeout(() => setSettlingIds(new Set()), 1400);
+      } else simFrameRef.current = requestAnimationFrame(animate);
     };
     simFrameRef.current = requestAnimationFrame(animate);
-
-    return () => {
-      if (!kingSimActiveRef.current) {
-        cancelAnimationFrame(simFrameRef.current);
-      }
-    };
-  }, [p.notes, edges, p.pinCandidates, p.emptySpace]);
+  }, [p.notes, p.allNotes, edges, p.pinCandidates, p.emptySpace, p.layoutReadOnly]);
 
   useLayoutEffect(() => {
     const req = p.autoPlaceRequest;
-    if (
-      !req ||
-      req.seq === handledAutoPlaceSeqRef.current ||
-      !p.notes.length
-    ) {
+    if (!req) {
+      cancelAutoPlace();
       return;
     }
+    if (req.seq === handledAutoPlaceSeqRef.current) return;
     handledAutoPlaceSeqRef.current = req.seq;
+    const kingIdSet = new Set(req.kingIds);
+    const pins = p.notes.filter(n => n.pinned);
+    if (p.layoutReadOnly || dragRef.current || pins.length < 2 ||
+        pins.length !== kingIdSet.size || pins.some(n => !kingIdSet.has(n.id))) {
+      p.onAutoPlaceCancelled();
+      return;
+    }
     cancelAnimationFrame(simFrameRef.current);
     clearTimeout(settleFadeTimerRef.current);
-
-    const kingIdSet = new Set(req.kingIds);
-    const buttons = cardList.current?.children;
-    const physicsNodes: PhysicsCardNode[] = p.notes.map((n, i) => {
-      const button = buttons?.[i] as HTMLButtonElement | undefined;
-      const fallback = estimateCardDimensions(n.previewText ?? n.text);
-      const width = button?.offsetWidth
-        ? Math.max(24, button.offsetWidth / fullScale)
-        : fallback.width;
-      const height = button?.offsetHeight
-        ? Math.max(18, button.offsetHeight / fullScale)
-        : fallback.height;
-      measuredDimsRef.current.set(n.id, { width, height });
-
-      const live = livePositionsRef.current.get(n.id);
-      const vel = liveVelocitiesRef.current.get(n.id);
-      const x = live?.x ?? n.position?.x ?? 0;
-      const y = live?.y ?? n.position?.y ?? 0;
-      return {
-        id: n.id,
-        x,
-        y,
-        vx: vel?.vx ?? 0,
-        vy: vel?.vy ?? 0,
-        width,
-        height,
-        pinned: Boolean(n.pinned),
-        hasSavedPosition: true,
-        isNew: false,
-        savedX: x,
-        savedY: y,
-      };
-    });
-
-    const reducedMotion =
-      typeof matchMedia === "function" &&
-      matchMedia("(prefers-reduced-motion: reduce)").matches;
-
+    pendingMotion.current = null;
+    beforeAutoPlace.current ??= new Map(livePositionsRef.current);
+    const physicsNodes = liveNodes();
+    const instant = reducedMotion();
     const sim = new SpaceSimulation(physicsNodes, edges, {
       pinCandidates: p.pinCandidates,
-      mode: reducedMotion ? "instant" : "space",
+      mode: instant ? "instant" : "space",
       nodeDistanceScale: p.nodeDistance ?? 1,
+      repulsionRange: 90 * (p.nodeDistance ?? 1),
       kingAutoPlace: {
         kingIds: kingIdSet,
         kingEdges: req.kingEdges,
@@ -723,12 +569,13 @@ export default function SpaceMap(p: MapProps) {
 
     const finalizeKingPlace = (nodes: PhysicsCardNode[]) => {
       kingSimActiveRef.current = false;
+      beforeAutoPlace.current = null;
       const nextPos: Record<string, PlanePos> = {};
       const kingUpdates: Array<{ id: string; date: string; x: number; y: number }> = [];
       const autoPositions: Record<string, PlanePos> = {};
       const nextSnap = new Map(prevNoteSnapshotRef.current);
 
-      for (const node of nodes) {
+      for (const [index, node] of nodes.entries()) {
         const rx = Math.round(node.x * 100) / 100;
         const ry = Math.round(node.y * 100) / 100;
         const pos = { x: rx, y: ry };
@@ -736,10 +583,10 @@ export default function SpaceMap(p: MapProps) {
         livePositionsRef.current.set(node.id, pos);
         liveVelocitiesRef.current.set(node.id, { vx: 0, vy: 0 });
 
-        const note = p.notes.find((m) => m.id === node.id);
+        const note = p.notes[index];
         if (note) {
           nextSnap.set(node.id, {
-            text: note.text,
+            text: note.previewText ?? note.text,
             pinned: kingIdSet.has(node.id) || Boolean(note.pinned),
             x: rx,
             y: ry,
@@ -755,7 +602,7 @@ export default function SpaceMap(p: MapProps) {
       setPositions(nextPos);
       p.onKingAutoPlaceSettled?.(kingUpdates, autoPositions);
 
-      if (reducedMotion) {
+      if (instant) {
         setSettlingIds(new Set());
         setActiveKingEdges([]);
       } else {
@@ -766,7 +613,7 @@ export default function SpaceMap(p: MapProps) {
       }
     };
 
-    if (reducedMotion) {
+    if (instant) {
       sim.settleAll();
       finalizeKingPlace(sim.nodes);
       return;
@@ -786,17 +633,7 @@ export default function SpaceMap(p: MapProps) {
         finalizeKingPlace(sim.nodes);
         return;
       }
-      const nextPos: Record<string, PlanePos> = {};
-      for (const node of sim.nodes) {
-        const pos = { x: node.x, y: node.y };
-        nextPos[node.id] = pos;
-        livePositionsRef.current.set(node.id, pos);
-        liveVelocitiesRef.current.set(node.id, {
-          vx: node.vx ?? 0,
-          vy: node.vy ?? 0,
-        });
-      }
-      setPositions(nextPos);
+      commitPositions(sim.nodes, false);
       simFrameRef.current = requestAnimationFrame(animateKings);
     };
     simFrameRef.current = requestAnimationFrame(animateKings);
@@ -819,96 +656,33 @@ export default function SpaceMap(p: MapProps) {
     }
 
     cancelAnimationFrame(simFrameRef.current);
-    const buttons = cardList.current?.children;
-    const physicsNodes: PhysicsCardNode[] = p.notes.map((n, i) => {
-      const button = buttons?.[i] as HTMLButtonElement | undefined;
-      const fallback = estimateCardDimensions(n.previewText ?? n.text);
-      const width = button?.offsetWidth
-        ? Math.max(24, button.offsetWidth / fullScale)
-        : fallback.width;
-      const height = button?.offsetHeight
-        ? Math.max(18, button.offsetHeight / fullScale)
-        : fallback.height;
-      measuredDimsRef.current.set(n.id, { width, height });
-
-      const live = livePositionsRef.current.get(n.id);
-      const vel = liveVelocitiesRef.current.get(n.id);
-      const x = live?.x ?? n.position?.x ?? 0;
-      const y = live?.y ?? n.position?.y ?? 0;
-      return {
-        id: n.id,
-        x,
-        y,
-        vx: n.pinned ? 0 : (vel?.vx ?? 0),
-        vy: n.pinned ? 0 : (vel?.vy ?? 0),
-        width,
-        height,
-        pinned: Boolean(n.pinned),
-        hasSavedPosition: true,
-        isNew: false,
-        savedX: x,
-        savedY: y,
-      };
-    });
-
-    const reducedMotion =
-      typeof matchMedia === "function" &&
-      matchMedia("(prefers-reduced-motion: reduce)").matches;
-
+    const physicsNodes = liveNodes();
+    const instant = reducedMotion();
     const sim = new SpaceSimulation(physicsNodes, edges, {
       pinCandidates: p.pinCandidates,
-      mode: reducedMotion ? "instant" : "space",
+      mode: instant ? "instant" : "space",
       nodeDistanceScale: nextDist,
+      repulsionRange: 90 * nextDist,
       rebalanceSpacing: true,
     });
 
-    const commitRebalance = (nodes: PhysicsCardNode[], notifySettled: boolean) => {
-      const next: Record<string, PlanePos> = {};
-      for (const n of nodes) {
-        const pos = notifySettled
-          ? {
-              x: Math.round(n.x * 100) / 100,
-              y: Math.round(n.y * 100) / 100,
-            }
-          : { x: n.x, y: n.y };
-        next[n.id] = pos;
-        livePositionsRef.current.set(n.id, pos);
-        if (notifySettled || n.pinned) {
-          liveVelocitiesRef.current.set(n.id, { vx: 0, vy: 0 });
-        } else {
-          liveVelocitiesRef.current.set(n.id, {
-            vx: n.vx ?? 0,
-            vy: n.vy ?? 0,
-          });
-        }
-      }
-      setPositions(next);
-      if (notifySettled && p.onPositionsSettled) {
-        const autoOnly: Record<string, PlanePos> = {};
-        for (const n of nodes) {
-          if (!n.pinned) autoOnly[n.id] = next[n.id];
-        }
-        p.onPositionsSettled(autoOnly);
-      }
-    };
-
-    if (reducedMotion) {
-      sim.settleAll();
-      commitRebalance(sim.nodes, true);
+    if (instant) {
+      commitPositions(sim.settleAll(), true);
       return;
     }
 
     let lastFrameTime = performance.now();
+    pendingMotion.current = "all";
     const animateRebalance = (now: number) => {
-      if (kingSimActiveRef.current || dragRef.current) return;
+      if (kingSimActiveRef.current || dragRef.current?.moved) return;
       const dtScale = Math.min(2.0, Math.max(0.25, (now - lastFrameTime) / 16.667));
       lastFrameTime = now;
       sim.step(dtScale);
       if (sim.settled) {
-        commitRebalance(sim.nodes, true);
+        commitPositions(sim.nodes, true);
         return;
       }
-      commitRebalance(sim.nodes, false);
+      commitPositions(sim.nodes, false);
       simFrameRef.current = requestAnimationFrame(animateRebalance);
     };
     simFrameRef.current = requestAnimationFrame(animateRebalance);
@@ -922,22 +696,16 @@ export default function SpaceMap(p: MapProps) {
 
   const inspecting = p.preview?.id || hover || p.selected || draggingId;
 
-  const coords = displayed.map((n) => {
+  const byId = useMemo(() => new Map(displayed.map(n => {
     const pos = positions[n.id] ?? n.position ?? { x: 0, y: 0 };
-    return {
-      n,
-      pos,
+    return [n.id, {
+      n, pos,
       x: size.w / 2 + pos.x * fullScale,
       y: size.h / 2 - pos.y * fullScale,
-    };
-  });
-  const byId = new Map(coords.map((v) => [v.n.id, v]));
+    }];
+  })), [displayed, positions, size]);
 
-  function buildDragSimNodes(
-    draggedId: string,
-    nextX: number,
-    nextY: number,
-  ): PhysicsCardNode[] {
+  function liveNodes(draggedId?: string, nextX = 0, nextY = 0): PhysicsCardNode[] {
     return p.notes.map((n) => {
       const dims =
         measuredDimsRef.current.get(n.id) ??
@@ -955,6 +723,8 @@ export default function SpaceMap(p: MapProps) {
         width: dims.width,
         height: dims.height,
         pinned: isDragged || Boolean(n.pinned),
+        hasSavedPosition: true,
+        isNew: false,
         savedX: isDragged ? nextX : cur.x,
         savedY: isDragged ? nextY : cur.y,
       };
@@ -983,19 +753,262 @@ export default function SpaceMap(p: MapProps) {
     drag.sim.ticks = 0;
     drag.sim.step(dtScale);
 
-    const nextMap: Record<string, PlanePos> = {};
-    for (const rn of drag.sim.nodes) {
-      const pos = { x: rn.x, y: rn.y };
-      nextMap[rn.id] = pos;
-      livePositionsRef.current.set(rn.id, pos);
-      liveVelocitiesRef.current.set(
-        rn.id,
-        rn.pinned ? { vx: 0, vy: 0 } : { vx: rn.vx ?? 0, vy: rn.vy ?? 0 },
-      );
-    }
-    setPositions(nextMap);
+    commitPositions(drag.sim.nodes, false);
     drag.simFrame = requestAnimationFrame(stepInteractiveDragPhysics);
   }
+
+  // Pan and zoom only change the camera transform. Keep the card and
+  // thread subtrees stable across those frames; build cluster totals once.
+  const scene = useMemo(() => {
+    const clusters = new Map(p.clusters.map(c => [c.id, c]));
+    const groups = new Map<string, { x: number; y: number; length: number }>();
+    if (p.stars) {
+      for (const {n, x, y} of byId.values()) {
+        if (!n.clusterId) continue;
+        const sum = groups.get(n.clusterId) ?? { x: 0, y: 0, length: 0 };
+        sum.x += x;
+        sum.y += y;
+        sum.length++;
+        groups.set(n.clusterId, sum);
+      }
+    }
+    const kingPairs = new Set(activeKingEdges.flatMap(edge => [
+      edge.source + ":" + edge.target, edge.target + ":" + edge.source,
+    ]));
+    return (
+      <>
+        {p.stars &&
+          p.clusters.map((c) => {
+            const group = groups.get(c.id);
+            if (!group || group.length < 2) return null;
+            return (
+              <div
+                key={c.id}
+                aria-hidden="true"
+                className="region-glow"
+                style={{
+                  left: group.x / group.length,
+                  top: group.y / group.length,
+                  width: Math.min(460, cardSize * fullScale * (2.6 + Math.sqrt(group.length) * 0.55)),
+                  background:
+                    "radial-gradient(circle," + c.color + "11,transparent 70%)",
+                }}
+              />
+            );
+          })}
+        <svg className="threads" aria-hidden="true">
+          {activeKingEdges.map((e) => {
+            const a = byId.get(e.source),
+              b = byId.get(e.target);
+            return a && b ? (
+              <line
+                key={"king::" + a.n.id + "::" + b.n.id}
+                className="king-thread"
+                x1={a.x}
+                y1={a.y}
+                x2={b.x}
+                y2={b.y}
+                strokeDasharray="5 3"
+                strokeOpacity={Math.min(0.85, 0.35 + e.similarity * 0.5)}
+              />
+            ) : null;
+          })}
+          {edges.map((e) => {
+            if (kingPairs.has(e.source + ":" + e.target)) return null;
+            if (
+              e.source !== inspecting &&
+              e.target !== inspecting &&
+              !settlingIds.has(e.source) &&
+              !settlingIds.has(e.target)
+            ) {
+              return null;
+            }
+            const a = byId.get(e.source),
+              b = byId.get(e.target);
+            return a && b ? (
+              <line
+                key={a.n.id + "::" + b.n.id}
+                x1={a.x}
+                y1={a.y}
+                x2={b.x}
+                y2={b.y}
+                strokeDasharray={
+                  e.evidence?.kind === "embedding" ? "4 3" : "2 3"
+                }
+                strokeOpacity={Math.min(0.75, 0.2 + e.similarity * 0.5)}
+              />
+            ) : null;
+          })}
+        </svg>
+        <div ref={cardList}>
+          {displayed.map((n, i) => {
+            const center = byId.get(n.id);
+            const cluster = n.clusterId ? clusters.get(n.clusterId) : undefined;
+            const isDragging = draggingId === n.id;
+            return (
+              <button
+                key={n.id}
+                ref={p.preview?.id === n.id ? previewCard : undefined}
+                data-note-id={n.id}
+                aria-label={[
+                  n.pinned ? "Pinned" : "",
+                  n.isTask ? n.isCompleted ? "Completed task" : "Task" : "",
+                  previews[i],
+                ].filter(Boolean).join(", ")}
+                className={
+                  "glassnote" +
+                  (p.selected === n.id ? " selected" : "") +
+                  (p.preview?.id === n.id ? " search-focus" : "") +
+                  (n.pinned ? " pinned" : "") +
+                  (isDragging ? " dragging" : "")
+                }
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  suppressClickIdRef.current = "";
+                  if (p.layoutReadOnly || e.button !== 0 || !e.isPrimary ||
+                      i >= p.notes.length || dragRef.current) return;
+                  const cur = center?.pos ?? { x: 0, y: 0 };
+                  dragRef.current = {
+                    id: n.id,
+                    pointerId: e.pointerId,
+                    startClientX: e.clientX,
+                    startClientY: e.clientY,
+                    originX: cur.x,
+                    originY: cur.y,
+                    moved: false,
+                    // Pointer capture redirects pointerup to the card.
+                    startedOnPin: (e.target as Element).matches(".pin-dot"),
+                    lastX: cur.x,
+                    lastY: cur.y,
+                    sim: null,
+                    lastFrameTime: performance.now(),
+                    simFrame: 0,
+                  };
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                }}
+                onPointerMove={(e) => {
+                  const drag = dragRef.current;
+                  if (!drag || drag.id !== n.id || drag.pointerId !== e.pointerId)
+                    return;
+                  const dxPx = e.clientX - drag.startClientX;
+                  const dyPx = e.clientY - drag.startClientY;
+                  if (!drag.moved && Math.hypot(dxPx, dyPx) < DRAG_THRESHOLD_PX) {
+                    return;
+                  }
+                  const scaleFactor = cameraRef.current.zoom * fullScale;
+                  const nextX = drag.originX + dxPx / scaleFactor;
+                  const nextY = drag.originY - dyPx / scaleFactor;
+                  drag.lastX = Math.round(nextX * 100) / 100;
+                  drag.lastY = Math.round(nextY * 100) / 100;
+                  if (!drag.moved) {
+                    // Inspecting a note should never stop an in-flight settle.
+                    drag.moved = true;
+                    cancelAutoPlace();
+                    drag.snapshot = new Map(livePositionsRef.current);
+                    cancelAnimationFrame(simFrameRef.current);
+                    setManual(cameraRef.current);
+                    setDraggingId(n.id);
+                    if (!reducedMotion()) {
+                      drag.sim = new SpaceSimulation(
+                        liveNodes(n.id, drag.lastX, drag.lastY),
+                        edges,
+                        {
+                          mode: "space",
+                          pinCandidates: p.pinCandidates,
+                          nodeDistanceScale: p.nodeDistance ?? 1,
+                          repulsionRange: 90 * (p.nodeDistance ?? 1),
+                          existingAnchor: 0.0003,
+                        },
+                      );
+                      drag.lastFrameTime = performance.now();
+                      drag.simFrame = requestAnimationFrame(stepInteractiveDragPhysics);
+                    }
+                  }
+                  if (!drag.sim) {
+                    const pos = { x: drag.lastX, y: drag.lastY };
+                    livePositionsRef.current.set(n.id, pos);
+                    setPositions(prev => ({ ...prev, [n.id]: pos }));
+                  }
+                }}
+                onPointerUp={(e) => {
+                  const drag = dragRef.current;
+                  if (!drag || drag.id !== n.id || drag.pointerId !== e.pointerId)
+                    return;
+                  cancelAnimationFrame(drag.simFrame);
+                  dragRef.current = null;
+                  setDraggingId("");
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  }
+                  if (drag.moved) {
+                    suppressClickIdRef.current = n.id;
+                    livePositionsRef.current.set(n.id, {
+                      x: drag.lastX,
+                      y: drag.lastY,
+                    });
+                    liveVelocitiesRef.current.set(n.id, { vx: 0, vy: 0 });
+                    p.onPinNote?.(n.id, n.date, drag.lastX, drag.lastY);
+                    return;
+                  }
+                  if ((e.altKey || drag.startedOnPin) && n.pinned && p.onUnpinNote) {
+                    suppressClickIdRef.current = n.id;
+                    p.onUnpinNote(n.id);
+                  }
+                }}
+                onPointerCancel={e => cancelDrag(e.pointerId)}
+                onLostPointerCapture={e => cancelDrag(e.pointerId)}
+                onClick={() => {
+                  if (suppressClickIdRef.current === n.id) {
+                    suppressClickIdRef.current = "";
+                    return;
+                  }
+                  p.pick(n);
+                }}
+                onPointerEnter={() => setHover(n.id)}
+                onPointerLeave={() => setHover("")}
+                onFocus={e => {
+                  setHover(n.id);
+                  if (!center || !e.currentTarget.matches(":focus-visible")) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (rect.left < 0 || rect.right > size.w || rect.top < 50 || rect.bottom > size.h - 70) {
+                    setManual({ ...center.pos, zoom: Math.max(.85, cameraRef.current.zoom) });
+                  }
+                }}
+                onBlur={() => setHover("")}
+                title={
+                  n.pinned && !p.layoutReadOnly
+                    ? `${previews[i]}\n\nPinned position (click corner dot or Alt+click to let float)`
+                    : previews[i]
+                }
+                style={
+                  {
+                    transform: `translate(${(center?.x ?? size.w / 2).toFixed(3)}px, ${(center?.y ?? size.h / 2).toFixed(3)}px) translate(-50%, -50%)`,
+                    "--tone": cluster?.color || "#c7ccde",
+                  } as React.CSSProperties
+                }
+              >
+                <span className="card-head">
+                  <span className="cardmark" aria-hidden="true">
+                    {n.isTask && (n.isCompleted ? "☑" : "□")}
+                  </span>
+                  {n.pinned && (
+                    <span
+                      className="pin-dot"
+                      title={p.layoutReadOnly ? "Pinned" : "Pinned position — click to let float"}
+                      aria-label="Pinned position"
+                    />
+                  )}
+                </span>
+                <span className={"cardtext" + (n.isCompleted ? " struck" : "")}>
+                  {previews[i]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </>
+    );
+  }, [p, byId, displayed, previews, edges, activeKingEdges, inspecting, settlingIds, draggingId, size]);
 
   return (
     <div
@@ -1033,242 +1046,7 @@ export default function SpaceMap(p: MapProps) {
         previewCard={previewCard}
         panelLeft={p.panelLeft}
       >
-        {!displayed.length && (
-          <div className="empty-location">
-            {p.emptySpace ? (
-              <>
-                <span>This Space is empty</span>
-                <span>Press Enter to write your first note</span>
-              </>
-            ) : <span>No notes in view</span>}
-          </div>
-        )}
-        {p.stars &&
-          p.clusters.map((c) => {
-            const group = coords.filter((a) => a.n.clusterId === c.id);
-            if (group.length < 2) return null;
-            return (
-              <div
-                key={c.id}
-                aria-hidden="true"
-                className="region-glow"
-                style={{
-                  left: group.reduce((sum, a) => sum + a.x, 0) / group.length,
-                  top: group.reduce((sum, a) => sum + a.y, 0) / group.length,
-                  width: Math.min(460, cardSize * fullScale * (2.6 + Math.sqrt(group.length) * 0.55)),
-                  background:
-                    "radial-gradient(circle," + c.color + "11,transparent 70%)",
-                }}
-              />
-            );
-          })}
-        <svg className="threads" aria-hidden="true">
-          {activeKingEdges.map((e) => {
-            const a = byId.get(e.source),
-              b = byId.get(e.target);
-            return a && b ? (
-              <line
-                key={"king::" + a.n.id + "::" + b.n.id}
-                className="king-thread"
-                x1={a.x}
-                y1={a.y}
-                x2={b.x}
-                y2={b.y}
-                strokeDasharray="5 3"
-                strokeOpacity={Math.min(0.85, 0.35 + e.similarity * 0.5)}
-              />
-            ) : null;
-          })}
-          {edges.map((e) => {
-            if (
-              activeKingEdges.some(
-                (ke) =>
-                  (ke.source === e.source && ke.target === e.target) ||
-                  (ke.source === e.target && ke.target === e.source),
-              )
-            ) {
-              return null;
-            }
-            if (
-              e.source !== inspecting &&
-              e.target !== inspecting &&
-              !settlingIds.has(e.source) &&
-              !settlingIds.has(e.target)
-            ) {
-              return null;
-            }
-            const a = byId.get(e.source),
-              b = byId.get(e.target);
-            return a && b ? (
-              <line
-                key={a.n.id + "::" + b.n.id}
-                x1={a.x}
-                y1={a.y}
-                x2={b.x}
-                y2={b.y}
-                strokeDasharray={
-                  e.evidence?.kind === "embedding" ? "4 3" : "2 3"
-                }
-                strokeOpacity={Math.min(0.75, 0.2 + e.similarity * 0.5)}
-              />
-            ) : null;
-          })}
-        </svg>
-        <div ref={cardList}>
-          {displayed.map((n, i) => {
-            const center = byId.get(n.id);
-            const cluster = p.clusters.find((c) => c.id === n.clusterId);
-            const isDragging = draggingId === n.id;
-            return (
-              <button
-                key={n.id}
-                ref={p.preview?.id === n.id ? previewCard : undefined}
-                data-note-id={n.id}
-                className={
-                  "glassnote" +
-                  (p.selected === n.id ? " selected" : "") +
-                  (p.preview?.id === n.id ? " search-focus" : "") +
-                  (n.pinned ? " pinned" : "") +
-                  (isDragging ? " dragging" : "")
-                }
-                onPointerDown={(e) => {
-                  if (e.button !== 0 || i >= p.notes.length) return;
-                  e.stopPropagation();
-                  if (kingSimActiveRef.current) {
-                    kingSimActiveRef.current = false;
-                    setActiveKingEdges([]);
-                    cancelAnimationFrame(simFrameRef.current);
-                  }
-                  const cur = center?.pos ?? { x: 0, y: 0 };
-                  dragRef.current = {
-                    id: n.id,
-                    pointerId: e.pointerId,
-                    startClientX: e.clientX,
-                    startClientY: e.clientY,
-                    originX: cur.x,
-                    originY: cur.y,
-                    moved: false,
-                    // Pointer capture redirects pointerup to the card.
-                    startedOnPin: (e.target as Element).matches(".pin-dot"),
-                    lastX: cur.x,
-                    lastY: cur.y,
-                    sim: null,
-                    lastFrameTime: performance.now(),
-                    simFrame: 0,
-                  };
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                }}
-                onPointerMove={(e) => {
-                  const drag = dragRef.current;
-                  if (!drag || drag.id !== n.id || drag.pointerId !== e.pointerId)
-                    return;
-                  const dxPx = e.clientX - drag.startClientX;
-                  const dyPx = e.clientY - drag.startClientY;
-                  if (!drag.moved && Math.hypot(dxPx, dyPx) < DRAG_THRESHOLD_PX) {
-                    return;
-                  }
-                  const scaleFactor = cameraRef.current.zoom * fullScale;
-                  const nextX = drag.originX + dxPx / scaleFactor;
-                  const nextY = drag.originY - dyPx / scaleFactor;
-                  drag.lastX = Math.round(nextX * 100) / 100;
-                  drag.lastY = Math.round(nextY * 100) / 100;
-                  if (!drag.moved) {
-                    // Inspecting a note should never stop an in-flight settle.
-                    drag.moved = true;
-                    cancelAnimationFrame(simFrameRef.current);
-                    setManual(cameraRef.current);
-                    setDraggingId(n.id);
-                    drag.sim = new SpaceSimulation(
-                      buildDragSimNodes(n.id, drag.lastX, drag.lastY),
-                      edges,
-                      {
-                        mode: "space",
-                        pinCandidates: p.pinCandidates,
-                        nodeDistanceScale: p.nodeDistance ?? 1,
-                        existingAnchor: 0.00015,
-                      },
-                    );
-                    drag.lastFrameTime = performance.now();
-                    drag.simFrame = requestAnimationFrame(stepInteractiveDragPhysics);
-                  }
-                }}
-                onPointerUp={(e) => {
-                  const drag = dragRef.current;
-                  if (!drag || drag.id !== n.id || drag.pointerId !== e.pointerId)
-                    return;
-                  cancelAnimationFrame(drag.simFrame);
-                  dragRef.current = null;
-                  setDraggingId("");
-                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                    e.currentTarget.releasePointerCapture(e.pointerId);
-                  }
-                  if (drag.moved) {
-                    suppressClickIdRef.current = n.id;
-                    livePositionsRef.current.set(n.id, {
-                      x: drag.lastX,
-                      y: drag.lastY,
-                    });
-                    liveVelocitiesRef.current.set(n.id, { vx: 0, vy: 0 });
-                    p.onPinNote?.(n.id, n.date, drag.lastX, drag.lastY);
-                    return;
-                  }
-                  if ((e.altKey || drag.startedOnPin) && n.pinned && p.onUnpinNote) {
-                    suppressClickIdRef.current = n.id;
-                    p.onUnpinNote(n.id);
-                  }
-                }}
-                onPointerCancel={(e) => {
-                  const drag = dragRef.current;
-                  if (!drag || drag.id !== n.id) return;
-                  cancelAnimationFrame(drag.simFrame);
-                  dragRef.current = null;
-                  setDraggingId("");
-                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                    e.currentTarget.releasePointerCapture(e.pointerId);
-                  }
-                }}
-                onClick={() => {
-                  if (suppressClickIdRef.current === n.id) {
-                    suppressClickIdRef.current = "";
-                    return;
-                  }
-                  p.pick(n);
-                }}
-                onPointerEnter={() => setHover(n.id)}
-                onPointerLeave={() => setHover("")}
-                onFocus={() => setHover(n.id)}
-                onBlur={() => setHover("")}
-                title={
-                  n.pinned
-                    ? `${previews[i]}\n\nPinned position (click corner dot or Alt+click to let float)`
-                    : previews[i]
-                }
-                style={
-                  {
-                    transform: `translate(${(center?.x ?? size.w / 2).toFixed(3)}px, ${(center?.y ?? size.h / 2).toFixed(3)}px) translate(-50%, -50%)`,
-                    "--tone": cluster?.color || "#c7ccde",
-                  } as React.CSSProperties
-                }
-              >
-                <span className="card-head">
-                  <span className="cardmark" aria-hidden="true">
-                    {n.isTask && (n.isCompleted ? "☑" : "□")}
-                  </span>
-                  {n.pinned && (
-                    <span
-                      className="pin-dot"
-                      title="Pinned position — click to let float"
-                      aria-label="Pinned position"
-                    />
-                  )}
-                </span>
-                <span className={"cardtext" + (n.isCompleted ? " struck" : "")}>
-                  {previews[i]}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        {scene}
       </CameraLayer>
     </div>
   );

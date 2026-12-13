@@ -31,9 +31,9 @@ export function estimateCardDimensions(text: string): {
   };
 }
 
-export function cardBounds(nodes: SizedNote[]) {
+export function cardBounds(nodes: SizedNote[], padding = 74) {
   if (!nodes.length)
-    return { x: 0, y: 0, width: cardSize + 74, height: cardSize + 74 };
+    return { x: 0, y: 0, width: cardSize + padding, height: cardSize + padding };
   let left = Infinity,
     right = -Infinity,
     bottom = Infinity,
@@ -50,7 +50,7 @@ export function cardBounds(nodes: SizedNote[]) {
   return {
     x: (left + right) / 2,
     y: (top + bottom) / 2,
-    width: right - left + 74,
-    height: top - bottom + 74,
+    width: right - left + padding,
+    height: top - bottom + padding,
   };
 }

@@ -514,6 +514,44 @@ function separateRemaining(nodes: PhysicsCardNode[], canMove: boolean[], gap: nu
   }
 }
 
+// Simultaneous fixed pins may intentionally overlap. Never move either
+// except during an explicit Auto place operation.
+function project(
+  nodes: PhysicsCardNode[],
+  canMove: boolean[],
+  gap: number,
+  strength: number,
+  kings?: Set<string>,
+): boolean {
+  let moved = false;
+  visitPairs(nodes, canMove, gap, (i, j) => {
+    const a = nodes[i], b = nodes[j];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const ox = (a.width + b.width) / 2 + gap - Math.abs(dx);
+    const oy = (a.height + b.height) / 2 + gap - Math.abs(dy);
+    if (ox <= 0 || oy <= 0) return;
+    const kingA = kings?.has(a.id);
+    const kingB = kings?.has(b.id);
+    const share = !canMove[i] ? 0 : !canMove[j] ? 1
+      : kingA !== kingB ? (kingA ? 0 : 1)
+      : a.isNew && !b.isNew ? .8 : b.isNew && !a.isNew ? .2 : .5;
+    const axis = ox <= oy ? "x" : "y";
+    const sign = Math.sign(axis === "x" ? dx : dy) || hashSign(a.id, b.id, axis);
+    const step = sign * (Math.min(ox, oy) + 1e-3) * strength;
+    a[axis] -= share * step;
+    b[axis] += (1 - share) * step;
+    moved = true;
+  });
+  return moved;
+}
+
+function polish(nodes: PhysicsCardNode[], canMove: boolean[], gap: number, kings?: Set<string>) {
+  for (let pass = 0; pass < 24; pass++) {
+    if (!project(nodes, canMove, gap, 1, kings)) return;
+  }
+  separateRemaining(nodes, canMove, gap);
+}
+
 type PinPull = { pin: PhysicsCardNode; score: number; cosine: number };
 
 // Select exactly one live pin per floating card. Position and nomination
@@ -826,31 +864,6 @@ export class SpaceSimulation {
     return canMove;
   }
 
-  // Simultaneous fixed pins may intentionally overlap. Never move either
-  // except during an explicit Auto place operation.
-  private project(canMove: boolean[], gap: number, strength: number): boolean {
-    let moved = false;
-    visitPairs(this.nodes, canMove, gap, (i, j) => {
-      const a = this.nodes[i], b = this.nodes[j];
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const ox = (a.width + b.width) / 2 + gap - Math.abs(dx);
-      const oy = (a.height + b.height) / 2 + gap - Math.abs(dy);
-      if (ox <= 0 || oy <= 0) return;
-      const kingA = this.kingAutoPlace?.kingIds.has(a.id);
-      const kingB = this.kingAutoPlace?.kingIds.has(b.id);
-      const share = !canMove[i] ? 0 : !canMove[j] ? 1
-        : kingA !== kingB ? (kingA ? 0 : 1)
-        : a.isNew && !b.isNew ? .8 : b.isNew && !a.isNew ? .2 : .5;
-      const axis = ox <= oy ? "x" : "y";
-      const sign = Math.sign(axis === "x" ? dx : dy) || hashSign(a.id, b.id, axis);
-      const step = sign * (Math.min(ox, oy) + 1e-3) * strength;
-      a[axis] -= share * step;
-      b[axis] += (1 - share) * step;
-      moved = true;
-    });
-    return moved;
-  }
-
   private maxOverlap(canMove: boolean[]): number {
     let max = 0;
     visitPairs(this.nodes, canMove, this.gap, (i, j) => {
@@ -861,13 +874,6 @@ export class SpaceSimulation {
       ));
     });
     return max;
-  }
-
-  private polish(canMove: boolean[], gap: number) {
-    for (let pass = 0; pass < 24; pass++) {
-      if (!this.project(canMove, gap, 1)) return;
-    }
-    separateRemaining(this.nodes, canMove, gap);
   }
 
   step(dtScale = 1): boolean {
@@ -1172,8 +1178,8 @@ export class SpaceSimulation {
 
     // 6. Iterative AABB rectangle collision resolution (instant mode only).
     if (this.mode === "instant") {
-      if (this.project(canMove, this.gap, this.collisionStrength)) {
-        this.project(canMove, this.gap, this.collisionStrength);
+      if (project(this.nodes, canMove, this.gap, this.collisionStrength, kings?.kingIds)) {
+        project(this.nodes, canMove, this.gap, this.collisionStrength, kings?.kingIds);
       }
     }
 
@@ -1195,7 +1201,7 @@ export class SpaceSimulation {
     if (this.mode === "space" && this.ticks < this.maxTicks &&
         this.ticks >= tail && this.ticks - dt < tail && this.maxOverlap(canMove) > this.gap) {
       const positions = this.nodes.map(({ x, y }) => ({ x, y, dx: 0, dy: 0 }));
-      this.polish(canMove, 2);
+      polish(this.nodes, canMove, 2, kings?.kingIds);
       for (const [i, pos] of positions.entries()) {
         const node = this.nodes[i];
         pos.dx = node.x - pos.x;
@@ -1219,7 +1225,7 @@ export class SpaceSimulation {
       // visible collisions there, keeping the last frame close to the last tick.
       const gap = this.mode === "instant" ? this.gap : 2;
       if (maxOverlap > this.gap - gap + .001) {
-        this.polish(canMove, gap);
+        polish(this.nodes, canMove, gap, kings?.kingIds);
       }
       this.settled = true;
     }
@@ -1300,56 +1306,16 @@ export function settleKingNodes2D(
 }
 
 /**
- * Lightweight iterative AABB collision pass for live pointer dragging.
- * Keeps `pinned` cards and the optional `pinnedId` card fixed while nudging
- * overlapping unpinned cards clear with spacing `gap`.
+ * Repair restored positions with no other applied forces. Manual pins
+ * and the optional active drag stay fixed, even when they overlap.
  */
 export function resolvePairwiseCollisions(
   nodes: readonly PhysicsCardNode[],
   pinnedId?: string,
   gap = DEFAULT_GAP,
 ): PhysicsCardNode[] {
-  const result = nodes.map((n) => ({ ...n }));
-  const count = result.length;
-  const isFixed = (n: PhysicsCardNode) => Boolean(n.pinned || n.id === pinnedId);
-
-  for (let pass = 0; pass < 4; pass++) {
-    let moved = false;
-    for (let i = 0; i < count; i++) {
-      const ni = result[i];
-      for (let j = i + 1; j < count; j++) {
-        const nj = result[j];
-        const fixI = isFixed(ni);
-        const fixJ = isFixed(nj);
-        if (fixI && fixJ) continue;
-
-        const dx = nj.x - ni.x;
-        const dy = nj.y - ni.y;
-        const needX = (ni.width + nj.width) / 2 + gap;
-        const needY = (ni.height + nj.height) / 2 + gap;
-        const ox = needX - Math.abs(dx);
-        const oy = needY - Math.abs(dy);
-        if (ox <= 0 || oy <= 0) continue;
-
-        const wi = fixI ? 0 : fixJ ? 1 : 0.5;
-        const wj = fixJ ? 0 : fixI ? 1 : 0.5;
-
-        if (ox <= oy) {
-          const sign =
-            dx === 0 ? hashSign(ni.id, nj.id, "x") : dx > 0 ? 1 : -1;
-          ni.x -= sign * ox * wi;
-          nj.x += sign * ox * wj;
-        } else {
-          const sign =
-            dy === 0 ? hashSign(ni.id, nj.id, "y") : dy > 0 ? 1 : -1;
-          ni.y -= sign * oy * wi;
-          nj.y += sign * oy * wj;
-        }
-        moved = true;
-      }
-    }
-    if (!moved) break;
-  }
-
+  const result = nodes.map(n => ({ ...n }));
+  const canMove = result.map(n => !n.pinned && n.id !== pinnedId);
+  polish(result, canMove, gap);
   return result;
 }

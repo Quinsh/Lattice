@@ -23,3 +23,7 @@ Apple M5 Pro, Node 25.9.0, synthetic fixtures above. Compare `e02461b` with the 
 | Nearest linked centers, neighborhoods, 100 / 500 / 1,000 cards | 100 / 455 / 899 | 100 / 441 / 887 |
 
 All runs preserved the manual pins. The spatial index changes pair traversal order for large collections. Some layouts differ, and nearest-linked counts fell modestly at 500 and 1,000 cards. Large dense cases still hit the tick cap. The final projection resolves residual collisions and leaves deliberately overlapping fixed pins alone. These measurements do not establish interactive frame rates or real-user satisfaction.
+
+## Browser checks
+
+Build the app, run `npx vite preview --host 127.0.0.1`, and pass its port to `node benchmarks/spatial/scenarios.mjs 4173`. The script uses a fresh headless Playwright context. Set `CHROMIUM_PATH` if the Playwright default browser is unavailable. It blocks nonlocal network requests and only populates synthetic browser storage. It checks fit, pair intersections, warm reload, filter round trips, drag cancellation, persistent manual pins, interrupted and completed Auto place, pin-dot release and malformed-layout protection.
