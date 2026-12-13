@@ -6,6 +6,7 @@ import type { createWikilinkIndex } from "./engine/wikilinks";
 import { authoredText, editorText } from "./editorMarkdown";
 import { firstTask, toggleTask } from "./markdownTasks";
 import NotePreview from "./NotePreview";
+import { applyEdit, emphasis, listReturn } from "./writing";
 import "./paper.css";
 
 type Props = {
@@ -185,6 +186,18 @@ export default function Paper({
 
   function toggle(at: number) {
     if (busy.current || composing.current) return;
+    if (write && field.current) {
+      const el = field.current;
+      const marker = firstTask(el.value);
+      if (marker) {
+        const index = el.value.indexOf("[", marker.at) + 1;
+        el.focus({ preventScroll: true });
+        if (applyEdit(el, {
+          from: index, to: index + 1, insert: marker.checked ? " " : "x",
+          selection: [el.selectionStart, el.selectionEnd],
+        })) return;
+      }
+    }
     const next = toggleTask(draft, at);
     if (next === draft) return;
     edit(next);
@@ -216,6 +229,19 @@ export default function Paper({
         ignoreCancel.current = ime;
         if (command && key === "s") e.preventDefault();
         if (ime || dialogOpen() || e.altKey) return;
+        const el = field.current;
+        if (write && el && e.target === el && !e.shiftKey && !busy.current) {
+          if (command && (key === "b" || key === "i")) {
+            e.preventDefault();
+            if (!e.repeat) applyEdit(el, emphasis(el.value, el.selectionStart, el.selectionEnd, key === "b" ? "**" : "_"));
+            return;
+          }
+          if (!command && e.key === "Enter" && !e.repeat) {
+            const change = listReturn(el.value, el.selectionStart, el.selectionEnd);
+            if (change && applyEdit(el, change)) e.preventDefault();
+            return;
+          }
+        }
         if (e.key === "Enter" && (e.shiftKey || command)) {
           e.preventDefault();
           if (!e.repeat) void persist(draft, () => close(""));
@@ -284,7 +310,7 @@ export default function Paper({
           className="paper-source"
           ref={field}
           aria-label="Markdown source"
-          aria-keyshortcuts="Meta+s Control+s Shift+Enter Meta+Enter Control+Enter"
+          aria-keyshortcuts="Meta+s Control+s Shift+Enter Meta+Enter Control+Enter Meta+b Meta+i Control+b Control+i"
           placeholder="Start writing…"
           spellCheck
           readOnly={saving}

@@ -1,0 +1,44 @@
+import { it } from "node:test";
+import assert from "node:assert/strict";
+import { emphasis, listReturn, type TextEdit } from "../src/writing.ts";
+
+function apply(source: string, edit?: TextEdit) {
+  assert.ok(edit);
+  return source.slice(0, edit.from) + edit.insert + source.slice(edit.to);
+}
+
+it("continues lists, nesting, numbered checklists and quoted items without inheriting completion", () => {
+  for (const [left, added] of [
+    ["* Friday", "* "], ["- [x] 等車", "- [ ] "], ["007) Morning", "008) "],
+    ["3. [X] Hello", "4. [ ] "], ["> - Thought", "> - "],
+    ["- 일기\n  + Evening", "  + "], ["# Title\n\n- Receipt ✨", "- "],
+  ]) {
+    assert.equal(apply(left, listReturn(left, left.length, left.length)), left + "\n" + added);
+  }
+  for (const left of ["- thing\n- ", "- thing\n- [ ] "]) {
+    assert.equal(apply(left, listReturn(left, left.length, left.length)), "- thing\n\n");
+  }
+});
+
+it("leaves ordinary Enter, selection, code examples and long source to the native editor", () => {
+  for (const left of ["line", "----", "\n", "999999999. End", "    - example",
+    "```md\n- [ ] fenced", "~~~\n1. fenced", ">".repeat(300) + " - a", "x".repeat(150000) + "\n\n- end"]) {
+    assert.equal(listReturn(left, left.length, left.length), undefined);
+  }
+  assert.equal(listReturn("- example", 3, 3), undefined);
+  assert.equal(listReturn("- example", 3, 9), undefined);
+});
+
+it("toggles emphasis over a selection while preserving Unicode and surrounding spaces", () => {
+  const text = "a  臺北 * 🌗  b";
+  for (const marker of ["**", "_"] as const) {
+    const edit = emphasis(text, 1, text.length - 1, marker);
+    const marked = apply(text, edit);
+    assert.equal(marked, "a  " + marker + "臺北 * 🌗" + marker + "  b");
+    assert.equal(marked.slice(...edit.selection), "臺北 * 🌗");
+    assert.equal(apply(marked, emphasis(marked, ...edit.selection, marker)), text);
+    const empty = emphasis("", 0, 0, marker);
+    assert.equal(apply("", empty), marker + marker);
+    assert.deepEqual(empty.selection, [marker.length, marker.length]);
+  }
+});
