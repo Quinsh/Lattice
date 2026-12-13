@@ -49,3 +49,27 @@ it("preserves the original Space and isolates files and pins across Spaces", asy
     Reflect.deleteProperty(globalThis, "localStorage");
   }
 });
+
+it("preserves concurrent creations and rejects aliased browser Space directories", async () => {
+  const storage = new Map<string, string>();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    },
+  });
+  try {
+    await Promise.all([createSpace("", "A"), createSpace("", "B")]);
+    assert.deepEqual((await listSpaces("")).map(s => s.name), ["Space", "A", "B"]);
+    for (const list of [[["Accidental", ""]], [["X", "abc"], ["Y", "abc"]], [["Space", "abc"]]]) {
+      storage.set("lattice-spaces:", JSON.stringify(list));
+      await assert.rejects(listSpaces(""), /damaged/);
+      await assert.rejects(createSpace("", "C"), /damaged/);
+      assert.equal(storage.get("lattice-spaces:"), JSON.stringify(list));
+    }
+  } finally {
+    Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});
