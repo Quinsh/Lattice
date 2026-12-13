@@ -542,6 +542,11 @@ header,
 .miniature .glassnote.pinned {
   background: color-mix(in srgb, var(--tone) 64%, #23242e);
 }
+/* The dot's hit area can reach the center of a tiny button. A plain
+   click should still read the note. Option-click and P release the pin. */
+.miniature .pin-dot {
+  pointer-events: none;
+}
 .miniature .glassnote:is(:hover, :focus-visible, .selected, .dragging) {
   background: var(--tone);
 }

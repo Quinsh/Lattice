@@ -847,3 +847,21 @@ it("keeps subpixel labels accessible and restores full text at the same coordina
   await key("Enter");
   await page.getByRole("article").getByText("Middle task", {exact:false}).waitFor();
 });
+
+it("opens a miniature pin on a center tap and still lets Option-click unpin it", async t => {
+  const { page, card } = await open(t, ["Topic 26","Topic 19","Topic 12"],
+    [[-3294,869],[0,0],[3294,-869]]);
+  const first = card(0);
+  const pinned = () => page.evaluate(id => JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].pinned, id(0));
+  await page.locator(".space-content.miniature").waitFor();
+  const { x, y } = await center(first);
+  await page.mouse.move(Math.round(x), Math.round(y));
+  await page.locator(".card-peek").getByText("Topic 26").waitFor();
+  await page.mouse.click(Math.round(x), Math.round(y));
+  await page.getByRole("article").getByText("Topic 26").waitFor({ timeout: 1200 });
+  assert.equal(await pinned(), true);
+  await page.keyboard.press("Escape");
+  await first.click({ modifiers: ["Alt"] });
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].pinned === false, id(0));
+  assert.equal(await page.getByRole("article").count(), 0);
+});
