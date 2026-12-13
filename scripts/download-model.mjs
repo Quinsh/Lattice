@@ -13,7 +13,7 @@ const SUPPORTED_MODELS = {
     description: "Recommended 384-D English sentence encoder (quantized ONNX)",
   },
   "Xenova/all-MiniLM-L6-v2": {
-    threshold: 0.46,
+    threshold: 0.26,
     description: "Fast 384-D 6-layer MiniLM baseline (quantized ONNX)",
   },
 };
@@ -29,7 +29,7 @@ const MODEL_FILES = [
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_OUT_ROOT = path.resolve(__dirname, "..", "public", "models");
-const DEFAULT_MODEL = "Xenova/bge-small-en-v1.5";
+const DEFAULT_MODEL = "Xenova/all-MiniLM-L6-v2";
 
 function printUsage() {
   const modelsList = Object.entries(SUPPORTED_MODELS)
