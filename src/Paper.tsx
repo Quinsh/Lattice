@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Archive, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import type { Reading } from "./readerHistory";
@@ -17,6 +17,7 @@ import { applyEdit, emphasis, listReturn } from "./writing";
 import "./paper.css";
 
 type Props = {
+  canClose: Ref<() => boolean>;
   spaceName: string;
   markdown: string;
   isNew: boolean;
@@ -44,7 +45,7 @@ type Selection = {
 };
 
 export default function Paper({
-  spaceName, markdown, isNew, isPinned, onUnpin, onArchive,
+  canClose, spaceName, markdown, isNew, isPinned, onUnpin, onArchive,
   dir, folderIdentity, recovery, links, notes, layout, reading, navigate, back, forward, save, saveCopy, close,
 }: Props) {
   const noteId = reading.id;
@@ -169,15 +170,25 @@ export default function Paper({
     (write ? field.current : preview.current)?.focus({ preventScroll: true });
   }, [saving, isPinned, write]);
 
+  // The OS may destroy the WebView without dispatching pagehide. Verify the
+  // latest text again on the actual close request, including after a flush.
+  useImperativeHandle(canClose, () => () => {
+    if (composing.current || busy.current || error) return false;
+    if (!dirty) return true;
+    const safe = backup.retain(recoverable.current);
+    setBackupFailed(!safe);
+    return safe;
+  });
+
   useEffect(() => {
     function preventLoss(event: BeforeUnloadEvent) {
-      if (!composing.current && !(dirty && backupFailed)) return;
+      if (!composing.current && (!dirty || backup.retain(recoverable.current))) return;
       event.preventDefault();
       event.returnValue = true;
     }
     window.addEventListener("beforeunload", preventLoss);
     return () => window.removeEventListener("beforeunload", preventLoss);
-  }, [dirty, backupFailed]);
+  }, [backup, dirty]);
 
   function beginFind() {
     if (composing.current || busy.current === "finishing") return;

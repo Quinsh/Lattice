@@ -34,7 +34,11 @@ import { useSpaceCamera } from "./useSpaceCamera";
 import { cardPreview } from "./cardPreview";
 import Sky from "./Sky";
 
-export type MapControls = { zoom: (direction: 1 | -1) => void; focusCenter: () => void };
+export type MapControls = {
+  zoom: (direction: 1 | -1) => void;
+  focusCenter: () => void;
+  flushCamera: () => void;
+};
 
 type MapProps = {
   controls: React.Ref<MapControls>;
@@ -227,7 +231,8 @@ export default function SpaceMap(p: MapProps) {
 
   const [positions, setPositions] = useState<Record<string, PlanePos>>({});
   const livePositionsRef = useRef<Map<string, PlanePos>>(new Map());
-  const { manual: chosen, setManual, restore: restoreCamera } = useSpaceCamera(p.dir, p.reset, size, livePositionsRef);
+  const { manual: chosen, setManual, restore: restoreCamera, flush: flushCamera } =
+    useSpaceCamera(p.dir, p.reset, size, livePositionsRef);
   // Lock the current framing during the gesture, including a search preview.
   // Only a committed drop may replace the user's view or leave Fit mode.
   const manual = held?.camera ?? chosen;
@@ -337,6 +342,7 @@ export default function SpaceMap(p: MapProps) {
     card?.focus({ preventScroll: true });
   }
   useImperativeHandle(p.controls, () => ({
+    flushCamera,
     focusCenter() {
       if (!hasMountedRef.current || dragRef.current || pan.current || arranging) return;
       focusCard(entryCard(cameraRef.current, size, p.notes, livePositionsRef.current));
@@ -353,7 +359,7 @@ export default function SpaceMap(p: MapProps) {
         ? zoomAtCard(prev ?? current, pos, bounds, size, -100 * direction, fitted.zoom)
         : zoomAt(prev ?? current, 0, 0, -100 * direction, fitted.zoom));
     },
-  }), [fitted.zoom, p.notes, setManual, size, arranging]);
+  }), [fitted.zoom, p.notes, setManual, size, arranging, flushCamera]);
 
   const edges = p.edges;
 

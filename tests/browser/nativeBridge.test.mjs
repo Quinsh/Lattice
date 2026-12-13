@@ -439,3 +439,61 @@ it("keeps a first capture through an accidental clearing until deliberate discar
   await field.waitFor({state: "detached"});
   assert.equal(await page.evaluate(() => Object.keys(localStorage).some(key => key.startsWith("lattice-draft:"))), false);
 });
+
+it("does not authorize Quit when recovery storage silently keeps only an earlier revision", async t => {
+  const {page, capture, field} = await open(t);
+  await capture.click();
+  await field.fill("Earlier revision");
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(k, v) {
+      if (!k.startsWith("lattice-draft:")) write.call(this, k, v);
+    };
+  });
+  await field.fill("Latest revision");
+  await page.evaluate(() => host.quit());
+  assert.equal(await page.evaluate(() => host.closed), 0);
+  assert.equal(await field.inputValue(), "Latest revision");
+  await page.getByText(/Draft recovery is unavailable/).waitFor();
+  await page.keyboard.press("Shift+Enter");
+  await field.waitFor({ state: "detached" });
+  assert.deepEqual(await page.evaluate(() => Object.values(host.folders[""].files)), ["Starter","Latest revision"]);
+});
+
+for (const available of [true, false]) {
+  it("rechecks an evicted draft at Quit with storage " + (available ? "restored" : "blocked"), async t => {
+    const {page, capture, field} = await open(t);
+    await capture.click();
+    await field.fill("Last revision before Quit");
+    const result = await page.evaluate(async available => {
+      for (const k of Object.keys(localStorage)) if (k.startsWith("lattice-draft:")) localStorage.removeItem(k);
+      if (!available) {
+        const write = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(k, v) {
+          if (k.startsWith("lattice-draft:")) throw Error("No remaining storage");
+          write.call(this, k, v);
+        };
+      }
+      await host.quit();
+      return {closed: host.closed, drafts: Object.entries(localStorage)
+        .filter(([k]) => k.startsWith("lattice-draft:")).map(([,v]) => JSON.parse(v).text)};
+    }, available);
+    assert.deepEqual(result, available ? {closed: 1, drafts: ["Last revision before Quit"]} : {closed: 0, drafts: []});
+    if (!available) await page.getByText(/Draft recovery is unavailable/).waitFor();
+  });
+}
+
+it("flushes a just-adjusted view during native Quit before the delayed camera write", async t => {
+  const {page} = await open(t);
+  await page.locator(".glassnote").waitFor();
+  await page.evaluate(() => {
+    const later = window.setTimeout;
+    window.setTimeout = (handler, ms, ...args) => later(handler, ms === 200 ? 60_000 : ms, ...args);
+  });
+  await page.keyboard.press("Meta+-");
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await page.evaluate(() => localStorage.getItem("lattice-camera:v1:")), null);
+  await page.evaluate(() => host.quit());
+  assert.equal(await page.evaluate(() => host.closed), 1);
+  assert.ok(await page.evaluate(() => localStorage.getItem("lattice-camera:v1:")));
+});

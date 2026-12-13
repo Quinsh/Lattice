@@ -144,6 +144,7 @@ export class DraftBackup {
       };
       const raw = JSON.stringify(draft);
       localStorage.setItem(this.key, raw);
+      if (localStorage.getItem(this.key) !== raw) return false;
       this.raw = raw;
       return true;
     } catch {
@@ -158,7 +159,7 @@ export class DraftBackup {
     const intact = () => this.raw !== null && localStorage.getItem(this.key) === this.raw;
     try {
       if (this.raw && intact() && JSON.parse(this.raw).text === text) return true;
-      return this.store(text) && intact();
+      return this.store(text);
     } catch {
       return false;
     }
@@ -176,6 +177,7 @@ export class DraftBackup {
     try {
       if (this.raw !== null && localStorage.getItem(this.key) === this.raw) {
         localStorage.removeItem(this.key);
+        if (localStorage.getItem(this.key) === this.raw) return false;
       }
       this.raw = null;
       return true;

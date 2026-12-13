@@ -205,6 +205,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   }, [session]);
 
   const mapControls = useRef<MapControls>(null);
+  const canCloseNote = useRef<() => boolean>(null);
   const reloadDialog = useRef<HTMLDialogElement>(null);
   const [recovery, setRecovery] = useState<RecoveredDraft>();
   const [reader, move] = useReducer(readerHistory, openReader(""));
@@ -538,9 +539,12 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   }
 
   useLayoutEffect(() => closeGuard.attach({
-    blocked: () => eraseStarted.current || !!document.querySelector("[data-draft-unsafe], .paper-source[data-composing]"),
+    blocked: () => eraseStarted.current || canCloseNote.current?.() === false,
     flushCache: index.flushCache,
-    flushWrites: () => session.flush(),
+    flushWrites: async () => {
+      await session.flush();
+      mapControls.current?.flushCamera();
+    },
   }), [session, index.flushCache]);
 
   async function eraseAll() {
@@ -981,6 +985,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
         {pop === "editor" && (
           <Paper
             key={selected}
+            canClose={canCloseNote}
             spaceName={space.name}
             dir={dir}
             folderIdentity={session.folderIdentity}

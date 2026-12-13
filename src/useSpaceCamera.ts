@@ -62,5 +62,5 @@ export function useSpaceCamera(
     };
   }, []);
 
-  return { manual, setManual: change, restore };
+  return { manual, setManual: change, restore, flush };
 }
