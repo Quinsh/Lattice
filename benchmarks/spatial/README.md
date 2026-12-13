@@ -58,3 +58,7 @@ Run `node benchmarks/spatial/undo.mjs /absolute/path/to/dist` on the production 
 The four baseline passes were cancellations. This comparison covers one arrangement at 850 × 560. Undo should yield to deliberate subsequent edits. A separate 12-case check added a pin, moved one, changed a link, captured a note, changed spacing or hid a category after placement. Each action survived reload. A separate four-case archive test restored the original geometry and camera through Undo and reload.
 
 See the [paired pin drag study](pin-motion/README.md) for destination stability across both engines, detours, filtering, Reduce Motion and a controlled score gap of 10⁻¹².
+
+### Fit of the nine-note Space
+
+[Two fresh views](fit.json) at `e02461b` and `d2068a6` used the same model, fixture, viewport and reduced-motion setting. With both production outputs served on loopback, run `node benchmarks/spatial/fit.mjs 4173 4175`, using their actual port numbers. The script checks that the card bounds stay fixed across two samples. Fit zoom was .451409 and .850693 respectively. The occupied width rose from 649 to 1,030 CSS pixels. This measures the combined effect of positions, sizing and camera policy on this single fixture.
