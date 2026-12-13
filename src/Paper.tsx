@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Archive, ChevronLeft, X } from "lucide-react";
 import type { DraftBackup, RecoveredDraft } from "./drafts";
 import type { createWikilinkIndex } from "./engine/wikilinks";
@@ -40,6 +41,8 @@ export default function Paper({
   const [error, setError] = useState("");
   const [backupFailed, setBackupFailed] = useState(false);
   const [destination, setDestination] = useState("");
+  const [opening, setOpening] = useState(false);
+  const [linkError, setLinkError] = useState("");
   const paper = useRef<HTMLDialogElement>(null);
   const discard = useRef<HTMLDialogElement>(null);
   const external = useRef<HTMLDialogElement>(null);
@@ -296,6 +299,7 @@ export default function Paper({
             follow={id => requestLeave(() => navigate(id))}
             external={href => {
               setDestination(href);
+              setLinkError("");
               external.current?.showModal();
             }}
           />
@@ -377,14 +381,28 @@ export default function Paper({
       >
         <h2 id="external-question">Open this link outside Lattice?</h2>
         <p dir="ltr" id="external-destination">{destination}</p>
+        {linkError && <p role="alert">{linkError}</p>}
         <div>
           <button onClick={() => external.current?.close()}>Cancel</button>
-          <a
+          {isTauri() ? (
+            <button type="button" disabled={opening} onClick={async () => {
+              setOpening(true);
+              const dialog = external.current;
+              try {
+                await invoke("open_confirmed_link", { href: destination });
+                dialog?.close();
+              } catch (error) {
+                setLinkError(String(error));
+              } finally {
+                setOpening(false);
+              }
+            }}>{opening ? "Opening…" : "Open link"}</button>
+          ) : <a
             href={destination || undefined} target="_blank" rel="noopener noreferrer"
             onClick={() => external.current?.close()}
           >
             Open link
-          </a>
+          </a>}
         </div>
       </dialog>
     </dialog>

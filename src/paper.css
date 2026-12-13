@@ -183,7 +183,7 @@
   user-select: text;
   font: 13px/1.6 ui-monospace, Menlo, monospace;
 }
-.paper-backdrop .paper-external a {
+.paper-backdrop .paper-external :is(a, button:last-child) {
   font-size: 12px;
   border-radius: 6px;
   border: 1px solid #b0bcfa33;

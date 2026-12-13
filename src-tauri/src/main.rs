@@ -1,3 +1,4 @@
+mod external;
 mod persistence;
 
 use persistence::Files;
@@ -235,6 +236,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            external::open_confirmed_link,
             list_spaces,
             create_space,
             read_space,
