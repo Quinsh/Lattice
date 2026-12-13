@@ -43,6 +43,7 @@ export function markSearchHit(root: Root, source: string, query: string) {
     // A synthesized link label has its own source range. For surrounding
     // fragments without a position, never select a hidden URL or wiki target
     // merely because it matches a word in the fragment.
+    const decoded = !child.position && parent.type === "element" && parent.properties["data-source-caret"];
     const label = parent.type === "element" && parent.tagName === "button" && parent.properties["data-source-block"];
     const base = typeof label === "number" ? label : sourceOffset(source, position?.start.offset ?? 0);
     const raw = source.slice(base, sourceOffset(source, position?.end.offset ?? source.length));
@@ -52,9 +53,14 @@ export function markSearchHit(root: Root, source: string, query: string) {
       local = child.position ? textRange(raw, value)?.start ?? 0
         : at >= 0 && at === raw.lastIndexOf(child.value) ? at + from : 0;
     }
+    // A split entity has no literal text coordinate. Keep just a caret
+    // even if a one-character search could replace the start of "&amp;".
+    const properties = typeof decoded === "number"
+      ? { "data-source-start": decoded, "data-source-caret": decoded }
+      : { "data-source-start": base + local };
     parent.children.splice(index, 1,
       { type: "text", value: child.value.slice(0, from) },
-      { type: "element", tagName: "mark", properties: { "data-source-start": base + local },
+      { type: "element", tagName: "mark", properties,
         children: [{ type: "text", value }] },
       { type: "text", value: child.value.slice(to) },
     );

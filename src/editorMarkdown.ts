@@ -1,6 +1,6 @@
 import { markSearchHit } from "./markSearchHit.ts";
 import { checkbox, isChecked, taskMarkers } from "./markdownTasks.ts";
-import type { Element, Root } from "hast";
+import type { Element, Root, Text } from "hast";
 import type { Link, Nodes } from "mdast";
 import type {} from "remark-parse";
 import type { Processor } from "unified";
@@ -61,7 +61,9 @@ export function previewWikilinks(source: string) {
           data: { hName: button ? "button" : "span", hProperties: button?.properties },
           children: button?.children ?? [{ type: "text", value: original }],
         };
-      });
+      }, (text, start) => ({
+        ...text, data: { hName: "span", hProperties: { "data-source-caret": start } },
+      }));
       if (parts) children.splice(i, 1, ...parts);
     }
   }
@@ -71,6 +73,12 @@ export function previewWikilinks(source: string) {
     if (source.includes("[[")) extensions.push({ transforms: [visit] });
   }
   return { beforeGfm, links, markers };
+}
+
+// Decoded fragments need their own source anchor. A matching literal in
+// another part of the paragraph could belong to a hidden destination.
+function decodedText(text: Text, start: number): Element {
+  return { type: "element", tagName: "span", properties: { "data-source-caret": start }, children: [text] };
 }
 
 /** Attach source coordinates to GFM's own checkboxes. No raw HTML is parsed. */
@@ -97,17 +105,13 @@ export function enhancePreview(
       const child = node.children[i];
       if (child.type === "element") visit(child, item, allowLinks);
       else if (child.type === "text") {
-        const parts = allowLinks && links.size && linkedText(child, source, links,
-          (link, original) => wikiButton(link, original, source));
+        const parts = allowLinks && links.size && linkedText<Element>(child, source, links,
+          (link, original) => wikiButton(link, original, source), decodedText);
         if (parts) node.children.splice(i, 1, ...parts);
         else if (child.position?.start.offset !== undefined) {
           const start = sourceOffset(source, child.position.start.offset);
           const end = sourceOffset(source, child.position.end.offset ?? source.length);
-          // Find must not replace a matching URL when a visible entity or
-          // escape has no literal spelling. Remember its own source location.
-          if (source.slice(start, end) !== child.value) node.children[i] = {
-            type: "element", tagName: "span", properties: { "data-source-caret": start }, children: [child],
-          };
+          if (source.slice(start, end) !== child.value) node.children[i] = decodedText(child, start);
         }
       }
     }

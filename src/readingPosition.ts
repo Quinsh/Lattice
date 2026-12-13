@@ -5,10 +5,13 @@ import { textRange, type TextRange } from "./textRange.ts";
 // the visible paragraph or list item. A still-visible search hit takes
 // precedence and a later toggle restores the author's own selection.
 export function readingCaret(article: HTMLElement, source: string) {
-  if (article.scrollTop < 1) return;
+  const highlight = article.querySelector("mark");
   const view = article.getBoundingClientRect();
-  const mark = article.querySelector("mark")?.getBoundingClientRect();
-  if (mark && mark.bottom > view.top && mark.top < view.bottom) return;
+  const mark = highlight?.getBoundingClientRect();
+  if (article.scrollTop < 1 || (mark && mark.bottom > view.top && mark.top < view.bottom)) {
+    const offset = highlight?.dataset.sourceCaret;
+    return offset === undefined ? undefined : editorText(source.slice(0, Number(offset))).length;
+  }
   const range = article.scrollHeight - article.clientHeight;
   if (range - article.scrollTop < 2) return editorText(source).length;
   const middle = view.top + view.height / 2;

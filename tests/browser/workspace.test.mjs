@@ -635,6 +635,30 @@ it("completes explicit local links, handles duplicate titles and keeps Escape an
   await page.getByRole("option").locator("mark").filter({hasText:"2026-12-01@2"}).waitFor();
 });
 
+it("resumes link choices after the last IME input, without accepting the composition key", async t => {
+  const files = { [first]: "# 서울 자전거", [second]: "# 臺北 여행" };
+  const { page, field, key, stored } = await open(t, { files, fallback: true });
+  const cdp = await page.context().newCDPSession(page);
+  await key("Meta+n");
+  const list = page.getByRole("listbox", { name: "Link to a note" });
+  for (const [text, id] of [["서울", first], ["臺北", second]]) {
+    await field.fill("Read [[");
+    await list.waitFor();
+    await cdp.send("Input.imeSetComposition", { text, selectionStart: 2, selectionEnd: 2 });
+    assert.equal(await list.count(), 0);
+    await field.dispatchEvent("keydown", { key: "Enter", keyCode: 229, isComposing: true, shiftKey: true });
+    // Chromium can dispatch the final input before compositionend.
+    await cdp.send("Input.insertText", { text });
+    assert.equal(await field.inputValue(), "Read [[" + text);
+    assert.deepEqual(await stored(), files);
+    await list.waitFor();
+    assert.equal(await list.getByRole("option").count(), 1);
+    await key("Tab");
+    assert.equal(await field.inputValue(), "Read [[" + id + "|" + files[id].slice(2) + "]]");
+  }
+  await cdp.detach();
+});
+
 it("does not send a completed or legacy link to a sibling after archive, reload or restore", async t => {
   const legacy = "2026-12-01@3";
   const files = { [first]: "# Budget", [second]: "# Budget cuts", [legacy]: "# Earlier\n\n[[Budget]]" };

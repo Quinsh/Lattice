@@ -55,7 +55,8 @@ export function parseWikilinks(markdown: string, parsed?: Nodes): Wikilink[] {
 }
 
 export function linkedText<T>(node: Pick<Text, "position" | "value">, source: string, links: ReadonlyMap<number, Wikilink>,
-  render: (link: Wikilink | undefined, original: string) => T | undefined) {
+  render: (link: Wikilink | undefined, original: string) => T | undefined,
+  decoded?: (text: Text, start: number) => Text | T) {
   if (node.position?.start.offset === undefined || !node.value.includes("[[")) return;
   const start = sourceOffset(source, node.position.start.offset);
   const raw = source.slice(start, sourceOffset(source, node.position.end.offset ?? source.length));
@@ -66,18 +67,25 @@ export function linkedText<T>(node: Pick<Text, "position" | "value">, source: st
   const rendered = Array.from(node.value.matchAll(pattern));
   if (original.length !== rendered.length) return;
   const parts: (Text | T)[] = [];
-  let cursor = 0;
+  // A decoded entity or escape can have a different UTF-16 length than
+  // the adjacent source. Preserve its original start for Find in Preview.
+  let cursor = 0, rawCursor = 0;
+  function appendText(end: number, rawEnd: number) {
+    if (end <= cursor) return;
+    const text: Text = { type: "text", value: node.value.slice(cursor, end) };
+    parts.push(decoded && text.value !== raw.slice(rawCursor, rawEnd)
+      ? decoded(text, start + rawCursor) : text);
+  }
   rendered.forEach((match, i) => {
     const part = render(links.get(start + original[i].index), match[0]);
     if (!part) return;
-    if (cursor < match.index) {
-      parts.push({ type: "text", value: node.value.slice(cursor, match.index) });
-    }
+    appendText(match.index, original[i].index);
     parts.push(part);
     cursor = match.index + match[0].length;
+    rawCursor = original[i].index + original[i][0].length;
   });
   if (!cursor) return;
-  if (cursor < node.value.length) parts.push({ type: "text", value: node.value.slice(cursor) });
+  appendText(node.value.length, raw.length);
   return parts;
 }
 

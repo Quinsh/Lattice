@@ -45,10 +45,13 @@ it("retains precise wiki targets after decoding entities and escaped brackets in
   }] };
   const tree: Root = { type:"root", children:[paragraph] };
   enhancePreview(source)(tree);
-  const buttons = paragraph.children.filter(node => node.type === "element");
+  const buttons = paragraph.children.filter(node => node.type === "element").filter(node => node.tagName === "button");
   assert.deepEqual(buttons.map(node => node.properties["data-target"]), ["First", "Next"]);
   assert.deepEqual(buttons[0].children, [{type:"text", value:"첫째"}]);
-  assert.deepEqual(paragraph.children[0], {type:"text", value:"前言 & [[Escaped]] "});
+  assert.deepEqual(paragraph.children[0], {
+    type:"element", tagName:"span", properties:{"data-source-caret":0},
+    children:[{type:"text", value:"前言 & [[Escaped]] "}],
+  });
 });
 
 it("confirms only absolute web addresses and single plain email addresses", () => {

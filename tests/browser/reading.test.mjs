@@ -421,6 +421,36 @@ it("cancels Space search back to the saved source with its selection, scroll and
   assert.equal(await field.count(),0);
 });
 
+for (const byKey of [false, true]) it("closes a failed recovery warning before searching via " + (byKey ? "Escape" : "Continue"), async t => {
+  const { page, key, field, button, saved } = await open(t);
+  await page.evaluate(() => {
+    const remove = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function (key) {
+      if (!key.startsWith("lattice-draft:")) remove.call(this, key);
+    };
+  });
+  await key("Meta+n");
+  await field.fill("Keep this");
+  await page.keyboard.insertText(" message");
+  await key("Meta+k");
+  await button("Save and search").click();
+  await button("Continue").waitFor();
+  if (byKey) await key("Escape");
+  else await button("Continue").click();
+  const box = page.getByRole("combobox");
+  await box.waitFor();
+  assert.equal(await page.locator("dialog:modal").count(), 0);
+  assert.ok(await box.evaluate(el => document.activeElement === el));
+  await page.keyboard.insertText("Keep");
+  assert.equal(await box.inputValue(), "Keep");
+  await key("Escape");
+  await saved();
+  assert.equal(await page.locator("dialog:modal").count(), 1);
+  await key("Meta+z");
+  assert.equal(await field.inputValue(), "Keep this");
+  assert.deepEqual(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("lattice-days")))), ["Keep this message"]);
+});
+
 it("resumes reader history after Escape and opens a chosen match as a fresh reading", async t => {
   const { page, key, field, button, card } = await open(t, {
     [first]: "# Journal\n\nSee [[Lecture]]",
@@ -612,6 +642,41 @@ it("edits a visible match after a BOM and preserves hidden URLs, aliases and CRL
   await key("Meta+e");
   await page.getByRole("button", { name: "路线", exact: true }).click();
   await page.locator(".paper-backlinks").waitFor();
+});
+
+for (const via of ["Find", "Space search"]) it("keeps decoded text beside a wikilink out of hidden URLs from " + via, async t => {
+  // A title link is split after GFM. A generated ID alias is split before it.
+  const source = "\uFEFF[[Budget]]&amp;[More](https://example.test/&)\r\n\r\n" +
+    "[[Budget]]A&amp;B[More](https://example.test/A&B)\r\n\r\n" +
+    "[More](https://example.test/C&D)C&amp;D[[2026-12-01@2|Budget]]";
+  const { page, key, field, card } = await open(t, {
+    [first]: source, "2026-12-01@2": "# Budget",
+  });
+  await card.waitFor();
+  const plain = source.replaceAll("\r\n", "\n");
+  for (const [query, spelling] of [["&", "&amp;"], ["A&B", "A&amp;B"], ["C&D", "C&amp;D"]]) {
+    if (via === "Find") {
+      await card.click();
+      await key("Meta+f");
+      await page.locator(".paper-find input").fill(query);
+      await key("Escape");
+    } else {
+      await key("Meta+k");
+      await page.getByRole("combobox").fill('"' + query + '"');
+      await page.getByRole("option").click();
+      await page.locator("article mark").waitFor();
+    }
+    await key("Meta+e");
+    await field.waitFor();
+    const at = plain.indexOf(spelling);
+    assert.deepEqual(await field.evaluate(el => [el.selectionStart, el.selectionEnd]), [at, at]);
+    await page.keyboard.insertText("New ");
+    assert.equal(await field.inputValue(), plain.replace(spelling, "New " + spelling));
+    await key("Meta+z");
+    assert.equal(await field.inputValue(), plain);
+    await key("Escape");
+    await field.waitFor({ state: "detached" });
+  }
 });
 
 it("takes Space search to a visible label instead of a matching target or URL", async t => {

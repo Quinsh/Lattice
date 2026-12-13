@@ -306,6 +306,13 @@ export default function Paper({
     }
   }
 
+  function acknowledgeBackup() {
+    // Save and search hides this editor without unmounting it. A nested
+    // modal must leave the top layer first or the search field stays inert.
+    staleBackup.current?.close();
+    leave.current();
+  }
+
   function keepWriting() {
     discard.current?.close();
     if (write) {
@@ -580,7 +587,11 @@ export default function Paper({
             completion.dismiss();
           }}
           onCompositionEnd={e => {
-            delete e.currentTarget.dataset.composing;
+            const el = e.currentTarget;
+            delete el.dataset.composing;
+            // Some IMEs emit their last input while still composing. Only
+            // refresh the choices here. Acceptance needs a later keystroke.
+            if (el === document.activeElement && !el.readOnly) completion.update(el);
           }}
           onChange={e => {
             if (previewChecks.current.length) return; // Already captured at click time.
@@ -677,10 +688,10 @@ export default function Paper({
       <dialog
         ref={staleBackup} className="discard-note paper-recovery"
         role="alertdialog" aria-labelledby="recovery-warning"
-        onCancel={e => { e.preventDefault(); leave.current(); }}
+        onCancel={e => { e.preventDefault(); acknowledgeBackup(); }}
       >
         <h2 id="recovery-warning">The recovery draft couldn’t be cleared. It may reappear on the next launch.</h2>
-        <div><button onClick={() => leave.current()}>Continue</button></div>
+        <div><button onClick={acknowledgeBackup}>Continue</button></div>
       </dialog>
       <dialog
         ref={external} className="discard-note paper-external"
