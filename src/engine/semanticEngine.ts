@@ -1,5 +1,5 @@
 import { estimateCardDimensions } from "../cards.ts";
-import { computeContextAttraction } from "./contextScorer.ts";
+import { createContextIndex } from "./contextScorer.ts";
 import {
   cosineSimilarity,
   EMBEDDING_DIMENSION,
@@ -335,6 +335,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     const n = groupNotes.length;
     if (n < 2) return;
 
+    const context = this.config.enableContextRules ? createContextIndex(groupNotes) : undefined;
     type Candidate = {
       otherId: string;
       attraction: number;
@@ -353,13 +354,11 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
         const rawCosine = cosineSimilarity(vecI, vecJ);
         const textScore =
-          threshold < 1 && rawCosine > threshold
+          threshold < 1 && rawCosine > threshold && (!context || context.allowsText(i, j))
             ? Math.max(0, (rawCosine - threshold) / (1 - threshold))
             : 0;
 
-        const ctx = this.config.enableContextRules
-          ? computeContextAttraction(noteI, noteJ, groupNotes)
-          : { score: 0 };
+        const ctx = context?.pair(i, j) ?? { score: 0 };
         const contextScore = ctx.score;
         const attraction = Math.max(textScore, contextScore);
         const bypassTopK = Boolean(ctx.bypassTopK);
