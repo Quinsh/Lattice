@@ -20,6 +20,25 @@ function inputHash(text: string) {
   return "2-" + hashContent(text);
 }
 
+// The embedding input is deliberately short. A link, heading or line break
+// outside that input may still change measured layout or graph relationships.
+const prepared = new WeakMap<AtomicNote, {
+  id: string; source: string; plain: string; text: string; hash: string; contextHash?: string;
+}>();
+
+function inputFor(note: AtomicNote) {
+  const source = note.markdown ?? note.text;
+  const prior = prepared.get(note);
+  if (prior && prior.id === note.id && prior.source === source && prior.plain === note.text) return prior;
+  const text = prepareModelInput(note);
+  const input = {
+    id: note.id, source, plain: note.text, text, hash: inputHash(text),
+    contextHash: source === text ? undefined : hashContent(source),
+  };
+  prepared.set(note, input);
+  return input;
+}
+
 export function readIndex(cache: SemanticCacheFile | null, revision: string): EmbeddingIndex {
   const entries = new Map<string, CachedEmbeddingEntry>();
   if (!cache || cache.version !== 1 || cache.dimension !== EMBEDDING_DIMENSION ||
@@ -33,6 +52,7 @@ export function readIndex(cache: SemanticCacheFile | null, revision: string): Em
     const pos = entry.autoPosition;
     entries.set(id, {
       contentHash: entry.contentHash,
+      contextHash: typeof entry.contextHash === "string" ? entry.contextHash : undefined,
       vector: entry.vector.slice(),
       autoPosition: pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)
         ? { x: pos.x, y: pos.y } : undefined,
@@ -55,7 +75,8 @@ export function restoreIndex(
   const entries = new Map<string, CachedEmbeddingEntry>();
   for (const note of notes) {
     const saved = previous.entries.get(note.id);
-    if (!saved || saved.contentHash !== inputHash(prepareModelInput(note)) || entries.has(note.id)) return;
+    const { hash, contextHash } = inputFor(note);
+    if (!saved || saved.contentHash !== hash || saved.contextHash !== contextHash || entries.has(note.id)) return;
     entries.set(note.id, { ...saved });
   }
   return { index: { ...previous, entries }, edited: new Set<string>(), removed: false };
@@ -82,10 +103,7 @@ export async function stageIndex(
   signal?.throwIfAborted();
   await embedder.ensureInitialized();
   signal?.throwIfAborted();
-  const inputs = notes.map((note) => {
-    const text = prepareModelInput(note);
-    return { id: note.id, text, hash: inputHash(text) };
-  });
+  const inputs = notes.map(inputFor);
 
   // The worker may switch to the local fallback during inference. In that
   // case discard all staged vectors and compute the whole Space consistently.
@@ -93,11 +111,11 @@ export async function stageIndex(
     const revision = embedder.activeModelRevision;
     const edited = new Set<string>();
     const missing = new Set<string>();
-    for (const { id, text, hash } of inputs) {
-      if (previous.revision !== revision || previous.entries.get(id)?.contentHash !== hash) {
-        edited.add(id);
-      }
-      if (force || edited.has(id)) missing.add(text);
+    for (const { id, text, hash, contextHash } of inputs) {
+      const prior = previous.entries.get(id);
+      const changed = previous.revision !== revision || prior?.contentHash !== hash;
+      if (changed || prior?.contextHash !== contextHash) edited.add(id);
+      if (force || changed) missing.add(text);
     }
     // A burst of edits should not repeatedly embed the first N documents.
     // Reuse only completed rows of this engine's immediately preceding job.
@@ -123,13 +141,13 @@ export async function stageIndex(
 
     const entries = new Map<string, CachedEmbeddingEntry>();
     const now = Date.now();
-    for (const { id, text, hash } of inputs) {
+    for (const { id, text, hash, contextHash } of inputs) {
       const prior = previous.entries.get(id);
-      if (prior && !force && !edited.has(id)) {
-        entries.set(id, { ...prior });
+      if (!force && previous.revision === revision && prior?.contentHash === hash) {
+        entries.set(id, { ...prior, contextHash });
       } else {
         entries.set(id, {
-          contentHash: hash,
+          contentHash: hash, contextHash,
           vector: vectors.get(text)!,
           autoPosition: prior?.autoPosition,
           updatedAt: now,

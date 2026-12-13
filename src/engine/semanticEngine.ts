@@ -206,6 +206,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     for (const [id, entry] of this.index.entries) {
       entries[id] = {
         contentHash: entry.contentHash,
+        contextHash: entry.contextHash,
         vector: copyVectors ? entry.vector.slice() : entry.vector,
         autoPosition: entry.autoPosition ? { ...entry.autoPosition } : undefined,
         updatedAt: entry.updatedAt,
@@ -320,7 +321,8 @@ export class LatticeSemanticEngine implements SemanticEngine {
   private layoutSignature(layout?: WorkspaceLayoutFile): string {
     const rows = [...this.index.entries.keys()].sort().map((id) => {
       const rec = layout?.notes[id];
-      return [id, this.index.entries.get(id)!.contentHash, rec?.captureOrder,
+      const { contentHash, contextHash } = this.index.entries.get(id)!;
+      return [id, contentHash, contextHash, rec?.captureOrder,
         rec?.pinned ? [rec.x, rec.y] : null];
     });
     return hashContent(JSON.stringify([this.spacing.nodeDistance, rows]));

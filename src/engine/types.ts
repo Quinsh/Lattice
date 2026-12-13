@@ -71,6 +71,8 @@ export interface WorkspaceLayoutFile {
 
 export interface CachedEmbeddingEntry {
   contentHash: string;
+  // Optional full Markdown fingerprint when the model input differs.
+  contextHash?: string;
   vector: number[];
   autoPosition?: Point;
   updatedAt: number;

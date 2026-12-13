@@ -265,3 +265,25 @@ it("resumes completed rows on rapid edits without publishing partial data or rem
   await capture;
   assert.equal(requests.length, 0);
 });
+
+it("invalidates links beyond the embedding window without running the model again", async (t) => {
+  const { engine, next, resolve, requests } = controlledWorker(t);
+  const prefix = "Unrelated background information. ".repeat(80);
+  const original = [note("a", prefix + "Summary"), note("b", "Destination")];
+  const layout = { version: 1 as const, nextCaptureOrder: 1, notes: {} };
+  const first = engine.processNotes(original, layout);
+  resolve(await next());
+  resolve(await next());
+  await first;
+  engine.updateAutoPositions({ a: { x: 0, y: 0 }, b: { x: 3, y: 4 } }, layout);
+  const before = engine.exportCache();
+  const changed = [note("a", prefix + "See [[Destination]]"), original[1]];
+  assert.equal(engine.restoreNotes(changed, layout), undefined);
+  const graph = await engine.processNotes(changed, layout);
+  assert.equal(requests.length, 0);
+  assert.equal(graph.edges[0]?.evidence?.kind, "wikilink");
+  assert.deepEqual(graph.nodes.map((n) => n.layoutChanged), [true, false]);
+  const after = engine.exportCache();
+  assert.equal(before.entries.a.contentHash, after.entries.a.contentHash);
+  assert.notEqual(before.entries.a.contextHash, after.entries.a.contextHash);
+});
