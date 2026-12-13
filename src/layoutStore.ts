@@ -360,50 +360,30 @@ function openCacheDb(): Promise<IDBDatabase> {
   });
 }
 
-async function idbGet(key: string): Promise<string | null> {
+// Opening a database can succeed while another connection holds a conflicting
+// transaction indefinitely. Bound reads, writes and deletes independently of
+// the open timeout. Abort expired writes so they cannot overwrite a newer one.
+async function cacheTransaction<T>(
+  mode: IDBTransactionMode,
+  operate: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
   const db = await openCacheDb();
   try {
-    return await new Promise<string | null>((resolve, reject) => {
-      const tx = db.transaction(CACHE_STORE_NAME, "readonly");
-      const store = tx.objectStore(CACHE_STORE_NAME);
-      const req = store.get(key);
-      req.onsuccess = () => {
-        resolve(typeof req.result === "string" ? req.result : null);
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(CACHE_STORE_NAME, mode);
+      const request = operate(tx.objectStore(CACHE_STORE_NAME));
+      const timer = setTimeout(() => {
+        try { tx.abort(); } catch { /* Transaction already ended. */ }
+        reject(new Error("Search cache transaction timed out."));
+      }, 1800);
+      tx.oncomplete = () => {
+        clearTimeout(timer);
+        resolve(request.result);
       };
-      req.onerror = () => reject(req.error ?? new Error("IndexedDB get failed"));
-      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB get aborted"));
-    });
-  } finally {
-    db.close();
-  }
-}
-
-async function idbPut(key: string, value: string): Promise<void> {
-  const db = await openCacheDb();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(CACHE_STORE_NAME, "readwrite");
-      const store = tx.objectStore(CACHE_STORE_NAME);
-      store.put(value, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error("IndexedDB put failed"));
-      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB put aborted"));
-    });
-  } finally {
-    db.close();
-  }
-}
-
-async function idbDelete(key: string): Promise<void> {
-  const db = await openCacheDb();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(CACHE_STORE_NAME, "readwrite");
-      const store = tx.objectStore(CACHE_STORE_NAME);
-      store.delete(key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error("IndexedDB delete failed"));
-      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB delete aborted"));
+      tx.onerror = tx.onabort = () => {
+        clearTimeout(timer);
+        reject(tx.error ?? new Error("Search cache transaction failed."));
+      };
     });
   } finally {
     db.close();
@@ -420,8 +400,8 @@ export async function loadSemanticCache(
   const key = cacheStorageKey(dir);
   if (hasIndexedDb()) {
     try {
-      const raw = await idbGet(key);
-      if (raw !== null) return parseSemanticCache(raw);
+      const raw = await cacheTransaction("readonly", store => store.get(key));
+      if (typeof raw === "string") return parseSemanticCache(raw);
     } catch {
       // Fall through to localStorage / memory fallback.
     }
@@ -444,7 +424,7 @@ export async function saveSemanticCache(
   const key = cacheStorageKey(dir);
   if (hasIndexedDb()) {
     try {
-      await idbPut(key, serialized);
+      await cacheTransaction("readwrite", store => store.put(serialized, key));
       if (hasLocalStorage()) localStorage.removeItem(key);
       return;
     } catch {
@@ -468,7 +448,7 @@ export async function clearSemanticCache(dir: string): Promise<void> {
   const key = cacheStorageKey(dir);
   if (hasIndexedDb()) {
     try {
-      await idbDelete(key);
+      await cacheTransaction("readwrite", store => store.delete(key));
     } catch {
       // Continue clearing fallback stores.
     }

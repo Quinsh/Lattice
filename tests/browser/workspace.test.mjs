@@ -1097,3 +1097,36 @@ it("allows leaving a Space when only automatic capture ordering failed", async t
   assert.deepEqual(await stored(),sample);
   assert.equal(await page.evaluate(()=>localStorage.getItem("lattice-layout:")),null);
 });
+
+it("bounds blocked derived transactions while switching Spaces and retains the saved pin", async t => {
+  const {page, card, key} = await open(t,{files:sample,fallback:true,extra:{
+    "lattice-spaces:":JSON.stringify([["Other","other"]]),
+    "lattice-notes:other":JSON.stringify({[second]:"Other Space"}),
+  }});
+  await card(first).waitFor();
+  await page.evaluate(() => new Promise((ready,reject) => {
+    const db = indexedDB.open("lattice-cache",1);
+    db.onerror = () => reject(db.error);
+    db.onsuccess = () => {
+      const tx = db.result.transaction("semantic-cache","readwrite");
+      const store = tx.objectStore("semantic-cache");
+      window.releaseCache = () => { tx.abort(); db.result.close(); };
+      const keep = () => {
+        store.get("hold").onsuccess = () => { ready(); keep(); };
+      };
+      keep();
+    };
+  }));
+  await card(first).focus();
+  await key("p");
+  await page.locator(".glassnote.pinned").waitFor();
+  await page.locator(".space-picker").click();
+  await page.locator(".space-result").filter({hasText:"Other"}).click();
+  // Exercise a read blocked by the same live writer, still without releasing it.
+  await card(second).getByText("Other Space").waitFor();
+  assert.equal(await page.evaluate(id=>JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].pinned,first),true);
+  await page.evaluate(()=>window.releaseCache());
+  await page.locator(".space-picker").click();
+  await page.locator(".space-result").first().click();
+  await card(first).and(page.locator(".pinned")).waitFor();
+});
