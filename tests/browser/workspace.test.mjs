@@ -1,18 +1,6 @@
 import assert from "node:assert/strict";
-import { after, before, it } from "node:test";
-import { chromium } from "playwright";
-import { preview } from "vite";
-
-let server, origin, browser;
-before(async () => {
-  server = await preview({ configFile: false, logLevel: "error", preview: { host: "127.0.0.1", port: 0 } });
-  origin = new URL(server.resolvedUrls.local[0]).origin;
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-});
-after(async () => {
-  await browser?.close();
-  await server?.close();
-});
+import { it } from "node:test";
+import { browser, origin } from "./session.mjs";
 
 const first = "2026-12-01@1", second = "2026-12-01@2";
 const sample = {
