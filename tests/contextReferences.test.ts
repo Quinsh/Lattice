@@ -123,3 +123,15 @@ it("keeps the same bare contact evidence when an accepted link uses an ID", () =
   assert.equal(context(action,"[[" + target + "|Jane Doe]] old backup jane@example.org").score,0);
   assert.equal(context(action,"[[" + target + "|Jane Doe]] login jane@example.org").score,0);
 });
+
+it("treats a handwritten fullwidth document separator like its resolved ASCII ID", () => {
+  const [action, contact, destination] = parse({
+    "2026-10-30@aa": "Email the proposal",
+    "2026-10-30@bb": "[[2026-10-30＠ABcd|Jane Doe]] jane@example.org",
+    "2026-10-30@ABcd": "Jane Doe",
+  });
+  const index = createContextIndex([action, contact, destination]);
+  assert.equal(contact.embeddingText, "Jane Doe jane@example.org");
+  assert.equal(index.pair(0, 1).evidence?.kind, "recipient-context");
+  assert.equal(index.pair(1, 2).evidence?.kind, "wikilink");
+});

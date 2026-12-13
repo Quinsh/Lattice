@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { createWikilinkIndex, parseWikilinks } from "../src/engine/wikilinks.ts";
+import { createWikilinkIndex, journalTarget, parseWikilinks } from "../src/engine/wikilinks.ts";
 import { parse } from "../src/storage.ts";
+
+it("recognizes handwritten journal references with fullwidth punctuation in the reader and resolver", () => {
+  const [row] = parse({ "2026-12-01": "- Budget" });
+  const ref = "2026-12-01＠0＃" + row.journalHash;
+  assert.ok(journalTarget(ref));
+  assert.equal(createWikilinkIndex([row]).resolve(ref), row);
+  assert.equal(createWikilinkIndex(parse({ "2026-12-01": "- Dinner" })).resolve(ref), undefined);
+  assert.equal(journalTarget("Section ＃3"), false);
+});
 
 it("keeps source offsets and ignores wikilinks in examples, links and escaped prose", () => {
   const markdown = [

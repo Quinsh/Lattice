@@ -1,7 +1,7 @@
 import { withBrowserWriteLock } from "./browserWriteLock.ts";
 import { checklistState } from "./markdownTasks.ts";
 import { needsPlainText } from "./markdownSafety.ts";
-import { documentTarget, linkedText, parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
+import { isDocumentTarget, linkedText, parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { toString } from "mdast-util-to-string";
 import type { Nodes } from "mdast";
@@ -85,7 +85,7 @@ function documentText(markdown: string, isTask: boolean, tree: Nodes) {
     if (links.length) preview = clean(multilineText(tree, { aliases: all }));
     // Embed readable aliases in place of opaque IDs. Preserve ordinary title
     // links and code examples, even alongside generated links in one note.
-    const documents = links.filter(l => documentTarget.test(l.target));
+    const documents = links.filter(l => isDocumentTarget(l.target));
     if (documents.length) {
       documentAliases = documents.length === links.length ? all : aliases(documents);
       const words = documentAliases === all ? preview : clean(multilineText(tree, { aliases: documentAliases }));

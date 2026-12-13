@@ -4,9 +4,14 @@ import type { Nodes, Text } from "mdast";
 import type { AtomicNote } from "./types.ts";
 
 // Same document stem as the desktop reader, including numbered revisions.
-export const documentTarget = /^\d{4}-\d\d-\d\d@[a-f\d-]{1,36}(?:#[a-f\d]{16})?$/i;
+const documentTarget = /^\d{4}-\d\d-\d\d@[a-f\d-]{1,36}(?:#[a-f\d]{16})?$/i;
+const fileKey = (value: string) => value.normalize("NFKC").trim();
+export function isDocumentTarget(target: string) {
+  return documentTarget.test(fileKey(target));
+}
 export function journalTarget(target: string) {
-  return target.includes("#") && documentTarget.test(target);
+  const key = fileKey(target);
+  return key.includes("#") && documentTarget.test(key);
 }
 export type Wikilink = { target: string; alias?: string; start: number; end: number };
 
@@ -96,7 +101,7 @@ function normalize(value: string) {
 // Document IDs identify file stems. A case-sensitive Space may contain
 // both @ABCD and @abcd, even though ordinary titles match without case.
 function targetKey(value: string) {
-  const key = value.normalize("NFKC").trim();
+  const key = fileKey(value);
   return documentTarget.test(key) ? key : normalize(key);
 }
 

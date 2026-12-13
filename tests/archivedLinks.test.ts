@@ -125,3 +125,27 @@ it("rechecks saved positions once when a BOM hid a trailing wikilink", async () 
   assert.ok(reopened?.nodes.every(n => !n.layoutChanged));
   assert.equal(createWikilinkIndex(parse({ [meeting]: "\uFEFFNo link" })).layoutKey, undefined);
 });
+
+it("invalidates deferred placement on a raw journal change even without a supplied resolver", async () => {
+  const day = "2026-12-01", line = day + "@0";
+  const first = parse({ [day]: "- Box 77" })[0];
+  const incoming = "[[" + line + "#" + first.journalHash + "|Box 77]]";
+  const notes = (row: string) => parse({ [day]: row, [meeting]: "See " + incoming });
+  const previous = notes("- Box 77"), changed = notes("* Box 77");
+  const { layout } = ensureCaptureOrders(previous, emptyLayout());
+  const positions = { [line]: { x: 1, y: 2 }, [meeting]: { x: 30, y: 40 } };
+  const engine = new LatticeSemanticEngine(opts);
+  assert.deepEqual(explicit((await engine.processNotes(previous, layout)).edges), [[line, meeting]]);
+  engine.updateAutoPositions(positions, layout);
+  const cache = engine.exportCache();
+  const warm = new LatticeSemanticEngine(opts, cache);
+  assert.ok((await warm.restoreNotes(previous, layout))?.nodes.every(n => !n.layoutChanged));
+  for (const graph of [await engine.processNotes(changed, layout), await warm.restoreNotes(changed, layout)]) {
+    assert.ok(graph);
+    assert.deepEqual(explicit(graph.edges), []);
+    assert.ok(graph.nodes.every(n => n.layoutChanged));
+  }
+  warm.updateAutoPositions(positions, layout);
+  const restored = new LatticeSemanticEngine(opts, warm.exportCache());
+  assert.ok((await restored.restoreNotes(changed, layout))?.nodes.every(n => !n.layoutChanged));
+});

@@ -1,7 +1,7 @@
 import { cardText, estimateCardDimensions } from "../cards.ts";
 import { usableCoordinate } from "./coordinates.ts";
 import { scoreGraph, type GraphMemo } from "./graphScorer.ts";
-import type { WikilinkIndex } from "./wikilinks.ts";
+import { createWikilinkIndex, type WikilinkIndex } from "./wikilinks.ts";
 import {
   cosineSimilarity,
   EMBEDDING_DIMENSION,
@@ -401,7 +401,14 @@ export class LatticeSemanticEngine implements SemanticEngine {
     links?: WikilinkIndex,
     restored?: ReturnType<typeof restoreIndex>,
   ): Promise<SemanticGraphResult> {
+    signal?.throwIfAborted();
     const generation = ++this.generation;
+    // A journal row can change its fingerprint while keeping the same
+    // embedding text. Callers outside the UI may omit the Space resolver.
+    if (!links && this.config.deferLayout && this.config.enableContextRules &&
+        notes.some(n => (n.markdown ?? n.text).includes("[["))) {
+      links = createWikilinkIndex(notes);
+    }
     const priorSettled = this.config.deferLayout && this.index.settledLayout !== undefined &&
       this.index.settledLayout === this.layoutSignature(layout, links);
     if (!restored) this.pendingCount += notes.length;
