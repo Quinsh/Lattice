@@ -59,90 +59,127 @@ function maxCaptureOrder(notes: Record<string, NoteLayoutRecord>): number {
 }
 
 function normalizeLayout(raw: unknown): WorkspaceLayoutFile {
-  if (!raw || typeof raw !== "object") return emptyLayout();
-  const obj = raw as Partial<WorkspaceLayoutFile>;
-  const rawNotes =
-    obj.notes && typeof obj.notes === "object" && !Array.isArray(obj.notes)
-      ? obj.notes
-      : {};
-  const notes: Record<string, NoteLayoutRecord> = {};
-  for (const [key, value] of Object.entries(rawNotes)) {
-    if (!value || typeof value !== "object") continue;
-    const rec = value as Partial<NoteLayoutRecord>;
-    if (
-      typeof rec.id !== "string" ||
-      typeof rec.date !== "string" ||
-      typeof rec.captureOrder !== "number" ||
-      !Number.isFinite(rec.captureOrder)
-    ) {
-      continue;
-    }
-    notes[key] = {
-      id: rec.id,
-      date: rec.date,
-      pinned: Boolean(rec.pinned),
-      captureOrder: Math.floor(rec.captureOrder),
-      createdAt:
-        typeof rec.createdAt === "number" && Number.isFinite(rec.createdAt)
-          ? rec.createdAt
-          : 0,
-      updatedAt:
-        typeof rec.updatedAt === "number" && Number.isFinite(rec.updatedAt)
-          ? rec.updatedAt
-          : 0,
-      ...(typeof rec.x === "number" && Number.isFinite(rec.x) ? { x: rec.x } : {}),
-      ...(typeof rec.y === "number" && Number.isFinite(rec.y) ? { y: rec.y } : {}),
-    };
+  const invalid = () => new Error("The pin layout is damaged. Lattice left it unchanged.");
+  if (!raw || typeof raw !== "object") throw invalid();
+  const obj = raw as WorkspaceLayoutFile;
+  if (obj.version !== 1) {
+    throw new Error("Unsupported pin layout version. Lattice left it unchanged.");
   }
-  const minNext = maxCaptureOrder(notes) + 1;
-  const declaredNext =
-    typeof obj.nextCaptureOrder === "number" &&
-    Number.isFinite(obj.nextCaptureOrder)
-      ? Math.floor(obj.nextCaptureOrder)
-      : 1;
+  if (!obj.notes || typeof obj.notes !== "object" || Array.isArray(obj.notes) ||
+      !Number.isSafeInteger(obj.nextCaptureOrder) || obj.nextCaptureOrder < 1) {
+    throw invalid();
+  }
+  const notes: Record<string, NoteLayoutRecord> = {};
+  for (const [key, rec] of Object.entries(obj.notes)) {
+    if (
+      !rec || typeof rec !== "object" || key === "__proto__" ||
+      rec.id !== key || typeof rec.date !== "string" ||
+      typeof rec.pinned !== "boolean" ||
+      !Number.isSafeInteger(rec.captureOrder) || rec.captureOrder < 0 ||
+      rec.captureOrder >= Number.MAX_SAFE_INTEGER ||
+      (rec.createdAt !== undefined && !Number.isFinite(rec.createdAt)) ||
+      (rec.updatedAt !== undefined && !Number.isFinite(rec.updatedAt)) ||
+      ((rec.pinned || rec.x !== undefined || rec.y !== undefined) &&
+        (!Number.isFinite(rec.x) || !Number.isFinite(rec.y)))
+    ) {
+      throw invalid();
+    }
+    // Keep other v1 metadata intact when editing a single record.
+    const { z: _legacyDepth, ...record } = rec as NoteLayoutRecord & { z?: number };
+    notes[key] = { ...record, createdAt: rec.createdAt ?? 0, updatedAt: rec.updatedAt ?? 0 };
+  }
   return {
-    version: 1,
-    nextCaptureOrder: Math.max(1, minNext, declaredNext),
+    ...obj,
+    nextCaptureOrder: Math.max(maxCaptureOrder(notes) + 1, obj.nextCaptureOrder),
     notes,
   };
 }
 
-function parseLayoutJson(raw: string | null | undefined): WorkspaceLayoutFile {
-  if (!raw) return emptyLayout();
-  try {
-    return normalizeLayout(JSON.parse(raw));
-  } catch {
-    return emptyLayout();
+// Serialize read/compare/write across tabs where Web Locks is available.
+// Without it the callback still runs synchronously within a single turn.
+export async function withBrowserWriteLock(dir: string, write: () => void): Promise<void> {
+  if (typeof window !== "undefined" && navigator.locks) {
+    await navigator.locks.request("lattice-space:" + dir, write);
+  } else {
+    write();
   }
+}
+
+function readBrowserLayout(dir: string): string | null {
+  const key = layoutStorageKey(dir);
+  return hasLocalStorage() ? localStorage.getItem(key) : memoryLayouts.get(key) ?? null;
+}
+
+function writeBrowserLayout(dir: string, raw: string | null) {
+  const key = layoutStorageKey(dir);
+  if (hasLocalStorage()) {
+    if (raw === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, raw);
+  } else if (raw === null) {
+    memoryLayouts.delete(key);
+  } else {
+    memoryLayouts.set(key, raw);
+  }
+}
+
+function ensureCurrentLayout(actual: string | null, expected: string | null) {
+  if (actual !== expected) {
+    throw new Error("The pin layout changed. Reopen this Space before changing pins.");
+  }
+}
+
+// Called inside the same browser write lock as the note snapshot check.
+export function clearBrowserLayout(
+  dir: string,
+  expected: string | null | undefined,
+  eraseNotes: () => void,
+) {
+  const raw = readBrowserLayout(dir);
+  if (expected !== undefined) ensureCurrentLayout(raw, expected);
+  writeBrowserLayout(dir, null);
+  try {
+    eraseNotes();
+  } catch (err) {
+    if (raw !== null) writeBrowserLayout(dir, raw);
+    throw err;
+  }
+}
+
+export async function loadLayoutSnapshot(dir: string) {
+  const raw = isTauri()
+    ? await invoke<string | null>("read_layout", { dir })
+    : readBrowserLayout(dir);
+  if (raw === null) return { layout: emptyLayout(), raw };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("The pin layout is unreadable. Lattice left it unchanged.");
+  }
+  return { layout: normalizeLayout(parsed), raw };
 }
 
 export async function loadLayout(dir: string): Promise<WorkspaceLayoutFile> {
-  if (isTauri()) {
-    const raw = await invoke<string | null>("read_layout", { dir });
-    return parseLayoutJson(raw);
-  }
-  const key = layoutStorageKey(dir);
-  if (hasLocalStorage()) {
-    return parseLayoutJson(localStorage.getItem(key));
-  }
-  return parseLayoutJson(memoryLayouts.get(key));
+  return (await loadLayoutSnapshot(dir)).layout;
 }
 
+// Compare the exact source bytes, not a normalized or reserialized version.
+// Callers advance their snapshot only after the write succeeds.
 export async function saveLayout(
   dir: string,
   layout: WorkspaceLayoutFile,
-): Promise<void> {
-  const serialized = JSON.stringify(layout, null, 2);
+  expectedRaw: string | null = null,
+): Promise<string> {
+  const serialized = JSON.stringify(normalizeLayout(layout), null, 2);
   if (isTauri()) {
-    await invoke("write_layout", { dir, body: serialized });
-    return;
+    await invoke("write_layout", { dir, body: serialized, expectedRaw });
+  } else {
+    await withBrowserWriteLock(dir, () => {
+      ensureCurrentLayout(readBrowserLayout(dir), expectedRaw);
+      writeBrowserLayout(dir, serialized);
+    });
   }
-  const key = layoutStorageKey(dir);
-  if (hasLocalStorage()) {
-    localStorage.setItem(key, serialized);
-    return;
-  }
-  memoryLayouts.set(key, serialized);
+  return serialized;
 }
 
 function parseLegacyIndex(id: string): number | null {
@@ -201,7 +238,7 @@ export function ensureCaptureOrders(
 
   return {
     layout: {
-      version: 1,
+      ...layout,
       nextCaptureOrder: nextOrder,
       notes: nextNotes,
     },
@@ -216,49 +253,7 @@ export function pinNote(
   x: number,
   y: number,
 ): WorkspaceLayoutFile {
-  const existing = layout.notes[id];
-  const now = Date.now();
-  if (existing) {
-    return {
-      ...layout,
-      notes: {
-        ...layout.notes,
-        [id]: {
-          ...existing,
-          date: existing.date || date,
-          x,
-          y,
-          pinned: true,
-          updatedAt: now,
-        },
-      },
-    };
-  }
-
-  const nextOrder = Math.max(
-    1,
-    maxCaptureOrder(layout.notes) + 1,
-    Number.isFinite(layout.nextCaptureOrder)
-      ? Math.floor(layout.nextCaptureOrder)
-      : 1,
-  );
-  return {
-    version: 1,
-    nextCaptureOrder: nextOrder + 1,
-    notes: {
-      ...layout.notes,
-      [id]: {
-        id,
-        date,
-        x,
-        y,
-        pinned: true,
-        captureOrder: nextOrder,
-        createdAt: now,
-        updatedAt: now,
-      },
-    },
-  };
+  return pinNotesBatch(layout, [{ id, date, x, y }]);
 }
 
 export function pinNotesBatch(
@@ -266,11 +261,29 @@ export function pinNotesBatch(
   updates: Array<{ id: string; date: string; x: number; y: number }>,
 ): WorkspaceLayoutFile {
   if (!updates.length) return layout;
-  let current = layout;
-  for (const u of updates) {
-    current = pinNote(current, u.id, u.date, u.x, u.y);
+  const notes = { ...layout.notes };
+  const now = Date.now();
+  let nextCaptureOrder = layout.nextCaptureOrder;
+  let checkedOrder = false;
+  for (const { id, date, x, y } of updates) {
+    const existing = notes[id];
+    if (!existing && !checkedOrder) {
+      nextCaptureOrder = Math.max(nextCaptureOrder, maxCaptureOrder(notes) + 1);
+      checkedOrder = true;
+    }
+    notes[id] = {
+      ...existing,
+      id,
+      date: existing?.date || date,
+      x,
+      y,
+      pinned: true,
+      captureOrder: existing?.captureOrder ?? nextCaptureOrder++,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
   }
-  return current;
+  return { ...layout, nextCaptureOrder, notes };
 }
 
 export function unpinNote(
@@ -280,14 +293,8 @@ export function unpinNote(
   const existing = layout.notes[id];
   if (!existing) return layout;
 
-  const updated: NoteLayoutRecord = {
-    id: existing.id,
-    date: existing.date,
-    pinned: false,
-    captureOrder: existing.captureOrder,
-    createdAt: existing.createdAt,
-    updatedAt: Date.now(),
-  };
+  const { x: _x, y: _y, ...record } = existing;
+  const updated = { ...record, pinned: false, updatedAt: Date.now() };
 
   return {
     ...layout,

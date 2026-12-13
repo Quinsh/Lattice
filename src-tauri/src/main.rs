@@ -1,5 +1,7 @@
+mod persistence;
+
+use persistence::Files;
 use std::{
-    collections::BTreeMap,
     fs,
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
@@ -15,7 +17,7 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
     hash
 }
 
-fn directory(app: &tauri::AppHandle, dir: &str) -> Result<PathBuf, String> {
+fn notes_path(app: &tauri::AppHandle, dir: &str) -> Result<PathBuf, String> {
     let path = if dir.is_empty() {
         app.path()
             .document_dir()
@@ -24,8 +26,32 @@ fn directory(app: &tauri::AppHandle, dir: &str) -> Result<PathBuf, String> {
     } else {
         PathBuf::from(dir)
     };
-    fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    if !path.is_absolute() {
+        return Err("Choose an absolute path for the notes folder.".into());
+    }
     Ok(path)
+}
+
+fn existing_folder(path: PathBuf) -> Result<PathBuf, String> {
+    if !path.is_dir() {
+        return Err(format!(
+            "The notes folder is unavailable: {}. Reconnect it or choose another folder.",
+            path.display()
+        ));
+    }
+    Ok(path)
+}
+
+fn directory(app: &tauri::AppHandle, dir: &str) -> Result<PathBuf, String> {
+    existing_folder(notes_path(app, dir)?)
+}
+
+async fn on_disk<T: Send + 'static>(
+    operation: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(operation)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 fn valid_space_name(name: &str) -> bool {
@@ -38,7 +64,16 @@ fn valid_space_name(name: &str) -> bool {
 
 #[tauri::command]
 fn list_spaces(app: tauri::AppHandle, dir: String) -> Result<Vec<(String, String)>, String> {
-    let spaces = directory(&app, &dir)?.join("Spaces");
+    let root = notes_path(&app, &dir)?;
+    // Bootstrap the default notebook only at discovery. Saving or loading a
+    // missing Space or a disconnected custom root must never recreate it.
+    if dir.is_empty() {
+        fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    }
+    let spaces = existing_folder(root)?.join("Spaces");
+    if spaces.is_symlink() {
+        return Ok(vec![]);
+    }
     let entries = match fs::read_dir(spaces) {
         Ok(entries) => entries,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(vec![]),
@@ -61,7 +96,12 @@ fn create_space(app: tauri::AppHandle, dir: String, name: String) -> Result<Stri
         return Err("Invalid Space name".into());
     }
     let spaces = directory(&app, &dir)?.join("Spaces");
-    fs::create_dir_all(&spaces).map_err(|e| e.to_string())?;
+    if spaces.is_symlink() {
+        return Err("The Spaces folder cannot be a symbolic link.".into());
+    }
+    if !spaces.is_dir() {
+        fs::create_dir(&spaces).map_err(|e| e.to_string())?;
+    }
     let path = spaces.join(name);
     fs::create_dir(&path).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
@@ -76,95 +116,10 @@ fn semantic_cache_path(app: &tauri::AppHandle, dir: &str) -> Result<(PathBuf, Pa
     let cache_path = cache_dir.join(format!("semantic-cache-{hash:016x}.json"));
     Ok((cache_dir, cache_path))
 }
-fn valid_day(s: &str) -> bool {
-    s.len() == 10
-        && s.bytes().enumerate().all(|(i, b)| {
-            if i == 4 || i == 7 {
-                b == b'-'
-            } else {
-                b.is_ascii_digit()
-            }
-        })
-}
-fn valid_file_stem(stem: &str) -> bool {
-    let Some((date, id)) = stem.split_once('@') else {
-        return valid_day(stem);
-    };
-    valid_day(date)
-        && !id.is_empty()
-        && id.len() <= 36
-        && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
-}
 
 #[tauri::command]
-fn read_days(app: tauri::AppHandle, dir: String) -> Result<BTreeMap<String, String>, String> {
-    read_note_files(&directory(&app, &dir)?)
-}
-
-fn read_note_files(folder: &Path) -> Result<BTreeMap<String, String>, String> {
-    let mut days = BTreeMap::new();
-    for entry in fs::read_dir(folder).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if let Some(day) = name.strip_suffix(".md").filter(|d| valid_file_stem(d)) {
-            if entry.file_type().map_err(|e| e.to_string())?.is_file() {
-                days.insert(
-                    day.to_owned(),
-                    fs::read_to_string(entry.path()).map_err(|e| e.to_string())?,
-                );
-            }
-        }
-    }
-    Ok(days)
-}
-
-// Only move regular files recognized by the same reader that populates the Space.
-// Keep the staging directory on failure so no user data is removed by a destructor.
-fn erase_notes(
-    folder: &Path,
-    expected: &BTreeMap<String, String>,
-    trash: impl FnOnce(&Path) -> Result<(), String>,
-) -> Result<(), String> {
-    let current = read_note_files(folder)?;
-    if current.is_empty() || current != *expected {
-        return Err("Notes changed on disk. Reopen this Space and try again.".into());
-    }
-    let mut names: Vec<_> = current.keys().map(|id| format!("{id}.md")).collect();
-    let layout = "lattice-layout.json";
-    if folder.join(layout).is_file() && !folder.join(layout).is_symlink() {
-        names.push(layout.into());
-    }
-    let staged = tempfile::Builder::new()
-        .prefix("Lattice notes ")
-        .tempdir_in(folder)
-        .map_err(|e| e.to_string())?
-        .keep();
-    let mut moved = Vec::new();
-    let result = names
-        .iter()
-        .try_for_each(|name| {
-            fs::rename(folder.join(name), staged.join(name)).map_err(|e| e.to_string())?;
-            moved.push(name);
-            Ok(())
-        })
-        .and_then(|_| trash(&staged));
-    if let Err(err) = result {
-        for name in moved {
-            let original = folder.join(name);
-            if !original.exists() {
-                let _ = fs::rename(staged.join(name), original);
-            }
-        }
-        if fs::remove_dir(&staged).is_err() {
-            return Err(format!(
-                "{err}. Check remaining files in {}",
-                staged.display()
-            ));
-        }
-        return Err(err);
-    }
-    Ok(())
+async fn read_space(app: tauri::AppHandle, dir: String) -> Result<(Files, Vec<String>), String> {
+    on_disk(move || persistence::read_space(&directory(&app, &dir)?)).await
 }
 
 #[cfg(target_os = "macos")]
@@ -182,73 +137,98 @@ fn trash_notes(path: &Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn erase_space_notes(
+async fn erase_space_notes(
     app: tauri::AppHandle,
     dir: String,
-    expected: BTreeMap<String, String>,
+    expected: Files,
+    expected_raw: Option<String>,
 ) -> Result<(), String> {
-    erase_notes(&directory(&app, &dir)?, &expected, trash_notes)
+    on_disk(move || {
+        persistence::erase_notes(
+            &directory(&app, &dir)?,
+            &expected,
+            expected_raw.as_deref(),
+            trash_notes,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-fn write_day(app: tauri::AppHandle, dir: String, date: String, body: String) -> Result<(), String> {
-    if !valid_file_stem(&date) {
-        return Err("Invalid daily filename".into());
-    }
-    let folder = directory(&app, &dir)?;
-    let mut tmp = tempfile::NamedTempFile::new_in(&folder).map_err(|e| e.to_string())?;
-    tmp.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
-    tmp.persist(folder.join(format!("{date}.md")))
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-#[tauri::command]
-fn read_layout(app: tauri::AppHandle, dir: String) -> Result<Option<String>, String> {
-    let path = directory(&app, &dir)?.join("lattice-layout.json");
-    match fs::read_to_string(path) {
-        Ok(body) => Ok(Some(body)),
-        Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(err.to_string()),
-    }
-}
-
-#[tauri::command]
-fn write_layout(app: tauri::AppHandle, dir: String, body: String) -> Result<(), String> {
-    let folder = directory(&app, &dir)?;
-    let mut tmp = tempfile::NamedTempFile::new_in(&folder).map_err(|e| e.to_string())?;
-    tmp.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
-    tmp.persist(folder.join("lattice-layout.json"))
-        .map_err(|e| e.to_string())?;
-    Ok(())
+async fn write_day(
+    app: tauri::AppHandle,
+    dir: String,
+    date: String,
+    body: String,
+    expected: Option<String>,
+    expected_legacy: Option<String>,
+) -> Result<(), String> {
+    on_disk(move || {
+        persistence::write_note(
+            &directory(&app, &dir)?,
+            &date,
+            &body,
+            expected.as_deref(),
+            expected_legacy.as_deref(),
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-fn read_semantic_cache(app: tauri::AppHandle, dir: String) -> Result<Option<String>, String> {
-    let (_, cache_path) = semantic_cache_path(&app, &dir)?;
-    match fs::read_to_string(cache_path) {
-        Ok(body) => Ok(Some(body)),
-        Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(err.to_string()),
-    }
+async fn read_layout(app: tauri::AppHandle, dir: String) -> Result<Option<String>, String> {
+    on_disk(move || persistence::read_layout(&directory(&app, &dir)?)).await
 }
 
 #[tauri::command]
-fn write_semantic_cache(app: tauri::AppHandle, dir: String, body: String) -> Result<(), String> {
-    let (cache_dir, cache_path) = semantic_cache_path(&app, &dir)?;
-    let mut tmp = tempfile::NamedTempFile::new_in(&cache_dir).map_err(|e| e.to_string())?;
-    tmp.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
-    tmp.persist(&cache_path).map_err(|e| e.to_string())?;
-    Ok(())
+async fn write_layout(
+    app: tauri::AppHandle,
+    dir: String,
+    body: String,
+    expected_raw: Option<String>,
+) -> Result<(), String> {
+    on_disk(move || {
+        persistence::write_layout(&directory(&app, &dir)?, &body, expected_raw.as_deref())
+    })
+    .await
 }
 
 #[tauri::command]
-fn clear_semantic_cache(app: tauri::AppHandle, dir: String) -> Result<(), String> {
-    let (_, cache_path) = semantic_cache_path(&app, &dir)?;
-    match fs::remove_file(cache_path) {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(err.to_string()),
-    }
+async fn read_semantic_cache(app: tauri::AppHandle, dir: String) -> Result<Option<String>, String> {
+    on_disk(move || {
+        let (_, cache_path) = semantic_cache_path(&app, &dir)?;
+        persistence::read_regular(&cache_path)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn write_semantic_cache(
+    app: tauri::AppHandle,
+    dir: String,
+    body: String,
+) -> Result<(), String> {
+    on_disk(move || {
+        let (cache_dir, cache_path) = semantic_cache_path(&app, &dir)?;
+        let mut tmp = tempfile::NamedTempFile::new_in(&cache_dir).map_err(|e| e.to_string())?;
+        tmp.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
+        tmp.persist(&cache_path).map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn clear_semantic_cache(app: tauri::AppHandle, dir: String) -> Result<(), String> {
+    on_disk(move || {
+        let (_, cache_path) = semantic_cache_path(&app, &dir)?;
+        match fs::remove_file(cache_path) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err.to_string()),
+        }
+    })
+    .await
 }
 
 fn main() {
@@ -257,7 +237,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_spaces,
             create_space,
-            read_days,
+            read_space,
             erase_space_notes,
             write_day,
             read_layout,
@@ -283,35 +263,14 @@ mod tests {
     }
 
     #[test]
-    fn erase_is_scoped_and_rolls_back_if_trash_fails() {
+    fn missing_custom_folder_is_not_recreated() {
         let root = tempfile::tempdir().unwrap();
-        let dir = root.path();
-        let nested = dir.join("Spaces/Other");
-        fs::create_dir_all(&nested).unwrap();
-        let note = "2026-12-11@abc.md";
-        let legacy = "2026-12-10.md";
-        let layout = "lattice-layout.json";
-        for file in [note, legacy, layout, "README.md"] {
-            fs::write(dir.join(file), file).unwrap();
-        }
-        fs::write(nested.join(note), "other").unwrap();
-        let snapshot = read_note_files(dir).unwrap();
-        assert_eq!(snapshot.len(), 2);
-        assert!(erase_notes(dir, &BTreeMap::new(), |_| panic!()).is_err());
-        assert!(erase_notes(dir, &snapshot, |_| Err("No Trash".into())).is_err());
-        assert_eq!(read_note_files(dir).unwrap(), snapshot);
-        assert!(dir.join(layout).exists());
-        let trash = dir.join("mock-trash");
-        erase_notes(dir, &snapshot, |path| {
-            fs::rename(path, &trash).map_err(|e| e.to_string())
-        })
-        .unwrap();
-        assert!(read_note_files(dir).unwrap().is_empty());
-        for file in [note, legacy, layout] {
-            assert_eq!(fs::read_to_string(trash.join(file)).unwrap(), file);
-        }
-        assert!(!dir.join(layout).exists());
-        assert!(dir.join("README.md").exists());
-        assert_eq!(fs::read_to_string(nested.join(note)).unwrap(), "other");
+        let missing = root.path().join("Disconnected");
+        assert!(existing_folder(missing.clone()).is_err());
+        assert!(!missing.exists());
+        assert_eq!(
+            existing_folder(root.path().to_owned()).unwrap(),
+            root.path()
+        );
     }
 }

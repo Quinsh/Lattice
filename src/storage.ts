@@ -3,6 +3,10 @@ import { toString } from "mdast-util-to-string";
 import type { Nodes } from "mdast";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { AtomicNote } from "./engine/types.ts";
+import {
+  clearBrowserLayout,
+  withBrowserWriteLock,
+} from "./layoutStore.ts";
 
 const memoryFiles = new Map<string, string>();
 export function day() {
@@ -54,8 +58,13 @@ function documentNote(id: string, markdown: string): AtomicNote {
     isCompleted: firstTask?.[1].toLowerCase() === "x",
   };
 }
-export function parse(files: Files): AtomicNote[] {
+export function parse(files: Files, previous?: readonly AtomicNote[]): AtomicNote[] {
+  const prior = new Map(previous?.map((note) => [note.id, note]));
   const notes = new Map<string, AtomicNote>();
+  function add(id: string, markdown: string) {
+    const existing = prior.get(id);
+    notes.set(id, existing?.markdown === markdown ? existing : documentNote(id, markdown));
+  }
   // Keep old scratchpads intact. A document saved under its original line ID
   // supersedes just that entry, independent of filesystem enumeration order.
   for (const [date, body] of Object.entries(files)) {
@@ -66,11 +75,11 @@ export function parse(files: Files): AtomicNote[] {
         ? line
         : line.replace(/^\s*[-*]\s+/, "");
       const id = date + "@" + i;
-      notes.set(id, documentNote(id, markdown));
+      add(id, files[id] ?? markdown);
     });
   }
   for (const [id, markdown] of Object.entries(files)) {
-    if (id.includes("@")) notes.set(id, documentNote(id, markdown));
+    if (id.includes("@") && !notes.has(id)) add(id, markdown);
   }
   return [...notes.values()];
 }
@@ -89,39 +98,70 @@ function notesKey(dir: string) {
   return dir ? "lattice-notes:" + dir : "lattice-days";
 }
 
-export async function load(dir: string) {
-  if (isTauri()) return invoke<Files>("read_days", { dir });
+function browserFiles(dir: string): Files {
   const raw = hasLocalStorage()
     ? localStorage.getItem(notesKey(dir))
     : memoryFiles.get(dir);
-  return raw ? (JSON.parse(raw) as Files) : {};
+  if (raw == null) return {};
+  const files: unknown = JSON.parse(raw);
+  if (!files || typeof files !== "object" || Array.isArray(files) ||
+      Object.values(files).some((value) => typeof value !== "string")) {
+    throw new Error("The notes in browser storage are damaged. No changes were made.");
+  }
+  return files as Files;
 }
-export async function save(dir: string, date: string, body: string) {
-  if (isTauri()) await invoke("write_day", { dir, date, body });
-  else {
-    const f = await load(dir);
-    f[date] = body;
-    const serialized = JSON.stringify(f);
+
+export async function loadSpace(dir: string): Promise<{ files: Files; warnings: string[] }> {
+  if (!isTauri()) return { files: browserFiles(dir), warnings: [] };
+  const [files, warnings] = await invoke<[Files, string[]]>("read_space", { dir });
+  return { files, warnings };
+}
+
+export async function load(dir: string) {
+  return (await loadSpace(dir)).files;
+}
+
+// A scratchpad line is saved as its own file. Guard both the absent destination
+// and the original scratchpad so an external line insertion cannot change its ID.
+export async function save(dir: string, date: string, body: string, snapshot?: Files) {
+  const expected = snapshot?.[date] ?? null;
+  const legacy = expected === null && /^\d{4}-\d{2}-\d{2}@\d+$/.test(date)
+    ? date.slice(0, 10) : null;
+  const expectedLegacy = legacy ? snapshot?.[legacy] ?? null : null;
+  if (isTauri()) {
+    await invoke("write_day", { dir, date, body, expected, expectedLegacy });
+    return;
+  }
+  await withBrowserWriteLock(dir, () => {
+    const files = browserFiles(dir);
+    if (snapshot && ((files[date] ?? null) !== expected ||
+        (legacy && (files[legacy] ?? null) !== expectedLegacy))) {
+      throw new Error("This note changed outside Lattice. Reopen the Space to see the latest copy.");
+    }
+    const serialized = JSON.stringify({ ...files, [date]: body });
     if (hasLocalStorage()) {
       localStorage.setItem(notesKey(dir), serialized);
     } else {
       memoryFiles.set(dir, serialized);
     }
-  }
+  });
 }
 
-// The desktop command verifies the snapshot before moving notes and layout together.
-export async function eraseSpaceNotes(dir: string, expected: Files) {
+export async function eraseSpaceNotes(dir: string, expected: Files, expectedRaw?: string | null) {
   if (isTauri()) {
-    await invoke("erase_space_notes", { dir, expected });
+    await invoke("erase_space_notes", { dir, expected, expectedRaw: expectedRaw ?? null });
     return;
   }
-  const current = await load(dir);
-  const ids = Object.keys(current);
-  if (!ids.length || ids.length !== Object.keys(expected).length ||
-      ids.some((id) => current[id] !== expected[id])) {
-    throw new Error("Notes changed. Reopen this Space and try again.");
-  }
-  if (hasLocalStorage()) localStorage.removeItem(notesKey(dir));
-  else memoryFiles.delete(dir);
+  await withBrowserWriteLock(dir, () => {
+    const current = browserFiles(dir);
+    const ids = Object.keys(current);
+    if (!ids.length || ids.length !== Object.keys(expected).length ||
+        ids.some((id) => current[id] !== expected[id])) {
+      throw new Error("Notes changed. Reopen this Space and try again.");
+    }
+    clearBrowserLayout(dir, expectedRaw, () => {
+      if (hasLocalStorage()) localStorage.removeItem(notesKey(dir));
+      else memoryFiles.delete(dir);
+    });
+  });
 }
