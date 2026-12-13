@@ -1,0 +1,1298 @@
+{
+  "split": "validation",
+  "hash": "af37d0cf86488c4745730583709269efd8802f6daa25e45c2be4e5aea69335ea",
+  "chromium": "153.0.8010.12",
+  "size": 84,
+  "judgments": {
+    "strong": 53,
+    "adjacent": 21,
+    "redundant": 3,
+    "authored": 6
+  },
+  "results": {
+    "Xenova/all-MiniLM-L6-v2": {
+      "explicit": 6,
+      "unjudgedLinks": [],
+      "inferred": {
+        "total": 92,
+        "useful": 54,
+        "redundant": 3,
+        "distracting": 35
+      },
+      "references": {
+        "total": 50,
+        "useful": 41,
+        "redundant": 0,
+        "distracting": 9
+      },
+      "top1": {
+        "total": 75,
+        "useful": 48,
+        "redundant": 6,
+        "distracting": 21,
+        "readers": 75,
+        "onlyUnhelpful": 27,
+        "onlyHelpful": 48
+      },
+      "top3": {
+        "total": 171,
+        "useful": 102,
+        "redundant": 6,
+        "distracting": 63,
+        "readers": 75,
+        "onlyUnhelpful": 23,
+        "onlyHelpful": 29
+      },
+      "pairs": [
+        [
+          "n01 n15",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n01 n22",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n01 n46",
+          "strong",
+          "embedding",
+          0.2364
+        ],
+        [
+          "n01 n63",
+          "strong",
+          "embedding",
+          0.2575
+        ],
+        [
+          "n02 n14",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "n02 n33",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n02 n42",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n02 n58",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n03 n18",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "n03 n20",
+          "distracting",
+          "embedding",
+          0.4889
+        ],
+        [
+          "n03 n25",
+          "distracting",
+          "embedding",
+          0.4179
+        ],
+        [
+          "n03 n34",
+          "strong",
+          "embedding",
+          0.7238
+        ],
+        [
+          "n03 n74",
+          "strong",
+          "embedding",
+          0.7715
+        ],
+        [
+          "n04 n46",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n04 n78",
+          "distracting",
+          "embedding",
+          0.1305
+        ],
+        [
+          "n05 n38",
+          "strong",
+          "embedding",
+          0.194
+        ],
+        [
+          "n05 n69",
+          "strong",
+          "embedding",
+          0.3209
+        ],
+        [
+          "n06 n28",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n06 n45",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n06 n67",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n06 n80",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n08 n27",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n08 n40",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n08 n50",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n08 n76",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n09 n31",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n09 n54",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n09 n77",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n10 n30",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n10 n32",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n10 n56",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n10 n71",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n12 n14",
+          "distracting",
+          "embedding",
+          0.3584
+        ],
+        [
+          "n12 n55",
+          "adjacent",
+          "embedding",
+          0.8263
+        ],
+        [
+          "n12 n57",
+          "distracting",
+          "embedding",
+          0.8201
+        ],
+        [
+          "n12 n70",
+          "distracting",
+          "embedding",
+          0.2688
+        ],
+        [
+          "n14 n55",
+          "distracting",
+          "embedding",
+          0.3948
+        ],
+        [
+          "n14 n57",
+          "distracting",
+          "embedding",
+          0.2875
+        ],
+        [
+          "n15 n48",
+          "strong",
+          "embedding",
+          0.3116
+        ],
+        [
+          "n15 n79",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n16 n81",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n17 n40",
+          "distracting",
+          "embedding",
+          0.2751
+        ],
+        [
+          "n17 n47",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n17 n68",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n18 n62",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n18 n83",
+          "distracting",
+          "embedding",
+          0.1662
+        ],
+        [
+          "n20 n74",
+          "distracting",
+          "embedding",
+          0.5121
+        ],
+        [
+          "n21 n39",
+          "strong",
+          "embedding",
+          0.3427
+        ],
+        [
+          "n21 n41",
+          "distracting",
+          "embedding",
+          0.1584
+        ],
+        [
+          "n21 n60",
+          "strong",
+          "embedding",
+          0.4309
+        ],
+        [
+          "n22 n35",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n22 n46",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n22 n63",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n23 n51",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n23 n69",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n23 n73",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n27 n49",
+          "distracting",
+          "embedding",
+          0.1761
+        ],
+        [
+          "n27 n50",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n27 n76",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "n28 n45",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n28 n67",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n28 n80",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n29 n59",
+          "strong",
+          "embedding",
+          0.7442
+        ],
+        [
+          "n30 n32",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n30 n56",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n30 n71",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "n31 n54",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "n31 n77",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n33 n42",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n33 n58",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "n33 n78",
+          "distracting",
+          "embedding",
+          0.2014
+        ],
+        [
+          "n34 n65",
+          "distracting",
+          "embedding",
+          0.5046
+        ],
+        [
+          "n34 n74",
+          "adjacent",
+          "embedding",
+          0.7578
+        ],
+        [
+          "n36 n55",
+          "distracting",
+          "embedding",
+          0.3443
+        ],
+        [
+          "n36 n70",
+          "redundant",
+          "embedding",
+          0.6197
+        ],
+        [
+          "n37 n82",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n38 n69",
+          "strong",
+          "embedding",
+          0.243
+        ],
+        [
+          "n39 n41",
+          "distracting",
+          "embedding",
+          0.1161
+        ],
+        [
+          "n39 n60",
+          "redundant",
+          "embedding",
+          0.6136
+        ],
+        [
+          "n41 n53",
+          "distracting",
+          "embedding",
+          0.1083
+        ],
+        [
+          "n42 n58",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n43 n55",
+          "distracting",
+          "embedding",
+          0.5864
+        ],
+        [
+          "n45 n67",
+          "redundant",
+          "embedding",
+          0.8668
+        ],
+        [
+          "n45 n80",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n47 n68",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n48 n65",
+          "distracting",
+          "embedding",
+          0.1604
+        ],
+        [
+          "n50 n76",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n51 n69",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n51 n73",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n54 n77",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n56 n71",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n57 n70",
+          "distracting",
+          "embedding",
+          0.3256
+        ],
+        [
+          "n59 n61",
+          "distracting",
+          "embedding",
+          0.151
+        ],
+        [
+          "n61 n72",
+          "distracting",
+          "embedding",
+          0.2082
+        ],
+        [
+          "n65 n74",
+          "distracting",
+          "embedding",
+          0.6096
+        ],
+        [
+          "n66 n84",
+          "distracting",
+          "embedding",
+          0.1016
+        ],
+        [
+          "n69 n73",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n75 n78",
+          "distracting",
+          "embedding",
+          0.1801
+        ]
+      ]
+    },
+    "local-hybrid-v2": {
+      "explicit": 6,
+      "unjudgedLinks": [],
+      "inferred": {
+        "total": 98,
+        "useful": 42,
+        "redundant": 2,
+        "distracting": 54
+      },
+      "references": {
+        "total": 51,
+        "useful": 41,
+        "redundant": 1,
+        "distracting": 9
+      },
+      "top1": {
+        "total": 64,
+        "useful": 39,
+        "redundant": 4,
+        "distracting": 21,
+        "readers": 64,
+        "onlyUnhelpful": 25,
+        "onlyHelpful": 39
+      },
+      "top3": {
+        "total": 163,
+        "useful": 79,
+        "redundant": 4,
+        "distracting": 80,
+        "readers": 64,
+        "onlyUnhelpful": 23,
+        "onlyHelpful": 15
+      },
+      "pairs": [
+        [
+          "n01 n05",
+          "distracting",
+          "embedding",
+          0.275
+        ],
+        [
+          "n01 n15",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n01 n22",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n01 n42",
+          "distracting",
+          "embedding",
+          0.3867
+        ],
+        [
+          "n01 n48",
+          "distracting",
+          "embedding",
+          0.3845
+        ],
+        [
+          "n01 n49",
+          "distracting",
+          "embedding",
+          0.3346
+        ],
+        [
+          "n02 n14",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "n02 n33",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n02 n42",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n02 n58",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n03 n18",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "n04 n31",
+          "distracting",
+          "embedding",
+          0.2762
+        ],
+        [
+          "n04 n46",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n04 n52",
+          "distracting",
+          "embedding",
+          0.3587
+        ],
+        [
+          "n05 n48",
+          "distracting",
+          "embedding",
+          0.2918
+        ],
+        [
+          "n05 n75",
+          "distracting",
+          "embedding",
+          0.3493
+        ],
+        [
+          "n06 n28",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n06 n45",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n06 n67",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n06 n80",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n07 n30",
+          "distracting",
+          "embedding",
+          0.3297
+        ],
+        [
+          "n07 n38",
+          "distracting",
+          "embedding",
+          0.3295
+        ],
+        [
+          "n07 n40",
+          "distracting",
+          "embedding",
+          0.3551
+        ],
+        [
+          "n07 n77",
+          "distracting",
+          "embedding",
+          0.3707
+        ],
+        [
+          "n08 n27",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n08 n40",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n08 n50",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n08 n76",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n09 n31",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n09 n54",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n09 n77",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n10 n15",
+          "distracting",
+          "embedding",
+          0.3731
+        ],
+        [
+          "n10 n30",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n10 n32",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n10 n54",
+          "distracting",
+          "embedding",
+          0.3382
+        ],
+        [
+          "n10 n56",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n10 n71",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n10 n79",
+          "distracting",
+          "embedding",
+          0.3144
+        ],
+        [
+          "n13 n29",
+          "distracting",
+          "embedding",
+          0.1195
+        ],
+        [
+          "n13 n59",
+          "distracting",
+          "embedding",
+          0.124
+        ],
+        [
+          "n15 n79",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n16 n18",
+          "distracting",
+          "embedding",
+          0.384
+        ],
+        [
+          "n16 n81",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n17 n22",
+          "distracting",
+          "embedding",
+          0.3277
+        ],
+        [
+          "n17 n47",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n17 n68",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n18 n41",
+          "distracting",
+          "embedding",
+          0.1339
+        ],
+        [
+          "n18 n62",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n21 n35",
+          "distracting",
+          "embedding",
+          0.3106
+        ],
+        [
+          "n21 n46",
+          "distracting",
+          "embedding",
+          0.3322
+        ],
+        [
+          "n22 n35",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n22 n46",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n22 n63",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n23 n51",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n23 n69",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n23 n73",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n24 n84",
+          "distracting",
+          "embedding",
+          0.3025
+        ],
+        [
+          "n27 n41",
+          "distracting",
+          "embedding",
+          0.2295
+        ],
+        [
+          "n27 n50",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n27 n72",
+          "distracting",
+          "embedding",
+          0.2981
+        ],
+        [
+          "n27 n76",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "n28 n45",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n28 n67",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n28 n80",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n29 n59",
+          "strong",
+          "embedding",
+          0.5555
+        ],
+        [
+          "n30 n32",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n30 n33",
+          "distracting",
+          "embedding",
+          0.4194
+        ],
+        [
+          "n30 n40",
+          "distracting",
+          "embedding",
+          0.3886
+        ],
+        [
+          "n30 n56",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n30 n71",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "n31 n52",
+          "distracting",
+          "embedding",
+          0.3022
+        ],
+        [
+          "n31 n54",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "n31 n77",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n33 n38",
+          "distracting",
+          "embedding",
+          0.3249
+        ],
+        [
+          "n33 n42",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n33 n58",
+          "authored",
+          "wikilink",
+          0.92
+        ],
+        [
+          "n35 n46",
+          "distracting",
+          "embedding",
+          0.3576
+        ],
+        [
+          "n37 n82",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n38 n77",
+          "distracting",
+          "embedding",
+          0.4144
+        ],
+        [
+          "n39 n60",
+          "redundant",
+          "embedding",
+          0.4163
+        ],
+        [
+          "n40 n77",
+          "distracting",
+          "embedding",
+          0.3855
+        ],
+        [
+          "n41 n72",
+          "distracting",
+          "embedding",
+          0.2244
+        ],
+        [
+          "n42 n49",
+          "distracting",
+          "embedding",
+          0.3231
+        ],
+        [
+          "n42 n58",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n45 n67",
+          "redundant",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n45 n80",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n47 n48",
+          "distracting",
+          "embedding",
+          0.3086
+        ],
+        [
+          "n47 n49",
+          "distracting",
+          "embedding",
+          0.3738
+        ],
+        [
+          "n47 n68",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n48 n49",
+          "distracting",
+          "embedding",
+          0.3223
+        ],
+        [
+          "n50 n76",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n51 n58",
+          "distracting",
+          "embedding",
+          0.2298
+        ],
+        [
+          "n51 n69",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n51 n73",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n53 n61",
+          "distracting",
+          "embedding",
+          0.3151
+        ],
+        [
+          "n54 n77",
+          "adjacent",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n54 n79",
+          "distracting",
+          "embedding",
+          0.2669
+        ],
+        [
+          "n56 n71",
+          "strong",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n62 n72",
+          "distracting",
+          "embedding",
+          0.287
+        ],
+        [
+          "n63 n72",
+          "distracting",
+          "embedding",
+          0.35
+        ],
+        [
+          "n63 n75",
+          "distracting",
+          "embedding",
+          0.3043
+        ],
+        [
+          "n66 n84",
+          "distracting",
+          "embedding",
+          0.1287
+        ],
+        [
+          "n69 n73",
+          "distracting",
+          "shared-reference",
+          0.65
+        ],
+        [
+          "n71 n84",
+          "distracting",
+          "embedding",
+          0.1547
+        ]
+      ]
+    }
+  }
+}

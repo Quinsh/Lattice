@@ -80,6 +80,8 @@ The context score $C_{ij}$ takes the strongest available rule. The engine combin
 
 The recipient factor is 1 when order is unknown or the contact follows by up to four captures, .78 for a later contact, .65 for up to four captures earlier and .5 otherwise. These are heuristics. A short action with several nearby addresses can still be ambiguous.
 
+Single English capitalized words need at least one standalone or independent mid-sentence use. Paragraph starts, capital letters after punctuation and fragments of two different full names are weak evidence. The index borrows line breaks from the preview only when its words match the underlying text. The [everyday connections study](../benchmarks/context/README.md) reports both the reduction in accidental matches and the fallback recall tradeoff. This is a heuristic, with no separate named-entity model.
+
 ### Link resolution
 
 The Markdown walker ignores ordinary link nodes, code, escaped openers and pathological inputs that require plain-text fallback. It resolves the target against the active Space in this order.
