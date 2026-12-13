@@ -1,5 +1,6 @@
 // Exercise the local fallback without disabling the independent layout worker.
 // Measure a settled, visible map. Counting hidden DOM buttons would stop early.
+import { graphPrompts as prompts } from "./fixtures.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { cpus } from "node:os";
@@ -9,14 +10,6 @@ import { preview } from "vite";
 
 const [directory = "dist", repetitions = "3", sizes = "500,1000,5000", variant] = process.argv.slice(2);
 assert(!variant || variant === "--no-worker" || variant === "--commands");
-const prompts = [
-  "# Random walks\n\nHow often does the walker return to the origin?\n\nSee [[Markov chains]] for the seminar.",
-  "# Markov chains\n\nLong-run behavior and transition probabilities.\n\n- [ ] Draw a transition diagram\n- [x] Review the recurrence proof",
-  "- [ ] Reserve the seminar room for Friday", "서울 여행\n북촌에서 아침 산책",
-  "臺北散步\n傍晚到河邊看夕陽。", "Winter light on the river\nTry a longer exposure after sunset.",
-  "- [x] Pick up the film scans", "# Reading group\n\nDiscuss random walks and stopping times next week.",
-  "Coffee with Mina at 10\nBring the photos from Seoul.",
-];
 const viewport = { width: 1240, height: 800 };
 const server = await preview({ configFile: false, logLevel: "error", build: { outDir: resolve(directory) },
   preview: { host: "127.0.0.1", port: 0 } });

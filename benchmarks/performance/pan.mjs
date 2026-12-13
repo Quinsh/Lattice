@@ -1,6 +1,7 @@
 // node benchmarks/performance/pan.mjs dist 3 1000 [--compare|--drag|--drag-reduced]
 // Measure a settled map in an isolated browser. --compare alternates the built
 // viewport and a boxless wrapper in the same build, preserving the star layer.
+import { corpus } from "./fixtures.mjs";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { cpus } from "node:os";
@@ -17,22 +18,7 @@ assert(!mode || comparison || dragging);
 const outDir = resolve(directory);
 assert(existsSync(resolve(outDir, "index.html")), "Build Lattice first");
 const viewport = { width: 1240, height: 800 };
-const prompts = [
-  "- [ ] Book the train to Boston and confirm a seat by the window",
-  "Review a proof of conditional expectation for the probability seminar",
-  "Research idea\n\nCan we find stable partitions of weighted graphs?",
-  "Portfolio risk and the covariance of returns",
-  "Discuss local search indexing and incremental updates during code review",
-  "여행 계획\n서울에서 출발하는 기차표를 예약하기",
-  "水彩課\n下週帶畫筆和顏料。",
-  "- [x] Schedule the monthly reading group",
-  "Compare assignment and transportation problems for the optimization course",
-  "Dinner with friends after the concert",
-];
-const files = Object.fromEntries(Array.from({ length: size }, (_, i) => [
-  "2026-12-01@" + (i + 1).toString(16).padStart(8, "0"),
-  prompts[i % prompts.length] + " · " + (i + 1),
-]));
+const files = corpus(size);
 const round = n => Math.round(n * 10) / 10;
 function median(samples) {
   return Object.fromEntries(Object.keys(samples[0]).map(key => {

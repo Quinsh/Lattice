@@ -1,4 +1,5 @@
 // Run against a production build, never an existing browser or Tauri profile.
+import { corpus } from "./fixtures.mjs";
 import assert from "node:assert/strict";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer } from "node:http";
@@ -30,24 +31,6 @@ const server = createServer((req, res) => {
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const origin = "http://127.0.0.1:" + server.address().port;
 const viewport = { width: 1240, height: 800 };
-const prompts = [
-  "- [ ] Book the train to Boston and confirm a seat by the window",
-  "Review a proof of conditional expectation for the probability seminar",
-  "Research idea\n\nCan we find stable partitions of weighted graphs?",
-  "Portfolio risk and the covariance of returns",
-  "Discuss local search indexing and incremental updates during code review",
-  "여행 계획\n서울에서 출발하는 기차표를 예약하기",
-  "水彩課\n下週帶畫筆和顏料。",
-  "- [x] Schedule the monthly reading group",
-  "Compare assignment and transportation problems for the optimization course",
-  "Dinner with friends after the concert",
-];
-function corpus(size) {
-  return Object.fromEntries(Array.from({length: size}, (_, i) => [
-    "2026-12-01@" + (i + 1).toString(16).padStart(8, "0"),
-    prompts[i % prompts.length] + " · " + (i + 1),
-  ]));
-}
 
 function observe({size, query, newText}) {
   const times = window.times = { embeddingInputs: 0 };

@@ -4,6 +4,7 @@
 // ln -s "$PWD/node_modules" "$OLD/node_modules"
 // node benchmarks/performance/graph.mjs "$OLD" 3 500,1000,5000 minilm
 // Use "fallback" in place of "minilm" to measure the local text model.
+import { graphPrompts as prompts } from "./fixtures.mjs";
 import assert from "node:assert/strict";
 import { cpus } from "node:os";
 import { resolve } from "node:path";
@@ -17,14 +18,6 @@ const [base, repeats = "3", counts = "500,1000,5000", backend = "fallback"] = pr
 assert(base && ["minilm", "fallback"].includes(backend));
 const sizes = [...new Set(counts.split(",").map(Number))], runs = Number(repeats);
 assert(sizes.every(n => Number.isInteger(n) && n > 128) && Number.isInteger(runs) && runs > 0);
-const prompts = [
-  "# Random walks\n\nHow often does the walker return to the origin?\n\nSee [[Markov chains]] for the seminar.",
-  "# Markov chains\n\nLong-run behavior and transition probabilities.\n\n- [ ] Draw a transition diagram\n- [x] Review the recurrence proof",
-  "- [ ] Reserve the seminar room for Friday", "서울 여행\n북촌에서 아침 산책",
-  "臺北散步\n傍晚到河邊看夕陽。", "Winter light on the river\nTry a longer exposure after sunset.",
-  "- [x] Pick up the film scans", "# Reading group\n\nDiscuss random walks and stopping times next week.",
-  "Coffee with Mina at 10\nBring the photos from Seoul.",
-];
 
 // Compile both scorers in memory. Serve only the local model and ONNX runtime from dist.
 const bundle = await build({ configFile: false, logLevel: "error", publicDir: false, build: {
