@@ -399,3 +399,106 @@ it("allows confirmation only for deliberate web and plain email links", async t 
   await button("Cancel").click();
   assert.ok(await button("Edit Markdown").isVisible());
 });
+
+it("narrows quoted searches to exact text and opens a quick Enter only for the current query", async t => {
+  const {page, key, card} = await open(t, {files:sample, fallback:true});
+  await card(first).waitFor();
+  await key("Meta+k");
+  const input = page.getByRole("combobox");
+  await input.fill('“the lecture”');
+  const options = page.getByRole("option");
+  assert.equal(await options.count(),1);
+  assert.equal(await options.first().locator("mark").innerText(), "the lecture");
+  await input.fill('"nothing like this"');
+  await page.getByText("No text matches").waitFor();
+  await key("Enter");
+  assert.equal(await page.locator(".paper-backdrop").count(), 0);
+  await input.fill("Prove recurrence");
+  await key("Enter");
+  await page.getByRole("heading", {name:"Markov chains"}).waitFor();
+});
+
+it("stays usable through a stalled model and a Space switch before initialization", async t => {
+  const isolated = "2026-12-02@7";
+  const {page, button, key, stored, card} = await open(t, {files:sample, extra:{
+    "lattice-spaces:": JSON.stringify([["Other", "other"]]),
+    "lattice-notes:other": JSON.stringify({[isolated]:"Only in the other Space"}),
+  }, init: () => {
+    // Hold worker initialization at a deliberate barrier. No timers required.
+    window.Worker = class {
+      constructor() { window.releaseModel = () => this.onmessage({data:{type:"unavailable"}}); }
+      postMessage() {}
+      terminate() {}
+    };
+  }});
+  await button("Browse recent notes").click();
+  const query = page.getByRole("combobox");
+  await query.fill("Prove recurrence");
+  await page.getByText("Text · indexing").waitFor();
+  await key("Enter");
+  await page.getByRole("heading", {name:"Markov chains"}).waitFor();
+  await key("Escape");
+  await page.locator(".space-picker").click();
+  await page.locator(".space-result").filter({hasText:"Other"}).click();
+  await button("Browse recent notes").waitFor();
+  await page.waitForFunction(() => typeof window.releaseModel === "function");
+  await page.evaluate(() => window.releaseModel());
+  await card(isolated).waitFor();
+  assert.equal(await page.locator(".glassnote").count(), 1);
+  assert.equal(await card(first).count(), 0);
+  assert.deepEqual(await stored(), sample);
+});
+
+it("continues lists, leaves fenced code alone and keeps emphasis and task edits undoable", async t => {
+  const {page, field, button, key, stored} = await open(t,{fallback:true});
+  const undo = process.platform === "darwin" ? "Meta+z" : "Control+z";
+  await key("Meta+n");
+  await field.fill("- [x] Pack for Seoul");
+  await key("Enter");
+  assert.equal(await field.inputValue(), "- [x] Pack for Seoul\n- [ ] ");
+  await key("Enter");
+  assert.equal(await field.inputValue(), "- [x] Pack for Seoul\n\n");
+  await page.keyboard.insertText("08. 臺北");
+  await key("Enter");
+  assert.match(await field.inputValue(), /08. 臺北\n09\. $/);
+  await field.fill("```text\n- sample");
+  await key("Enter");
+  assert.equal(await field.inputValue(), "```text\n- sample\n");
+  await field.fill("- [ ] Meeting");
+  await field.evaluate(el => el.setSelectionRange(6,13,"backward"));
+  await key("Meta+b");
+  assert.equal(await field.inputValue(), "- [ ] **Meeting**");
+  assert.deepEqual(await field.evaluate(el => [el.selectionStart,el.selectionEnd]),[8,15]);
+  await key(undo);
+  assert.equal(await field.inputValue(), "- [ ] Meeting");
+  await button("Mark complete").click();
+  assert.equal(await field.inputValue(), "- [x] Meeting");
+  await key(undo);
+  assert.equal(await field.inputValue(), "- [ ] Meeting");
+  await field.evaluate(el => el.setSelectionRange(6,13));
+  await key("Meta+i");
+  await key("Meta+e");
+  await page.locator(".paper-text em").filter({hasText:"Meeting"}).waitFor();
+  await key("Shift+Enter");
+  await field.waitFor({state:"detached"});
+  assert.deepEqual(Object.values(await stored()), ["- [ ] _Meeting_"]);
+});
+
+it("supports keyboard pin and release and skips composition and modified shortcuts", async t => {
+  const {page, card, key} = await open(t,{files:sample, fallback:true});
+  const el = card(first);
+  await el.focus();
+  await el.dispatchEvent("keydown", {key:"p", isComposing:true, keyCode:229});
+  await key("Shift+p");
+  assert.equal(await el.evaluate(node => node.classList.contains("pinned")), false);
+  await key("p");
+  await page.locator(".glassnote.pinned").waitFor();
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].pinned, first);
+  await page.reload();
+  await page.locator(".glassnote.pinned").waitFor();
+  await el.focus();
+  await key("p");
+  await page.locator(".glassnote.pinned").waitFor({state:"hidden"});
+  await key("Enter");
+  await page.getByRole("heading", {name:"Research notes"}).waitFor();
+});
