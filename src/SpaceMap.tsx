@@ -31,6 +31,7 @@ import CardPeek, { type Inspection } from "./CardPeek";
 import { cardBounds, cardText, estimateCardDimensions, taskLabel } from "./cards";
 import { adjacentCard, cameraBetween, cardInView, entryCard, frameNote, fullScale, zoomAt, zoomAtCard, type Camera, type Size } from "./camera";
 import { useSpaceCamera } from "./useSpaceCamera";
+import { canRestoreMap, type SettledMap } from "./placementUndo";
 import { cardPreview } from "./cardPreview";
 import Sky from "./Sky";
 
@@ -38,6 +39,8 @@ export type MapControls = {
   zoom: (direction: 1 | -1) => void;
   focusCenter: () => void;
   flushCamera: () => void;
+  capture: () => SettledMap | undefined;
+  restore: (snapshot: SettledMap) => void;
 };
 
 type MapProps = {
@@ -204,7 +207,8 @@ export default function SpaceMap(p: MapProps) {
   const [held, setHeld] = useState<{ id: string; camera: Camera }>();
   const draggingId = held?.id ?? "";
   const [direct, setDirect] = useState<PlanePos & { id: string }>();
-  const [releasedGraph, setReleasedGraph] = useState(0);
+  const [reconcile, setReconcile] = useState(0);
+  const restoreMap = useRef<SettledMap>(undefined);
   const [settlingIds, setSettlingIds] = useState<Set<string>>(() => new Set());
   const [activeKingEdges, setActiveKingEdges] = useState<SemanticEdge[]>([]);
   const cardList = useRef<HTMLDivElement>(null);
@@ -343,6 +347,15 @@ export default function SpaceMap(p: MapProps) {
   }
   useImperativeHandle(p.controls, () => ({
     flushCamera,
+    capture() {
+      if (!hasMountedRef.current || pendingMotion.current || dragRef.current || kingSimActiveRef.current) return;
+      return { notes: p.allNotes, edges: p.edges, distance: p.nodeDistance ?? 1,
+        positions: new Map(livePositionsRef.current) };
+    },
+    restore(snapshot) {
+      restoreMap.current = snapshot;
+      setReconcile(n => n + 1);
+    },
     focusCenter() {
       if (!hasMountedRef.current || dragRef.current || pan.current || arranging) return;
       focusCard(entryCard(cameraRef.current, size, p.notes, livePositionsRef.current));
@@ -359,7 +372,7 @@ export default function SpaceMap(p: MapProps) {
         ? zoomAtCard(prev ?? current, pos, bounds, size, -100 * direction, fitted.zoom)
         : zoomAt(prev ?? current, 0, 0, -100 * direction, fitted.zoom));
     },
-  }), [fitted.zoom, p.notes, setManual, size, arranging, flushCamera]);
+  }), [fitted.zoom, p.notes, p.allNotes, p.edges, p.nodeDistance, setManual, size, arranging, flushCamera]);
 
   const edges = p.edges;
 
@@ -402,7 +415,7 @@ export default function SpaceMap(p: MapProps) {
     cancelAnimationFrame(drag.simFrame);
     setHeld(undefined);
     setDirect(undefined);
-    if (drag.graphDeferred) setReleasedGraph(v => v + 1);
+    if (drag.graphDeferred) setReconcile(v => v + 1);
   }
 
   function cancelDrag(pointerId?: number) {
@@ -530,7 +543,9 @@ export default function SpaceMap(p: MapProps) {
     }
     const dims = measureCards(p.notes, cardList.current);
     const prevGraph = previousGraph.current;
-    if (prevGraph?.allNotes === p.allNotes && p.allNotes.length && prevGraph.edges === edges &&
+    const checkpoint = restoreMap.current;
+    restoreMap.current = undefined;
+    if (!checkpoint && prevGraph?.allNotes === p.allNotes && p.allNotes.length && prevGraph.edges === edges &&
         prevGraph.pinCandidates === p.pinCandidates && prevGraph.layoutReadOnly === p.layoutReadOnly &&
         p.notes.every(n => {
           const next = dims.get(n.id)!;
@@ -577,6 +592,7 @@ export default function SpaceMap(p: MapProps) {
     }
 
     const initial = !hasMountedRef.current;
+    const restoring = checkpoint && canRestoreMap(checkpoint, p.allNotes, edges, p.nodeDistance ?? 1);
     // A save during the very first layout supersedes its geometry. Wait
     // for matching weights instead of showing a stack of unplaced cards.
     if (initial && provisional) return;
@@ -593,7 +609,7 @@ export default function SpaceMap(p: MapProps) {
     const incoming: PhysicsCardNode[] = [];
     for (const n of p.allNotes) {
       const prev = previous.get(n.id);
-      const live = livePositionsRef.current.get(n.id);
+      const live = (restoring ? checkpoint.positions : livePositionsRef.current).get(n.id);
       const pinned = Boolean(n.pinned);
       const pos = pinned ? n.position : live ?? n.position;
       const x = pos?.x ?? 0, y = pos?.y ?? 0;
@@ -635,6 +651,13 @@ export default function SpaceMap(p: MapProps) {
     const edgeKey = edges.map(e => e.source + ":" + e.target + ":" + e.similarity).join("|");
     const linksChanged = edgeKey !== prevEdgeKeyRef.current;
     prevEdgeKeyRef.current = edgeKey;
+    if (restoring) {
+      // Undo a settled placement exactly. Running gravity from the moved
+      // cards can choose a different arrangement under the same pins.
+      prevNodeDistanceRef.current = p.nodeDistance ?? 1;
+      commitPositions(physicsNodes, true);
+      return;
+    }
     if (!pinsChanged && !changed.size && (initial || membershipChanged || !linksChanged)) {
       // Changing filters or reopening a settled Space should preserve spatial
       // memory. Only repair actual collisions, e.g. after a font change.
@@ -691,7 +714,7 @@ export default function SpaceMap(p: MapProps) {
       newAnchor: initial ? .016 : 0,
       maxTicks: initial ? 90 : undefined,
     }, !instant);
-  }, [p.notes, p.allNotes, edges, p.pinCandidates, p.emptySpace, p.layoutReadOnly, releasedGraph]);
+  }, [p.notes, p.allNotes, edges, p.pinCandidates, p.emptySpace, p.layoutReadOnly, reconcile]);
 
   useLayoutEffect(() => {
     const req = p.autoPlaceRequest;
@@ -1070,7 +1093,7 @@ export default function SpaceMap(p: MapProps) {
             inspect({ id: n.id, card: e.currentTarget, keyboard: true });
             // Escape returns focus before the search camera pulls back.
             // Its temporary coordinates must not replace the manual view.
-            if (actions.current.preview || !center) return;
+            if (!actions.current.allowPeek || !center) return;
             const rect = e.currentTarget.getBoundingClientRect();
             if (rect.left < 0 || rect.right > size.w || rect.top < 50 || rect.bottom > size.h - 70) {
               setManual({ ...center.pos, zoom: Math.max(.85, cameraRef.current.zoom) });

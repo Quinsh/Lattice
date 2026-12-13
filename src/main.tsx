@@ -240,12 +240,17 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   const [adjustment, setSpacing] = useState<PhysicsSpacingSettings>();
   const [spacingError, setSpacingError] = useState(false);
   const [pendingPlacement, setPendingPlacement] = useState<PlacementUndo>();
-  const spacing = useMemo(() => adjustment ?? loadPhysicsSettings(spacingKey), [adjustment, spacingKey]);
+  const committedSpacing = useMemo(() => adjustment ?? loadPhysicsSettings(spacingKey), [adjustment, spacingKey]);
+  // Show each slider step immediately. Persist its value only with the
+  // placement, so an interrupted animation returns to the last real step.
+  const spacing = useMemo(() => pendingPlacement?.distance
+    ? { ...committedSpacing, kingDistance: pendingPlacement.distance.to }
+    : committedSpacing, [pendingPlacement, committedSpacing]);
   const kingRebalanceTimerRef = useRef<number>(0);
   const autoPlaceSeq = useRef(0);
   const undoButton = useRef<HTMLButtonElement>(null);
-  const visible: Feedback | undefined = pendingPlacement
-    ? { text: "Arranging pins…", placement: pendingPlacement } : feedback;
+  const visible: Feedback | undefined = !pendingPlacement ? feedback
+    : pendingPlacement.distance ? { text: "Arranging pins…", placement: pendingPlacement } : undefined;
   const status = visible?.placement && !placementCurrent(layout, visible.placement) ? undefined : visible;
   const activeNote = all.find((n) => n.id === selected);
   const links = index.links;
@@ -459,6 +464,10 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   const kings = useMemo(() => filtered.filter(n => n.pinned), [filtered]);
   const kingCount = kings.length;
 
+  function beginPlacement(distance?: PlacementUndo["distance"]) {
+    return rememberPlacement(layout, layout, kings, status?.placement, distance, mapControls.current?.capture);
+  }
+
   async function triggerKingAutoPlace(overrideKingDistance?: number) {
     if (!ready || readOnlyLayout || index.indexing || index.error ||
         eraseStarted.current || session.snapshot().active !== all || kings.length < 2) {
@@ -485,13 +494,14 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     if (!ready || autoPlacing || pendingPlacement) return;
     setPop("");
     if (kingCount < 2) return notify("Drag two notes to pin them, then choose Auto place.");
+    setPendingPlacement(beginPlacement());
     await triggerKingAutoPlace(spacing.kingDistance);
   }
 
-  function changeSpacing(next: Partial<PhysicsSpacingSettings>) {
+  const changeSpacing = useCallback((next: Partial<PhysicsSpacingSettings>) => {
     // A small map with Reduce Motion can settle in a child's layout effect.
     // Its cache signature must already reflect the new spacing at that point.
-    const adjusted = { ...spacing, ...next };
+    const adjusted = { ...committedSpacing, ...next };
     engine.setSpacing(adjusted);
     setSpacing(adjusted);
     try {
@@ -501,7 +511,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     } catch {
       setSpacingError(true);
     }
-  }
+  }, [committedSpacing, engine, spacingKey]);
 
   function schedulePlacement(undo: PlacementUndo, distance: number) {
     setPendingPlacement(undo);
@@ -519,22 +529,19 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   function updateKingDistance(nextValue: number) {
     cancelAutoPlace();
     const clamped = clampDistance(nextValue, 1);
-    changeSpacing({ kingDistance: clamped });
     if (kingCount >= 2) {
-      schedulePlacement(rememberPlacement(layout, layout, kings, status?.placement,
-        { from: spacing.kingDistance, to: clamped }), clamped);
-    }
+      schedulePlacement(beginPlacement({ from: spacing.kingDistance, to: clamped }), clamped);
+    } else changeSpacing({ kingDistance: clamped });
   }
 
   function resetSpacingSettings() {
     cancelAutoPlace();
-    changeSpacing({ nodeDistance: 1, kingDistance: 1 });
     // Resetting floating spacing alone is not a request to move pins.
     if (spacing.kingDistance !== 1 && kingCount >= 2 && !readOnlyLayout && !index.indexing && !index.error) {
-      setPendingPlacement(rememberPlacement(layout, layout, kings, undefined,
-        { from: spacing.kingDistance, to: 1, resetFloating: spacing.nodeDistance }));
+      changeSpacing({ nodeDistance: 1 });
+      setPendingPlacement(beginPlacement({ from: spacing.kingDistance, to: 1, resetFloating: spacing.nodeDistance }));
       void triggerKingAutoPlace(1);
-    }
+    } else changeSpacing({ nodeDistance: 1, kingDistance: 1 });
   }
 
   const handleKingAutoPlaceSettled = useCallback(
@@ -543,19 +550,19 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
       autoPositions: Record<string, { x: number; y: number }>,
     ) => {
       const latest = session.snapshot().layout;
-      if (kingUpdates.length && kingUpdates.every(u => latest.notes[u.id]?.pinned)) {
+      if (pendingPlacement && placementCurrent(latest, pendingPlacement) &&
+          kingUpdates.length && kingUpdates.every(u => latest.notes[u.id]?.pinned)) {
         const placed = pinNotesBatch(latest, kingUpdates);
+        if (pendingPlacement.distance) changeSpacing({ kingDistance: pendingPlacement.distance.to });
         session.updateLayout(placed);
         index.settled(autoPositions);
-        setFeedback(previous => ({
+        setFeedback({
           text: "Pins rearranged", change: "Pins",
-          placement: pendingPlacement
-            ? { ...pendingPlacement, applied: kingUpdates.map(({id}) => placed.notes[id]) }
-            : rememberPlacement(latest, placed, kingUpdates, previous?.placement),
-        }));
+          placement: { ...pendingPlacement, applied: kingUpdates.map(({id}) => placed.notes[id]) },
+        });
       }
       cancelAutoPlace();
-    }, [session, cancelAutoPlace, index.settled, pendingPlacement],
+    }, [session, cancelAutoPlace, index.settled, pendingPlacement, changeSpacing],
   );
 
   function handleRebuildCache() {
@@ -647,9 +654,10 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     if (!placementCurrent(latest, status.placement)) return setFeedback(undefined);
     const restored = undoPlacement(latest, status.placement);
     const distances = undoSpacing(spacing, status.placement);
+    if (distances) changeSpacing(distances);
+    if (status.placement.view) mapControls.current?.restore(status.placement.view);
     if (restored !== latest) session.updateLayout(restored);
     setFeedback({ text: distances ? "Pins and spacing restored" : "Pin positions restored", change: "Pins" });
-    if (distances) changeSpacing(distances);
   }
 
   async function folder() {
@@ -889,7 +897,10 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                         <input
                           type="checkbox"
                           checked={Boolean(v)}
-                          onChange={() => { cancelAutoPlace(); (fn as (b: boolean) => void)(!v); }}
+                          onChange={() => {
+                            if (fn !== setGrid && fn !== setStars) cancelAutoPlace();
+                            (fn as (b: boolean) => void)(!v);
+                          }}
                         />
                         {String(l)}
                       </label>

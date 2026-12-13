@@ -571,3 +571,106 @@ it("records the spacing used by a synchronous layout so reopening never solves i
   await card(0).waitFor();
   assert.deepEqual(await geometry(), reset);
 });
+
+it("undoes the whole settled map including floating positions and the warm cache", async t => {
+  const {page, button, card, key} = await open(t,
+    ["# West orchard","# East gate","- [ ] Meet on the ferry","[[West orchard]] pruning",
+      "[[East gate]] tickets","[[West orchard]] plans","[[East gate]] museum","[[East gate]] timetable"],
+    [[-540,-15],[560,0],[25,195]]);
+  const world = () => page.locator(".glassnote").evaluateAll(nodes => nodes.map(n => n.style.transform));
+  await page.waitForFunction(() => window.writes.at(-1)?.settledLayout);
+  const original = await world();
+  const saved = () => page.evaluate(() => {
+    const {entries,settledLayout} = window.writes.at(-1);
+    return [settledLayout,Object.values(entries).map(e => e.autoPosition)];
+  });
+  const checkpoint = await saved();
+  for (const slider of [false, true]) {
+    await page.evaluate(() => { window.writes = []; });
+    if (slider) {
+      await key("Meta+,");
+      const distance = page.getByLabel("Pinned note distance");
+      await distance.press("End");
+      await page.getByText("Pins rearranged").waitFor();
+      await distance.press("ArrowLeft");
+      await key("Escape");
+    } else await button("Auto place").click();
+    await page.getByText("Pins rearranged").waitFor();
+    await page.waitForFunction(original => window.writes.at(-1)?.settledLayout &&
+      window.writes.at(-1).settledLayout !== original, checkpoint[0]);
+    assert.notDeepEqual((await world()).slice(3),original.slice(3));
+    await page.evaluate(() => { window.writes = []; });
+    await button("Undo").click();
+    // The previous slider step's cache write may still be in flight.
+    await page.waitForFunction(original => window.writes.at(-1)?.settledLayout === original,checkpoint[0]);
+    assert.deepEqual(await world(),original);
+    assert.deepEqual(await saved(),checkpoint);
+    await page.reload();
+    await card(7).waitFor();
+    assert.deepEqual(await world(),original);
+  }
+});
+
+it("restores a manual camera when Escape interrupts a search preview returning to a card", async t => {
+  const {page, key, card} = await open(t, ["# West orchard","# East gate"],[[-540,0],[560,0]],"no-preference");
+  await page.mouse.move(50,135);
+  await page.mouse.down();
+  await page.mouse.move(368,157,{steps:3});
+  await page.mouse.up();
+  await page.mouse.move(425,280);
+  await page.mouse.wheel(0,-450);
+  const stored = () => page.evaluate(() => localStorage.getItem("lattice-camera:v1:"));
+  const framing = () => page.locator(".space-content").evaluate(el => el.style.transform);
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("lattice-camera:v1:"))?.camera.zoom > .6);
+  await key("ArrowRight");
+  assert.ok(await card(0).evaluate(el => el === document.activeElement));
+  const before = [await stored(),await framing()];
+  await key("Meta+k");
+  await page.getByRole("combobox").fill("East gate");
+  await card(1).and(page.locator(".search-focus")).waitFor();
+  await page.waitForTimeout(650);
+  await key("Backspace");
+  await key("Escape");
+  assert.ok(await card(0).evaluate(el => el === document.activeElement));
+  await page.waitForTimeout(650);
+  assert.deepEqual([await stored(),await framing()],before);
+  await page.reload();
+  await card(0).waitFor();
+  assert.deepEqual([await stored(),await framing()],before);
+});
+
+it("commits pin distance with placement and never cancels for decorative toggles", async t => {
+  const {page,key,button} = await open(t,["West","East","- [ ] Task","West plans"],
+    [[-560,-15],[520,0],[35,230]], "no-preference");
+  const positions = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("lattice-layout:")).notes).map(n => [n.x,n.y]));
+  const original = await positions();
+  const slider = page.getByLabel("Pinned note distance");
+  await key("Meta+,");
+  await slider.press("ArrowRight");
+  await page.getByText("Pins rearranged").waitFor();
+  const settled = await positions();
+  assert.notDeepEqual(settled,original);
+  for (const option of ["Tasks", "Grid"]) {
+    await slider.press("End");
+    await page.locator(".auto-place-button.active").waitFor();
+    await key("Escape");
+    await button("Workspace options").click();
+    await page.getByRole("checkbox",{name:option,exact:true}).click();
+    await key("Escape");
+    await page.locator(".auto-place-button:enabled").waitFor();
+    await key("Meta+,");
+    if (option === "Tasks") {
+      assert.deepEqual(await positions(),settled);
+      assert.equal(await slider.inputValue(),"1.05");
+      await key("Escape");
+      await key("Meta+z");
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem("lattice-layout:")).notes["2026-12-01@0"].x === -560);
+      assert.deepEqual(await positions(),original);
+      await key("Meta+,");
+      assert.equal(await slider.inputValue(),"1");
+    } else {
+      assert.notDeepEqual(await positions(),original);
+      assert.equal(await slider.inputValue(),"2.5");
+    }
+  }
+});

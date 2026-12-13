@@ -1,10 +1,31 @@
-import type { NoteLayoutRecord, PhysicsSpacingSettings, WorkspaceLayoutFile } from "./engine/types.ts";
+import type { AtomicNote, NoteLayoutRecord, PhysicsSpacingSettings, Point, SemanticEdge, WorkspaceLayoutFile } from "./engine/types.ts";
 import { pinNotesBatch } from "./layoutStore.ts";
+
+export type SettledMap = {
+  notes: readonly AtomicNote[];
+  edges: readonly SemanticEdge[];
+  positions: ReadonlyMap<string, Point>;
+  distance: number;
+};
+
+// Only layout edits reuse an indexed graph. Do not replay derived positions
+// over a new indexing result, a changed hidden pin or a different spacing.
+export function canRestoreMap(view: SettledMap, notes: readonly AtomicNote[],
+  edges: readonly SemanticEdge[], distance: number) {
+  return view.edges === edges && view.distance === distance && view.notes.length === notes.length &&
+    notes.every((n, i) => {
+      const before = view.notes[i];
+      return !n.embeddingPending && before.id === n.id && view.positions.has(n.id) &&
+        !!before.pinned === !!n.pinned && (!n.pinned ||
+          (before.position?.x === n.position?.x && before.position?.y === n.position?.y));
+    });
+}
 
 export type PlacementUndo = {
   pins: { id: string; date: string; x: number; y: number }[];
   applied: NoteLayoutRecord[];
   distance?: { from: number; to: number; resetFloating?: number };
+  view?: SettledMap;
 };
 
 // A drag, release or archive replaces its immutable record. Do not let an
@@ -17,6 +38,7 @@ export function rememberPlacement(
   before: WorkspaceLayoutFile, after: WorkspaceLayoutFile,
   updates: readonly { id: string }[], previous?: PlacementUndo,
   distance?: PlacementUndo["distance"],
+  capture?: () => SettledMap | undefined,
 ): PlacementUndo {
   const applied = updates.map(({id}) => after.notes[id]);
   // A slider can settle several times. Keep the original values across
@@ -30,7 +52,8 @@ export function rememberPlacement(
     const note = before.notes[id];
     return { id, date: note.date, x: note.x!, y: note.y! };
   });
-  return { pins, applied, distance: continuous && previous.distance && distance
+  return { pins, applied, view: continuous ? previous.view : capture?.(),
+    distance: continuous && previous.distance && distance
     ? { from: previous.distance.from, to: distance.to } : distance };
 }
 
