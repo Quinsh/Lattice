@@ -1,0 +1,193 @@
+.paper .paper-bar {
+  gap: 10px;
+  font-size: 12px;
+}
+.paper .paper-space {
+  margin-right: auto;
+}
+.paper .paper-back {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  color: #c4cae8;
+  margin-left: -6px;
+}
+.paper .paper-bar > div,
+.paper .paper-bar button,
+.paper .paper-foot button {
+  flex: none;
+}
+.paper .paper-source[hidden] {
+  display: none;
+}
+.paper .paper-source,
+.paper .paper-text {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff2b transparent;
+  caret-color: #cbd4ff;
+}
+.paper .paper-source::placeholder {
+  color: #94949e;
+}
+.paper .paper-text:focus-visible {
+  outline: 1px solid #95a2c65c;
+  outline-offset: -1px;
+}
+.paper .paper-text em {
+  font-style: italic;
+}
+.paper .paper-text :is(h4, h5, h6) {
+  font-weight: 600;
+  margin: 1em 0 0.4em;
+}
+.paper .paper-text :is(ul, ol) :is(ul, ol) {
+  margin: 0.15em 0 0.35em;
+}
+.paper .paper-text ul ul {
+  list-style-type: circle;
+}
+.paper .paper-text .task-list-item input {
+  margin-left: -1.35em;
+  margin-right: 0.18em;
+  vertical-align: -1px;
+  width: 14px;
+  height: 14px;
+  accent-color: #b3bee9;
+  cursor: pointer;
+}
+.paper .paper-text input[aria-disabled="true"] {
+  cursor: progress;
+}
+.paper .paper-text :not(pre) > code {
+  background: #ffffff0c;
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.paper .paper-text pre,
+.paper .paper-table {
+  overflow: auto;
+  overscroll-behavior-x: contain;
+}
+.paper .paper-table th {
+  text-align: left;
+  background: #ffffff07;
+}
+.paper .paper-table :is(th, td) {
+  min-width: 6em;
+}
+.paper .paper-plain {
+  white-space: pre-wrap;
+  font: 14px/1.75 ui-monospace, Menlo, monospace;
+}
+.paper .paper-text button.paper-link {
+  padding: 0;
+  color: #bccafb;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  text-decoration-color: #bac6f884;
+  overflow-wrap: anywhere;
+}
+.paper .paper-text .paper-link:hover {
+  color: #e3e8ff;
+  text-decoration-color: currentColor;
+}
+.paper .paper-link svg,
+.paper .paper-image svg {
+  display: inline;
+  vertical-align: -1px;
+}
+.paper .paper-image {
+  color: #adadb8;
+  font-size: 0.92em;
+}
+.paper .paper-backlinks {
+  border-top: 1px solid var(--line);
+  margin-top: 2.4em;
+  padding-top: 1.2em;
+}
+.paper .paper-backlinks h2 {
+  font: 500 12px/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
+  margin: 0 0 6px;
+  color: var(--muted);
+  letter-spacing: normal;
+}
+.paper .paper-backlinks h2 span {
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
+}
+.paper .paper-backlinks button {
+  display: block;
+  width: 100%;
+  margin-left: -7px;
+  font-size: 14px;
+  text-align: left;
+  color: #bccafb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.paper .paper-notice,
+.paper .paper-warning {
+  padding: 10px 18px;
+  background: #a7baff0c;
+  color: #becafa;
+  font: 12px/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
+}
+.paper .paper-warning {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  overflow: auto;
+  max-height: 26%;
+  overflow-wrap: anywhere;
+  color: #ffc2ac;
+  background: #ff916511;
+}
+.paper .paper-warning button {
+  border: 1px solid #f0aba34a;
+  flex: none;
+}
+.paper .paper-foot {
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.paper .paper-foot .save-note {
+  color: #d9dff5;
+  background: #aabaff14;
+  border-color: #b0bcfa33;
+}
+.paper .paper-foot .save-note:hover:enabled {
+  background: #aabaff22;
+}
+.paper-backdrop .paper-discard,
+.paper-backdrop .paper-recovery,
+.paper-backdrop .paper-external {
+  width: min(392px, calc(100% - 32px));
+}
+.paper-backdrop .paper-recovery button:last-child {
+  color: #d9dff5;
+}
+.paper-backdrop .paper-discard div {
+  flex-wrap: wrap;
+}
+.paper-backdrop .paper-external p {
+  margin: 0 0 18px;
+  max-height: 36vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: #c2c2cf;
+  user-select: text;
+  font: 13px/1.6 ui-monospace, Menlo, monospace;
+}
+.paper-backdrop .paper-external a {
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid #b0bcfa33;
+  padding: 5px 10px;
+  color: #d9dff5;
+  background: #aabaff14;
+}

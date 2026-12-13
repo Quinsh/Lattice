@@ -1,99 +1,193 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Archive, ChevronLeft, X } from "lucide-react";
+import type { DraftBackup, RecoveredDraft } from "./drafts";
+import type { createWikilinkIndex } from "./engine/wikilinks";
+import { authoredText, editorText, firstTask, toggleTask } from "./editorMarkdown";
+import NotePreview from "./NotePreview";
+import "./paper.css";
 
-type Destination = "" | "search";
 type Props = {
   spaceName: string;
+  noteId: string;
   markdown: string;
   isNew: boolean;
   isPinned?: boolean;
   onUnpin?: () => void;
+  onArchive?: () => void;
+  backup: DraftBackup;
+  recovery?: RecoveredDraft;
+  links: ReturnType<typeof createWikilinkIndex>;
+  navigate: (id: string) => void;
+  back?: () => void;
   save: (body: string) => Promise<void>;
-  close: (destination: Destination) => void;
+  saveCopy: (body: string) => Promise<void>;
+  close: (destination: "" | "search") => void;
 };
-const taskPrefix = /^(\s*[-*+]\s+\[)([ xX])(\]\s+)/;
+
+type Action = () => void;
+type Selection = {
+  start: number; end: number; direction: "forward" | "backward" | "none"; top: number;
+};
 
 export default function Paper({
-  spaceName,
-  markdown,
-  isNew,
-  isPinned,
-  onUnpin,
-  save,
-  close,
+  spaceName, noteId, markdown, isNew, isPinned, onUnpin, onArchive,
+  backup, recovery, links, navigate, back, save, saveCopy, close,
 }: Props) {
-  const [write, setWrite] = useState(isNew);
-  const [draft, setDraft] = useState(markdown);
+  const [write, setWrite] = useState(isNew || !!recovery);
+  const [draft, setDraft] = useState(recovery?.text ?? markdown);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [backupFailed, setBackupFailed] = useState(false);
+  const [destination, setDestination] = useState("");
   const paper = useRef<HTMLDialogElement>(null);
-  const confirmDiscard = useRef<HTMLDialogElement>(null);
-  const destination = useRef<Destination>("");
+  const discard = useRef<HTMLDialogElement>(null);
+  const external = useRef<HTMLDialogElement>(null);
+  const staleBackup = useRef<HTMLDialogElement>(null);
+  const leave = useRef<Action>(() => close(""));
   const field = useRef<HTMLTextAreaElement>(null);
   const mode = useRef<HTMLButtonElement>(null);
+  const selection = useRef<Selection | null>(null);
+  const previewScroll = useRef(0);
+  const composing = useRef(false);
+  const ignoreCancel = useRef(false);
+  const busy = useRef(false);
   const pressedBackdrop = useRef(false);
-  const dirty = draft !== markdown;
-  const task = taskPrefix.exec(draft);
+  const blank = !draft.trim();
+  const dirty = draft !== markdown && !(isNew && blank);
+  const task = firstTask(draft);
   const status = saving ? "Saving…"
+    : dirty && blank ? "An empty note can’t replace your saved text"
     : dirty ? "Unsaved changes"
     : isNew ? "New note"
     : "Saved locally";
+  const saveLabel = error ? "Retry save" : recovery?.changed ? "Save as copy" : "Save note";
 
   useLayoutEffect(() => {
     const dialog = paper.current!;
     dialog.showModal();
     return () => dialog.close();
   }, []);
+
+  // Let the browser own text input and native undo grouping. Reassigning the
+  // textarea's default value on each keystroke splits typed words into letters.
+  // Only initial content and programmatic task changes update the control.
   useLayoutEffect(() => {
-    if (write) field.current?.focus();
-    else mode.current?.focus();
+    const el = field.current!;
+    const text = editorText(draft);
+    if (el.value === text) return;
+    const { selectionStart, selectionEnd, selectionDirection, scrollTop } = el;
+    el.value = text;
+    el.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+    el.scrollTop = scrollTop;
+  }, [draft]);
+
+  useLayoutEffect(() => {
+    if (!write) return mode.current?.focus();
+    const el = field.current!;
+    el.focus({ preventScroll: true });
+    if (selection.current) {
+      const { start, end, direction, top } = selection.current;
+      el.setSelectionRange(start, end, direction);
+      el.scrollTop = top;
+    }
   }, [write]);
 
-  function requestClose(next: Destination = "") {
-    if (saving || confirmDiscard.current?.open) return;
-    if (dirty && draft.trim()) {
-      destination.current = next;
-      confirmDiscard.current?.showModal();
-    } else close(next);
+  useEffect(() => {
+    if (!dirty || !backupFailed) return;
+    function preventLoss(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", preventLoss);
+    return () => window.removeEventListener("beforeunload", preventLoss);
+  }, [dirty, backupFailed]);
+
+  function toggleMode() {
+    if (busy.current || composing.current) return;
+    if (write) {
+      const el = field.current!;
+      selection.current = {
+        start: el.selectionStart, end: el.selectionEnd,
+        direction: el.selectionDirection, top: el.scrollTop,
+      };
+    }
+    setWrite(!write);
+  }
+
+  function requestLeave(next: Action = () => close("")) {
+    if (busy.current || composing.current || dialogOpen()) return;
+    if (dirty) {
+      leave.current = next;
+      discard.current?.showModal();
+    } else finish(next);
+  }
+
+  function dialogOpen() {
+    return discard.current?.open || external.current?.open || staleBackup.current?.open;
+  }
+
+  function finish(next?: Action) {
+    const cleared = backup.clear();
+    setBackupFailed(!cleared);
+    if (!cleared && next) {
+      // The write may already have succeeded. Do not prompt a second save.
+      leave.current = next;
+      staleBackup.current?.showModal();
+    } else {
+      next?.();
+    }
   }
 
   function keepWriting() {
-    confirmDiscard.current?.close();
+    discard.current?.close();
     if (write) field.current?.focus();
     else mode.current?.focus();
   }
 
-  function edit(value: string) {
-    setDraft(value);
+  function edit(next: string) {
+    if (busy.current) return;
+    // Write through in the input event. An effect could be lost on window close.
+    const clean = next === markdown || (isNew && !next.trim());
+    setBackupFailed(!(clean ? backup.clear() : backup.store(next)));
+    setDraft(next);
     setError("");
   }
 
-  async function persist(value: string, closeAfterSave: boolean) {
-    if (saving) return;
-    if (value !== markdown && !(isNew && !value.trim())) {
-      setSaving(true);
-      setError("");
-      try {
-        await save(value);
-      } catch (reason) {
-        setError("Save failed · " + String(reason));
-        return;
-      } finally {
-        setSaving(false);
-      }
+  async function persist(next: string, then?: Action, copy = false) {
+    if (busy.current || composing.current) return;
+    if (next === markdown && !copy) {
+      finish(then);
+      return;
     }
-    if (closeAfterSave) close("");
+    if (!next.trim()) {
+      if (!write) setWrite(true);
+      field.current?.focus();
+      return;
+    }
+    busy.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      await (copy ? saveCopy : save)(next);
+    } catch (reason) {
+      setError("Save failed. " + (reason instanceof Error ? reason.message : String(reason)));
+      return;
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+    finish(then);
   }
 
-  function toggleTask() {
-    const next = draft.replace(
-      taskPrefix,
-      (_, start, check, end) => start + (check === " " ? "x" : " ") + end,
-    );
+  function toggle(at: number) {
+    if (busy.current || composing.current) return;
+    const next = toggleTask(draft, at);
+    if (next === draft) return;
     edit(next);
-    if (!isNew && !write && !dirty) void persist(next, false);
+    if (write) field.current?.focus({ preventScroll: true });
+    // Only a clean, saved preview can commit immediately. Never submit an
+    // unrelated draft while checking off a task.
+    if (!isNew && !write && !dirty) void persist(next);
   }
 
   return (
@@ -101,128 +195,195 @@ export default function Paper({
       ref={paper}
       className="paper-backdrop"
       aria-label="Markdown note"
-      onPointerDown={(e) => {
-        pressedBackdrop.current = e.target === e.currentTarget;
+      data-draft-unsafe={dirty && backupFailed ? true : undefined}
+      onPointerDown={e => { pressedBackdrop.current = e.target === e.currentTarget; }}
+      onClick={e => {
+        if (e.target === e.currentTarget && pressedBackdrop.current) requestLeave();
       }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget && pressedBackdrop.current)
-          requestClose();
-      }}
-      onCancel={(e) => {
+      onCancel={e => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
-        if (e.target === e.currentTarget) requestClose();
+        if (!ignoreCancel.current) requestLeave();
       }}
-      onKeyDown={(e) => {
-        if (
-          confirmDiscard.current?.open ||
-          e.nativeEvent.isComposing ||
-          e.nativeEvent.keyCode === 229
-        ) return;
-        if (
-          e.key === "Enter" && !e.altKey &&
-          (e.shiftKey || e.metaKey || e.ctrlKey)
-        ) {
+      onKeyDown={e => {
+        const command = e.metaKey || e.ctrlKey;
+        const key = e.key.toLowerCase();
+        const ime = composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
+        ignoreCancel.current = ime;
+        if (command && key === "s") e.preventDefault();
+        if (ime || dialogOpen() || e.altKey) return;
+        if (e.key === "Enter" && (e.shiftKey || command)) {
           e.preventDefault();
-          if (!e.repeat) void persist(draft, true);
-        } else if ((e.metaKey || e.ctrlKey) && ["f", "k"].includes(e.key.toLowerCase())) {
+          if (!e.repeat) void persist(draft, () => close(""));
+        } else if (command && !e.shiftKey && key === "s") {
+          if (!e.repeat) void persist(draft);
+        } else if (command && !e.shiftKey && key === "e") {
           e.preventDefault();
-          requestClose("search");
+          if (!e.repeat) toggleMode();
+        } else if (command && !write && key === "[" && back) {
+          e.preventDefault();
+          if (!e.repeat) requestLeave(back);
+        } else if (command && ["f", "k"].includes(key)) {
+          e.preventDefault();
+          if (!e.repeat) requestLeave(() => close("search"));
         }
       }}
     >
       <section className="paper">
         <div className="paper-bar">
+          {back && (
+            <button
+              className="paper-back" disabled={saving}
+              title="Back to previous note" aria-label="Back"
+              onClick={() => requestLeave(back)}
+            >
+              <ChevronLeft size={14} /> Back
+            </button>
+          )}
           <span className="paper-space">{spaceName}</span>
           <div>
+            {!write && !isNew && !dirty && !saving && onArchive && (
+              <button
+                aria-label="Archive note"
+                title="Archive note (keeps the Markdown file)"
+                onClick={() => requestLeave(onArchive)}
+              >
+                <Archive size={14} />
+              </button>
+            )}
             <button
-              ref={mode}
-              disabled={saving}
-              onClick={() => setWrite(!write)}
+              ref={mode} disabled={saving}
+              title={write ? "Preview (⌘E)" : "Edit Markdown (⌘E)"}
+              aria-keyshortcuts="Meta+e Control+e"
+              onClick={toggleMode}
             >
               {write ? "Preview" : "Edit Markdown"}
             </button>
             <button
-              aria-label="Close note"
-              disabled={saving}
-              onClick={() => requestClose()}
+              aria-label="Close note" title="Close note (Esc)" disabled={saving}
+              onClick={() => requestLeave()}
             >
               <X size={15} />
             </button>
           </div>
         </div>
-        {write ? (
-          <textarea
-            className="paper-source"
-            ref={field}
-            aria-label="Markdown source"
-            placeholder="Start writing…"
-            spellCheck
-            readOnly={saving}
-            value={draft}
-            onChange={(e) => edit(e.target.value)}
+        {recovery && dirty && (
+          <p className="paper-notice" role="status">
+            {recovery.changed
+              ? "Draft recovered. The original changed or moved, so this will save as a new note."
+              : "Draft recovered. Review your changes before saving."}
+          </p>
+        )}
+        {/* Keep the same control, selection and native undo history across previews. */}
+        <textarea
+          hidden={!write}
+          className="paper-source"
+          ref={field}
+          aria-label="Markdown source"
+          aria-keyshortcuts="Meta+s Control+s Shift+Enter Meta+Enter Control+Enter"
+          placeholder="Start writing…"
+          spellCheck
+          readOnly={saving}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={() => { composing.current = false; }}
+          onChange={e => edit(authoredText(markdown, e.target.value))}
+        />
+        {!write && (
+          <NotePreview
+            source={draft} noteId={noteId} links={links} saving={saving} scroll={previewScroll}
+            toggle={toggle}
+            follow={id => requestLeave(() => navigate(id))}
+            external={href => {
+              setDestination(href);
+              external.current?.showModal();
+            }}
           />
-        ) : (
-          <article className="paper-text">
-            <Markdown
-              remarkPlugins={[remarkGfm]}
-              components={{
-                a: ({ children, href }) => (
-                  <a href={href} target="_blank" rel="noreferrer">
-                    {children}
-                  </a>
-                ),
-              }}
-            >
-              {draft || "*Empty note*"}
-            </Markdown>
-          </article>
+        )}
+        {(backupFailed || error) && (
+          <div className="paper-warning" role="alert">
+            <div>
+              {backupFailed && <p>{dirty
+                ? "Draft recovery is unavailable. Save or copy your text before closing."
+                : "The recovery draft couldn’t be cleared. It may reappear when you reopen this Space."}</p>}
+              {error && <p>{error}</p>}
+            </div>
+            {error && !blank && (
+              <button disabled={saving} onClick={() => void persist(draft, () => close(""), true)}>
+                Save as copy
+              </button>
+            )}
+          </div>
         )}
         <div className="paper-foot">
           {isPinned && onUnpin && (
             <button
-              type="button"
-              className="unpin-note"
-              disabled={saving}
-              title="Release manual drop position so this note can float with related notes"
+              className="unpin-note" disabled={saving}
+              title="Release this note so it can float with related notes"
               onClick={onUnpin}
             >
               Let float
             </button>
           )}
           {task && (
-            <button disabled={saving} onClick={toggleTask}>
-              {task[2] === " " ? "Mark complete" : "Mark incomplete"}
+            <button disabled={saving} onClick={() => toggle(task.at)}>
+              {task.checked ? "Mark incomplete" : "Mark complete"}
             </button>
           )}
-          <span role="status">{error || status}</span>
+          <span role="status">{status}</span>
           {(write || isNew || dirty) && (
             <button
-              className="save-note"
-              aria-keyshortcuts="Shift+Enter"
-              disabled={saving}
-              onClick={() => void persist(draft, true)}
+              className="save-note" aria-keyshortcuts="Shift+Enter Meta+Enter Control+Enter"
+              title="Save and close (⇧ Enter) · Save in place (⌘S)"
+              disabled={saving || blank}
+              onClick={() => void persist(draft, () => close(""))}
             >
-              Save note <kbd aria-hidden="true">⇧ Enter</kbd>
+              {saveLabel} <kbd aria-hidden="true">⇧ Enter</kbd>
             </button>
           )}
         </div>
       </section>
       <dialog
-        ref={confirmDiscard}
-        className="discard-note"
-        role="alertdialog"
-        aria-labelledby="discard-question"
-        onCancel={(e) => {
-          e.preventDefault();
-          keepWriting();
-        }}
+        ref={discard} className="discard-note paper-discard"
+        role="alertdialog" aria-labelledby="discard-question"
+        onCancel={e => { e.preventDefault(); keepWriting(); }}
       >
-        <h2 id="discard-question">
-          {isNew ? "Discard this note?" : "Discard your changes?"}
-        </h2>
+        <h2 id="discard-question">{isNew ? "Discard this note?" : "Discard your changes?"}</h2>
         <div>
           <button onClick={keepWriting}>Keep writing</button>
-          <button onClick={() => close(destination.current)}>Discard</button>
+          {!blank && (
+            <button onClick={() => {
+              keepWriting();
+              void persist(draft, leave.current);
+            }}>{saveLabel}</button>
+          )}
+          <button onClick={() => {
+            discard.current?.close();
+            finish(leave.current);
+          }}>Discard</button>
+        </div>
+      </dialog>
+      <dialog
+        ref={staleBackup} className="discard-note paper-recovery"
+        role="alertdialog" aria-labelledby="recovery-warning"
+        onCancel={e => { e.preventDefault(); leave.current(); }}
+      >
+        <h2 id="recovery-warning">The recovery draft couldn’t be cleared. It may reappear on the next launch.</h2>
+        <div><button onClick={() => leave.current()}>Continue</button></div>
+      </dialog>
+      <dialog
+        ref={external} className="discard-note paper-external"
+        aria-labelledby="external-question" aria-describedby="external-destination"
+      >
+        <h2 id="external-question">Open this link outside Lattice?</h2>
+        <p dir="ltr" id="external-destination">{destination}</p>
+        <div>
+          <button onClick={() => external.current?.close()}>Cancel</button>
+          <a
+            href={destination || undefined} target="_blank" rel="noopener noreferrer"
+            onClick={() => external.current?.close()}
+          >
+            Open link
+          </a>
         </div>
       </dialog>
     </dialog>
