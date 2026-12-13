@@ -50,7 +50,14 @@ function corpus(size) {
 }
 
 function observe({size, query, newText}) {
-  const times = window.times = {};
+  const times = window.times = { embeddingInputs: 0 };
+  // The cache is in a separate async store. Count actual inference requests
+  // to ensure a reload did not race the final write and rebuild the index.
+  const post = Worker.prototype.postMessage;
+  Worker.prototype.postMessage = function (msg, ...args) {
+    if (msg?.type === "embedBatch") times.embeddingInputs += msg.texts.length;
+    return post.call(this, msg, ...args);
+  };
   const mark = (name) => { times[name] ??= performance.now(); };
   const observe = new MutationObserver(() => {
     if (!times.capture && document.querySelector(".capture:enabled")) mark("capture");
@@ -92,7 +99,9 @@ async function trial(size) {
     await page.waitForFunction(() => times.cards && times.capture);
     const cold = await page.evaluate(() => times);
     // Require a complete neural cache to be committed to IndexedDB before reloading.
-    await page.waitForFunction(async size => {
+    // Poll the resolved Boolean. Passing an async predicate to waitForFunction
+    // can accept a truthy Promise even when the database is still empty.
+    const committed = () => page.evaluate(async size => {
       const dbs = await indexedDB.databases();
       if (!dbs.some(d => d.name === "lattice-cache")) return false;
       return new Promise(resolve => {
@@ -107,10 +116,20 @@ async function trial(size) {
           db.close();
         };
       });
-    }, size, {polling: 80, timeout: 10000});
+    }, size);
+    const deadline = Date.now() + 10_000;
+    while (!await committed()) {
+      assert(Date.now() < deadline, "No complete neural cache in IndexedDB");
+      await page.waitForTimeout(80);
+    }
+    assert(cold.embeddingInputs >= size, "Fresh run skipped inference");
     await page.reload();
     await page.waitForFunction(() => times.cards && times.capture);
     await page.waitForTimeout(300);
+    // Cached cards can precede model initialization. Sample idle after the
+    // model is available and assert all document vectors were reused.
+    await page.waitForFunction(() => !document.querySelector(".savefeedback")?.textContent.includes("Starting local search"));
+    assert.equal(await page.evaluate(() => times.embeddingInputs), 0, "Warm run repeated inference");
     const idleStart = await metrics();
     await page.waitForTimeout(600);
     const idleEnd = await metrics();
