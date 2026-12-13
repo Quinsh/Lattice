@@ -51,7 +51,7 @@ type MapProps = {
   allowPeek: boolean;
   onArranging: (active: boolean) => void;
   onDragStart?: () => void;
-  onAutoPlaceCancelled: () => void;
+  onAutoPlaceCancelled: (seq: number) => void;
   emptySpace: boolean;
   edges: SemanticEdge[];
   pinCandidates?: PinCandidates;
@@ -394,7 +394,7 @@ export default function SpaceMap(p: MapProps) {
     if (beforeAutoPlace.current) restorePositions(beforeAutoPlace.current);
     beforeAutoPlace.current = null;
     resumeMotion.current?.();
-    p.onAutoPlaceCancelled();
+    p.onAutoPlaceCancelled(handledAutoPlaceSeqRef.current);
   }
 
   function endDrag(drag: NonNullable<typeof dragRef.current>) {
@@ -705,7 +705,7 @@ export default function SpaceMap(p: MapProps) {
     const pins = p.notes.filter(n => n.pinned);
     if (p.layoutReadOnly || !hasMountedRef.current || dragRef.current || pins.length < 2 ||
         pins.length !== kingIdSet.size || pins.some(n => !kingIdSet.has(n.id))) {
-      p.onAutoPlaceCancelled();
+      p.onAutoPlaceCancelled(req.seq);
       return;
     }
     stopMotion();

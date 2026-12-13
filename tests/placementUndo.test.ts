@@ -1,7 +1,7 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { emptyLayout, pinNotesBatch, unpinNote } from "../src/layoutStore.ts";
-import { placementCurrent, rememberPlacement, undoPlacement } from "../src/placementUndo.ts";
+import { placementCurrent, rememberPlacement, undoPlacement, undoSpacing } from "../src/placementUndo.ts";
 
 const pins = (x: number, y: number, ids = ["a", "b"]) =>
   ids.map((id, i) => ({id, date:"2026-12-10", x:x + i, y:y - i}));
@@ -35,4 +35,21 @@ it("invalidates stale undo on release, manual move and a different set of visibl
   assert.equal(undone.notes.a, after.notes.a);
   assert.equal(undone.notes.b.x, after.notes.b.x);
   assert.equal(undone.notes.c.x, after.notes.c.x);
+});
+
+it("keeps Auto place, slider changes and Reset separate and respects newer settings", () => {
+  const a = pins(10,20);
+  const initial = pinNotesBatch(emptyLayout(), a);
+  const placed = pinNotesBatch(initial, pins(40,50));
+  const manual = rememberPlacement(initial, placed, a);
+  const adjusting = rememberPlacement(placed, placed, a, manual, {from:1.25, to:1.35});
+  assert.equal(undoPlacement(placed, adjusting), placed);
+  const last = rememberPlacement(placed, placed, a, adjusting, {from:1.35, to:1.4});
+  assert.deepEqual(last.distance, {from:1.25, to:1.4});
+  assert.deepEqual(undoSpacing({kingDistance:1.4, nodeDistance:2}, last),
+    {kingDistance:1.25, nodeDistance:2});
+  assert.equal(undoSpacing({kingDistance:1.6, nodeDistance:2}, last), undefined);
+  const reset = rememberPlacement(placed, placed, a, last, {from:1.4, to:1, resetFloating:2});
+  assert.deepEqual(undoSpacing({kingDistance:1, nodeDistance:1}, reset),
+    {kingDistance:1.4, nodeDistance:2});
 });
