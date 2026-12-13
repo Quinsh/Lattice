@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { FileText } from "lucide-react";
-import { completeLink, matchingTitles, openLinkRange, type LinkChoice, type LinkIndex, type LinkRange } from "./linkCompletion";
+import { linkProbe, completeLink, matchingTitles, openLinkRange, type LinkChoice, type LinkIndex, type LinkRange } from "./linkCompletion";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types";
 import { applyEdit } from "./writing";
 
@@ -41,11 +41,12 @@ export function useLinkCompletion(
   layout: WorkspaceLayoutFile, ownId: string, links: LinkIndex,
 ) {
   const [menu, setMenu] = useState<Menu>();
+  const [check] = useState(linkProbe);
   const panel = useRef<HTMLDivElement>(null);
   const dismiss = () => setMenu(undefined);
 
   function update(input: HTMLTextAreaElement) {
-    const range = openLinkRange(input.value, input.selectionStart, input.selectionEnd);
+    const range = openLinkRange(input.value, input.selectionStart, input.selectionEnd, check);
     if (!range) return dismiss();
     const matches = matchingTitles(notes, layout, ownId, range.query);
     if (!matches.length) return dismiss();
@@ -56,13 +57,18 @@ export function useLinkCompletion(
     const el = field.current;
     dismiss();
     if (!el || !menu || el.selectionStart !== menu.range.caret) return;
-    const range = openLinkRange(el.value, el.selectionStart, el.selectionEnd);
+    const range = openLinkRange(el.value, el.selectionStart, el.selectionEnd, check);
     if (!range || range.query !== menu.range.query || range.from !== menu.range.from) return;
     applyEdit(el, completeLink(range, choice, links));
   }
 
   function key(event: KeyboardEvent): boolean {
-    if (!menu || event.target !== field.current) return false;
+    const el = field.current;
+    if (!menu || !el || event.target !== el) return false;
+    if (el.selectionStart !== menu.range.caret || el.selectionEnd !== menu.range.caret) {
+      dismiss();
+      return false;
+    }
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
     const { active, matches } = menu;
     switch (event.key) {
@@ -88,7 +94,6 @@ export function useLinkCompletion(
     const el = field.current, popup = panel.current;
     if (!el || !popup || !menu) return;
     place(el, popup);
-    (popup.children[menu.active] as HTMLElement)?.scrollIntoView({ block: "nearest" });
     // Native typing can scroll the field after the input event. Follow the
     // caret until it leaves the visible editing area.
     const resize = () => { if (!place(el, popup)) dismiss(); };
@@ -98,7 +103,13 @@ export function useLinkCompletion(
       window.removeEventListener("resize", resize);
       el.removeEventListener("scroll", resize);
     };
-  }, [menu, field]);
+  }, [menu?.range, field]);
+
+  // Moving the highlight doesn't change the caret. Avoid measuring a second
+  // copy of the document each time the user presses an arrow.
+  useLayoutEffect(() => {
+    if (menu) panel.current?.children[menu.active]?.scrollIntoView({ block: "nearest" });
+  }, [menu]);
 
   const popup = menu && (
     <div className="link-completions" id="link-choices" ref={panel} role="listbox" aria-label="Link to a note">

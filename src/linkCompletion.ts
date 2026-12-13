@@ -5,7 +5,24 @@ import type { TextEdit } from "./writing.ts";
 export type LinkIndex = ReturnType<typeof createWikilinkIndex>;
 export type LinkRange = { from: number; to: number; caret: number; query: string };
 
-export function openLinkRange(value: string, start: number, end: number): LinkRange | undefined {
+function openAt(probe: string, from: number) {
+  return parseWikilinks(probe).some(link => link.start === from);
+}
+
+export function linkProbe() {
+  // Scope one result to the open editor. Substituting the same placeholder
+  // for a changing query leaves its Markdown context identical. Any edit on
+  // either side (or another occurrence at a different offset) invalidates it.
+  let prior: { probe: string; at: number; result: boolean } | undefined;
+  return (probe: string, at: number) => {
+    if (!prior || prior.at !== at || prior.probe !== probe) {
+      prior = { probe, at, result: openAt(probe, at) };
+    }
+    return prior.result;
+  };
+}
+
+export function openLinkRange(value: string, start: number, end: number, check = openAt): LinkRange | undefined {
   if (start !== end || start < 2 || value.length > 128 * 1024) return;
   const before = value.slice(Math.max(0, start - 98), start);
   const match = /\[\[([^\[\]\r\n|]{0,96})$/.exec(before);
@@ -17,7 +34,7 @@ export function openLinkRange(value: string, start: number, end: number): LinkRa
   if (!closed && /^[^\[\]\n]*(?:\]\]|\|)/.test(value.slice(start))) return;
   // Reuse the reader's parser to skip escaped examples, code and link text.
   const probe = value.slice(0, from) + "[[Target]]" + value.slice(to);
-  if (!parseWikilinks(probe).some(link => link.start === from)) return;
+  if (!check(probe, from)) return;
   return { from, to, caret: start, query: match[1] };
 }
 

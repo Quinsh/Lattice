@@ -1,7 +1,7 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { createWikilinkIndex, parseWikilinks } from "../src/engine/wikilinks.ts";
-import { openLinkRange, matchingTitles, completeLink } from "../src/linkCompletion.ts";
+import { openLinkRange, matchingTitles, completeLink, linkProbe } from "../src/linkCompletion.ts";
 import { ensureCaptureOrders, emptyLayout } from "../src/layoutStore.ts";
 import { parse } from "../src/storage.ts";
 
@@ -15,6 +15,21 @@ const notes = parse({
 const {layout} = ensureCaptureOrders(notes, emptyLayout());
 layout.notes[notes[4].id].archivedAt = 10;
 const links = createWikilinkIndex(notes.slice(0,4));
+
+it("reuses only the same link context while a query changes", () => {
+  const check = linkProbe();
+  const probe = (text: string, caret = text.length) => openLinkRange(text, caret, caret, check);
+  assert.equal(probe("See [[")?.query, "");
+  assert.equal(probe("See [[서울")?.query, "서울");
+  assert.equal(probe("    [[서울"), undefined);
+  assert.equal(probe("See [[서울")?.from, 4);
+  const content = "`[[Target]]` and [[Target]]";
+  assert.equal(probe(content, 9), undefined);
+  assert.equal(probe(content, content.length - 2)?.query, "Target");
+  assert.equal(probe(content, 9), undefined);
+  assert.equal(probe("`[[Title`", 8), undefined);
+  assert.equal(probe("`[[Title ", 8)?.query, "Title");
+});
 
 it("completes only an unescaped, open link in ordinary prose", () => {
   const probe = (text: string) => openLinkRange(text, text.length, text.length);

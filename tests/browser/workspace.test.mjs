@@ -1260,3 +1260,15 @@ it("pauses decorative paints behind the reader, on blur and during Reduce Motion
   await page.emulateMedia({reducedMotion:"reduce"});
   await paused();
 });
+
+it("lets Enter edit the document after leaving a link query with a changed selection", async t => {
+  const {page, key, field} = await open(t,{files:sample, fallback:true});
+  await key("Meta+n");
+  await field.fill("Idea [[Ma");
+  const picker = page.getByRole("listbox", {name:"Link to a note"});
+  await picker.waitFor();
+  await field.evaluate(el => el.setSelectionRange(4,4));
+  await key("Enter");
+  await picker.waitFor({state:"hidden"});
+  assert.equal(await field.inputValue(), "Idea\n [[Ma");
+});
