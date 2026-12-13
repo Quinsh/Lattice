@@ -1,3 +1,4 @@
+import { needsPlainText } from "../markdownSafety.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { Nodes } from "mdast";
 import type { AtomicNote } from "./types.ts";
@@ -8,7 +9,7 @@ export type Wikilink = { target: string; alias?: string; start: number; end: num
 // rewriting the author’s source. Ignore code samples, escaped brackets, links
 // and destinations. Avoid parsing notes with no candidate brackets.
 export function parseWikilinks(markdown: string): Wikilink[] {
-  if (!markdown.includes("[[")) return [];
+  if (!markdown.includes("[[") || needsPlainText(markdown)) return [];
   const links: Wikilink[] = [];
   function visit(node: Nodes) {
     if (node.type === "link" || node.type === "linkReference") return;

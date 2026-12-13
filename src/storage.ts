@@ -1,3 +1,4 @@
+import { needsPlainText } from "./markdownSafety.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { toString } from "mdast-util-to-string";
 import type { Nodes } from "mdast";
@@ -34,6 +35,19 @@ function multilineText(node: Nodes): string {
 
 function documentNote(id: string, markdown: string): AtomicNote {
   const firstTask = /^\s*[-*+]\s+\[([ xX])\](?:\s+|$)/.exec(markdown);
+  const raw = markdown.trim() || "Untitled note";
+  const source = { id, date: id.slice(0, 10), markdown,
+    isTask: !!firstTask, isCompleted: firstTask?.[1].toLowerCase() === "x" };
+  const fallbackNote = () => ({ ...source, text: raw.replace(/\s+/g, " "), previewText: raw });
+  if (needsPlainText(markdown)) return fallbackNote();
+  try {
+    return { ...source, ...documentText(markdown) };
+  } catch {
+    return fallbackNote();
+  }
+}
+
+function documentText(markdown: string) {
   const document = fromMarkdown(markdown);
   const plain = document.children
     .map((block) => toString(block))
@@ -49,13 +63,8 @@ function documentNote(id: string, markdown: string): AtomicNote {
     .replace(/^\[[ xX]\](?:\s+|$)/, "")
     .trim();
   return {
-    id,
-    date: id.slice(0, 10),
     text: plain || fallback || "Untitled note",
     previewText: preview || undefined,
-    markdown,
-    isTask: !!firstTask,
-    isCompleted: firstTask?.[1].toLowerCase() === "x",
   };
 }
 export function parse(files: Files, previous?: readonly AtomicNote[]): AtomicNote[] {
