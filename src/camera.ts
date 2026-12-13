@@ -73,6 +73,27 @@ function inView(camera: Camera, pos: Point, size: Size) {
     Math.abs(camera.y - pos.y) * fullScale * camera.zoom <= size.h / 2 - 76;
 }
 
+// Enter the map at a visible card near the center, even on Macs where Tab
+// skips buttons. If the map was panned into empty space, reach the nearest
+// card instead. Filtered cards are absent from notes but still have positions.
+export function entryCard(
+  camera: Camera, size: Size, notes: readonly { id: string }[], positions: ReadonlyMap<string, Point>,
+) {
+  let distance = Infinity, index: number | undefined, visible = false;
+  for (let i = 0; i < notes.length; i++) {
+    const pos = positions.get(notes[i].id);
+    if (!pos) continue;
+    const inside = inView(camera, pos, size);
+    const d = (camera.x - pos.x) ** 2 + (camera.y - pos.y) ** 2;
+    if ((inside && !visible) || (inside === visible && d < distance)) {
+      distance = d;
+      visible = inside;
+      index = i;
+    }
+  }
+  return index;
+}
+
 export function bookmark(camera: Camera, positions: ReadonlyMap<string, Point>, size: Size) {
   let anchor: string | undefined;
   let best = Infinity;

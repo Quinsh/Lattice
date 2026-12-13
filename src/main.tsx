@@ -325,6 +325,12 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
       )
         return;
       const command = e.metaKey || e.ctrlKey;
+      if (!pop && !command && !e.altKey && !e.shiftKey && e.target === document.body &&
+          ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+        e.preventDefault();
+        mapControls.current?.focusCenter();
+        return;
+      }
       if (!pop && command && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "z" &&
           undoButton.current && !(e.target instanceof HTMLElement &&
             (e.target.isContentEditable || e.target.closest("input, textarea, select")))) {

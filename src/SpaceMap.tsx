@@ -28,7 +28,7 @@ import { BACKGROUND_LAYOUT_SIZE, settleLayout } from "./engine/settleLayout";
 import { RegionGlows, Threads } from "./MapRelations";
 import CardPeek, { type Inspection } from "./CardPeek";
 import { cardBounds, estimateCardDimensions } from "./cards";
-import { adjacentCard, cameraBetween, frameNote, fullScale, zoomAt, zoomAtCard, type Camera, type Size } from "./camera";
+import { adjacentCard, cameraBetween, entryCard, frameNote, fullScale, zoomAt, zoomAtCard, type Camera, type Size } from "./camera";
 import { useSpaceCamera } from "./useSpaceCamera";
 import { cardPreview } from "./cardPreview";
 import {
@@ -39,7 +39,7 @@ import {
   wrap,
 } from "./stars";
 
-export type MapControls = { zoom: (direction: 1 | -1) => void };
+export type MapControls = { zoom: (direction: 1 | -1) => void; focusCenter: () => void };
 
 type MapProps = {
   controls: React.Ref<MapControls>;
@@ -239,6 +239,7 @@ export default function SpaceMap(p: MapProps) {
   const [size, setSize] = useState<Size>({ w: 960, h: 640 });
   const pan = useRef<{ x: number; y: number; camera: Camera } | null>(null);
   const [inspection, inspect] = useState<Inspection>();
+  const [tabStop, setTabStop] = useState("");
   const [draggingId, setDraggingId] = useState("");
   const [direct, setDirect] = useState<PlanePos & { id: string }>();
   const [releasedGraph, setReleasedGraph] = useState(0);
@@ -357,7 +358,16 @@ export default function SpaceMap(p: MapProps) {
     simFrame: number;
   } | null>(null);
   const suppressClickIdRef = useRef<string>("");
+  function focusCard(index?: number) {
+    if (index === undefined) return;
+    const card = cardList.current?.children[index] as HTMLButtonElement | undefined;
+    card?.focus({ preventScroll: true });
+  }
   useImperativeHandle(p.controls, () => ({
+    focusCenter() {
+      if (!hasMountedRef.current || dragRef.current || pan.current || arranging) return;
+      focusCard(entryCard(cameraRef.current, size, p.notes, livePositionsRef.current));
+    },
     zoom(direction) {
       if (!hasMountedRef.current || dragRef.current || pan.current || !p.notes.length) return;
       const current = cameraRef.current;
@@ -370,7 +380,7 @@ export default function SpaceMap(p: MapProps) {
         ? zoomAtCard(prev ?? current, pos, bounds, size, -100 * direction, fitted.zoom)
         : zoomAt(prev ?? current, 0, 0, -100 * direction, fitted.zoom));
     },
-  }), [fitted.zoom, p.notes.length, setManual, size]);
+  }), [fitted.zoom, p.notes, setManual, size, arranging]);
 
   const edges = p.edges;
 
@@ -924,6 +934,7 @@ export default function SpaceMap(p: MapProps) {
       return (
         <button
           key={n.id}
+          tabIndex={-1}
           ref={p.preview?.id === n.id ? previewCard : undefined}
           data-note-id={n.id}
           aria-label={[
@@ -946,11 +957,13 @@ export default function SpaceMap(p: MapProps) {
                 dragRef.current || pan.current) return;
             if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
               e.preventDefault();
-              const next = adjacentCard(n.id, e.key, p.notes, livePositionsRef.current);
-              if (next !== undefined) {
-                const card = cardList.current?.children[next] as HTMLButtonElement | undefined;
-                card?.focus({ preventScroll: true });
-              }
+              focusCard(adjacentCard(n.id, e.key, p.notes, livePositionsRef.current));
+              return;
+            }
+            if (p.allowPeek && e.key === "Escape") {
+              e.preventDefault();
+              inspect(undefined);
+              e.currentTarget.blur();
               return;
             }
             if (!canPin || e.key.toLowerCase() !== "p" || e.repeat) return;
@@ -1073,6 +1086,7 @@ export default function SpaceMap(p: MapProps) {
           }}
           onPointerLeave={() => inspect(prev => prev?.id === n.id && !prev.keyboard ? undefined : prev)}
           onFocus={e => {
+            setTabStop(n.id);
             if (!e.currentTarget.matches(":focus-visible")) return;
             inspect({ id: n.id, card: e.currentTarget, keyboard: true });
             // Escape returns focus before the search camera pulls back.
@@ -1122,16 +1136,27 @@ export default function SpaceMap(p: MapProps) {
     y: size.h / 2 - direct.y * fullScale,
   }), [direct, size]);
 
-  const visibleCards = useMemo(() => {
-    if (!moving) return cards;
-    const at = byId.get(moving.id)?.index;
-    if (at === undefined) return cards;
+  // One Tab stop for the map. Arrow keys take over inside, and Tab can
+  // still reach Write a note in a Space with thousands of buttons.
+  const focusableCards = useMemo(() => {
+    if (!p.notes.length) return cards;
+    const index = byId.get(tabStop)?.index ?? 0;
+    const at = index < p.notes.length ? index : 0;
     const next = cards.slice();
-    next[at] = cloneElement(cards[at], {
-      style: { ...cards[at].props.style, transform: cardTransform(moving.x, moving.y) },
+    next[at] = cloneElement(cards[at], { tabIndex: 0 });
+    return next;
+  }, [cards, byId, tabStop, p.notes.length]);
+
+  const visibleCards = useMemo(() => {
+    if (!moving) return focusableCards;
+    const at = byId.get(moving.id)?.index;
+    if (at === undefined) return focusableCards;
+    const next = focusableCards.slice();
+    next[at] = cloneElement(next[at], {
+      style: { ...next[at].props.style, transform: cardTransform(moving.x, moving.y) },
     });
     return next;
-  }, [cards, moving, byId]);
+  }, [focusableCards, moving, byId]);
 
   return (
     <div

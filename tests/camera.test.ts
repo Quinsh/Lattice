@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { adjacentCard, bookmark, cameraBetween, frameNote, fullScale, savedCamera } from "../src/camera.ts";
+import { adjacentCard, bookmark, cameraBetween, entryCard, frameNote, fullScale, savedCamera } from "../src/camera.ts";
 
 const size = { w: 850, h: 560 };
 
@@ -69,4 +69,17 @@ it("navigates in world directions while skipping missing, filtered and nearly pe
   assert.equal(index("ArrowUp"),4);
   assert.equal(index("ArrowDown"),1);
   assert.equal(adjacentCard("east","ArrowRight",notes,points),undefined);
+});
+
+it("enters at the closest visible card, including when the map starts on empty sky", () => {
+  const points = new Map([
+    ["hidden", {x:0,y:0}], ["top", {x:0,y:105}], ["east", {x:150,y:0}], ["west", {x:-140,y:0}],
+  ]);
+  const notes = ["missing","top","east","west"].map(id => ({id}));
+  const enter = (x:number, zoom:number) => entryCard({x,y:0,zoom}, size, notes, points);
+  assert.equal(enter(0,1),3);
+  assert.equal(enter(0,.5),1);
+  assert.equal(enter(1200,1),2);
+  assert.equal(enter(-5000,.5),3);
+  assert.equal(entryCard({x:0,y:0,zoom:1},size,[],points),undefined);
 });

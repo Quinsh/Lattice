@@ -171,7 +171,7 @@ const shortcuts = [
   ["Canvas", [
     ["New note", "⌘ N"],
     ["Search this Space", "⌘ F"],
-    ["Focus another card", "← ↑ ↓ →"],
+    ["Focus and navigate cards", "← ↑ ↓ →"],
     ["Open focused card", "Return"],
     ["Pin or release focused card", "P"],
     ["Zoom in or out", "⌘ + / −"],

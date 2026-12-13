@@ -310,3 +310,34 @@ it("drops a delayed preview while dragging or zooming and keeps native titles at
   await page.waitForFunction(() => !!document.querySelector(".glassnote").title);
   assert.match(await card(0).getAttribute("title"), /West note/);
 });
+
+it("enters the map from the background and uses one Tab stop for all cards", async t => {
+  const {page, card, key} = await open(t, ["West", "Center", "East"], [[-620,0],[0,0],[620,0]]);
+  const active = () => page.evaluate(() => document.activeElement.dataset.noteId);
+  const tabStops = () => page.locator(".glassnote[tabindex='0']").count();
+  assert.equal(await tabStops(), 1);
+  await key("Shift+ArrowLeft");
+  assert.equal(await active(), undefined);
+  await key("ArrowRight");
+  assert.equal(await active(), id(1));
+  await key("ArrowRight");
+  assert.equal(await active(), id(2));
+  assert.equal(await tabStops(), 1);
+  assert.equal(await card(2).getAttribute("tabindex"),"0");
+  await key("Tab");
+  assert.ok(await page.locator(".capture:focus").count());
+  await key("Shift+Tab");
+  assert.equal(await active(), id(2));
+  await key("ArrowLeft");
+  await key("Enter");
+  await page.getByRole("article").getByText("Center").waitFor();
+  await key("Escape");
+  await key("Escape");
+  assert.equal(await active(),undefined);
+  await key("Enter");
+  const editor = page.getByRole("textbox",{name:"Markdown source"});
+  await editor.fill("Sketch");
+  await key("ArrowLeft");
+  assert.equal(await editor.evaluate(el => el.selectionStart),5);
+  assert.equal(await active(),undefined);
+});
