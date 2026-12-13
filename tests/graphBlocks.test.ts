@@ -188,3 +188,19 @@ it("invalidates graph rows when reference prose changes independently of text si
   assert.deepEqual(next.pinCandidates.get(notes[0].id), fresh.pinCandidates.get(notes[0].id));
   assert.deepEqual(next.memo!.nominations, fresh.memo!.nominations);
 });
+
+it("cancels superseded Auto place during a graph slice without changing the Space index", async t => {
+  const { LatticeSemanticEngine } = await import("../src/engine/semanticEngine.ts");
+  const engine = new LatticeSemanticEngine({ ...config, deferLayout: true });
+  const pins = Array.from({length:256}, (_,i) => ({ ...note(i), pinned:true }));
+  await engine.processNotes(pins);
+  const original = engine.exportCache();
+  forceBrowserYields(t);
+  const controller = new AbortController();
+  const pending = engine.computeKingEdges(pins, controller.signal);
+  setTimeout(() => controller.abort(), 0);
+  await assert.rejects(pending, { name:"AbortError" });
+  assert.deepEqual(engine.exportCache(), original);
+  assert.deepEqual(await engine.computeKingEdges(pins.slice(0,3)),
+    await engine.computeKingEdges(pins.slice(0,3), new AbortController().signal));
+});

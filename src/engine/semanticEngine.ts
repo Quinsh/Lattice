@@ -365,16 +365,19 @@ export class LatticeSemanticEngine implements SemanticEngine {
     if (changed) this.version++;
   }
 
-  async computeKingEdges(kingNotes: AtomicNote[]): Promise<SemanticEdge[]> {
+  async computeKingEdges(kingNotes: AtomicNote[], signal?: AbortSignal): Promise<SemanticEdge[]> {
+    signal?.throwIfAborted();
     if (kingNotes.length < 2) return [];
     // Only the visible pins nominate one another. Title ambiguity, contacts and
     // tag frequencies must still describe the complete, currently indexed Space.
     const scope = this.indexedNotes;
     const links = this.indexedLinks;
-    const { index } = await stageIndex(kingNotes, this.index, this.embedder);
+    const { index } = await stageIndex(kingNotes, this.index, this.embedder, undefined, signal);
+    signal?.throwIfAborted();
     const graph = await scoreGraph(
-      kingNotes, index, this.getThreshold(index.revision), this.config, { includePins: false, scope, links },
+      kingNotes, index, this.getThreshold(index.revision), this.config, { includePins: false, scope, links, signal },
     );
+    signal?.throwIfAborted();
     return graph.edges;
   }
 
@@ -853,7 +856,8 @@ export class MockSemanticEngine implements SemanticEngine {
     };
   }
 
-  async computeKingEdges(kingNotes: AtomicNote[]): Promise<SemanticEdge[]> {
+  async computeKingEdges(kingNotes: AtomicNote[], signal?: AbortSignal): Promise<SemanticEdge[]> {
+    signal?.throwIfAborted();
     const ids = new Set(kingNotes.map((n) => n.id));
     const graph = await this.processNotes(kingNotes);
     return graph.edges.filter((e) => ids.has(e.source) && ids.has(e.target));

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { AtomicNote, AutoPlaceRequest, PhysicsSpacingSettings, Point } from "./engine/types";
 import { pinNotesBatch } from "./layoutStore";
 import { placementCurrent, rememberPlacement, undoPlacement, undoSpacing, type PlacementUndo } from "./placementUndo";
@@ -60,12 +60,14 @@ export function usePinPlacement({ session, index, filtered, mapControls, canPlac
     : committedSpacing, [pendingPlacement, committedSpacing]);
   const timer = useRef<number>(0);
   const sequence = useRef(0);
+  const scoring = useRef<AbortController | null>(null);
 
   useLayoutEffect(() => {
     engine.setSpacing(spacing);
   }, [engine, spacing]);
 
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
+    scoring.current?.abort();
     clearTimeout(timer.current);
     sequence.current++;
   }, []);
@@ -75,6 +77,7 @@ export function usePinPlacement({ session, index, filtered, mapControls, canPlac
     // slider step has already scheduled its own placement.
     if (seq !== undefined && seq !== sequence.current) return;
     sequence.current++;
+    scoring.current?.abort();
     clearTimeout(timer.current);
     setRequest(null);
     setPendingPlacement(undefined);
@@ -93,16 +96,20 @@ export function usePinPlacement({ session, index, filtered, mapControls, canPlac
       return cancelAutoPlace();
     }
     const seq = ++sequence.current;
+    scoring.current?.abort();
+    const controller = scoring.current = new AbortController();
     clearTimeout(timer.current);
     setAutoPlacing(true);
     try {
-      const kingEdges = await engine.computeKingEdges(kings);
+      const kingEdges = await engine.computeKingEdges(kings, controller.signal);
       if (seq !== sequence.current) return;
       setRequest({ seq, kingIds: kings.map(n => n.id), kingEdges, kingDistance });
     } catch (err) {
       if (seq !== sequence.current) return;
       cancelAutoPlace();
       report({ text: message(err) });
+    } finally {
+      if (scoring.current === controller) scoring.current = null;
     }
   }
 

@@ -154,7 +154,7 @@ export interface SemanticEngine {
     newEdges: SemanticEdge[];
     clusters: TopicCluster[];
   }>;
-  computeKingEdges(kingNotes: AtomicNote[]): Promise<SemanticEdge[]>;
+  computeKingEdges(kingNotes: AtomicNote[], signal?: AbortSignal): Promise<SemanticEdge[]>;
   rebuildCache(
     notes: AtomicNote[],
     layout?: WorkspaceLayoutFile,

@@ -1,0 +1,40 @@
+{
+  "node": "v25.9.0",
+  "cpu": "Apple M5 Pro",
+  "count": 2500,
+  "requests": 5,
+  "gapMs": 95,
+  "reference": "00ab5d755dfc109cda56ba06ec3406c7e67a659e58ed7ad6b361565747cf84cb",
+  "trials": [
+    {
+      "cancel": false,
+      "aborted": 0,
+      "elapsedMs": 3275.9
+    },
+    {
+      "cancel": true,
+      "aborted": 4,
+      "elapsedMs": 1061.3
+    },
+    {
+      "cancel": true,
+      "aborted": 4,
+      "elapsedMs": 1042.1
+    },
+    {
+      "cancel": false,
+      "aborted": 0,
+      "elapsedMs": 3371.1
+    },
+    {
+      "cancel": false,
+      "aborted": 0,
+      "elapsedMs": 3381.3
+    },
+    {
+      "cancel": true,
+      "aborted": 4,
+      "elapsedMs": 1036.6
+    }
+  ]
+}
