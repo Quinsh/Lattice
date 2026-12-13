@@ -57,7 +57,10 @@ export default function Paper({
   const [backup] = useState(() => recovery?.backup ??
     new DraftBackup(dir, noteId, isNew ? undefined : markdown, folderIdentity));
   const [write, setWrite] = useState(isNew || !!recovery);
-  const [draft, setDraft] = useState(recovery?.text ?? (isNew ? reading.initial : undefined) ?? markdown);
+  // A conflicting draft opens under a new ID with no file to supply the
+  // original line endings. Use its own source until the first save.
+  const source = isNew ? recovery?.text ?? reading.initial ?? markdown : markdown;
+  const [draft, setDraft] = useState(recovery?.text ?? source);
   const latest = useRef(draft);
   // Select All followed by Delete is a common first step when rewriting.
   // Keep the last recoverable text through that transient empty selection.
@@ -569,7 +572,7 @@ export default function Paper({
           }}
           onChange={e => {
             if (previewChecks.current.length) return; // Already captured at click time.
-            edit(authoredText(markdown, e.currentTarget.value));
+            edit(authoredText(source, e.currentTarget.value));
             if (!composing.current && !(e.nativeEvent as InputEvent).isComposing) {
               completion.update(e.currentTarget);
             }

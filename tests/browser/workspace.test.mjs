@@ -1767,3 +1767,52 @@ it("lists newly superseded lines, honors composition and discards a copy without
   assert.equal(await backups(),0);
   assert.deepEqual(await stored(),{...files,[first]:"Updated first line"});
 });
+
+it("keeps mixed line endings on a recovered copy after an external edit", async t => {
+  const original = "alpha\r\nbeta\rgamma\ndelta\r\n";
+  const id = "2026-12-01@abc";
+  const {page, field, key, card, button, stored} = await open(t,{files:{[id]:original}, fallback:true});
+  const draft = () => page.evaluate(() => {
+    const key = Object.keys(localStorage).find(k => k.startsWith("lattice-draft:"));
+    return JSON.parse(localStorage.getItem(key)).text;
+  });
+  const prefix = async text => {
+    await field.evaluate(e => e.setSelectionRange(0,0));
+    await page.keyboard.insertText(text);
+  };
+  await card(id).click();
+  await button("Edit Markdown").click();
+  await prefix("X");
+  assert.equal(await draft(),"X" + original);
+  await page.evaluate(id => localStorage.setItem("lattice-days", JSON.stringify({[id]:"external revision"})),id);
+  await page.reload();
+  await page.getByText(/The original changed/).waitFor();
+  await prefix("Y");
+  assert.equal(await draft(),"YX" + original);
+  await key("Meta+s");
+  await page.getByText("Saved locally").waitFor();
+  await prefix("Z");
+  await key("Shift+Enter");
+  await field.waitFor({state:"detached"});
+  const data = await stored();
+  assert.equal(data[id],"external revision");
+  assert.deepEqual(Object.values(data).sort(), ["ZYX" + original,"external revision"]);
+});
+
+it("keeps a CRLF journal delimiter out of the first edit and its numbered file", async t => {
+  const date = "2026-12-01", original = "- alpha\r\n- [x] beta\r\n";
+  const {page, field, key, card, button, stored} = await open(t,{files:{[date]:original},fallback:true});
+  for (const [i, text] of ["alpha","- [x] beta"].entries()) {
+    const id = date + "@" + i;
+    await card(id).click();
+    await button("Edit Markdown").click();
+    assert.equal(await field.inputValue(),text);
+    await field.evaluate(e => e.setSelectionRange(0,0));
+    await page.keyboard.insertText("Added\n");
+    await key("Shift+Enter");
+    await field.waitFor({state:"detached"});
+    const data = await stored();
+    assert.equal(data[date],original);
+    assert.equal(data[id],"Added\n" + text);
+  }
+});

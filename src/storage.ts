@@ -106,7 +106,7 @@ export function parse(files: Files, previous?: readonly AtomicNote[]): AtomicNot
   // supersedes just that entry, independent of filesystem enumeration order.
   for (const [date, body] of Object.entries(files)) {
     if (date.includes("@")) continue;
-    body.split("\n").forEach((line, i) => {
+    body.split(/\r?\n/).forEach((line, i) => {
       if (!line.trim()) return;
       const markdown = /^\s*[-*]\s+\[[ \txX]\]/.test(line)
         ? line
