@@ -151,6 +151,19 @@ export class DraftBackup {
     }
   }
 
+  // A failed file write must never send a user back to the map with
+  // an unverified or older backup. Avoid rewriting an intact record when
+  // the WebView has run out of space.
+  retain(text: string): boolean {
+    const intact = () => this.raw !== null && localStorage.getItem(this.key) === this.raw;
+    try {
+      if (this.raw && intact() && JSON.parse(this.raw).text === text) return true;
+      return this.store(text) && intact();
+    } catch {
+      return false;
+    }
+  }
+
   // While an in-place save awaits disk, the editor can already contain a
   // later revision. Rebase that draft only once its predecessor is durable.
   committed(saved: string, current: string, pending = false): boolean {

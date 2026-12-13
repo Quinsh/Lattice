@@ -33,7 +33,7 @@ type Props = {
   forward?: (scroll: number) => void;
   save: (body: string) => Promise<void>;
   saveCopy: (body: string) => Promise<void>;
-  close: (destination: "" | "search") => void;
+  close: (destination: "" | "search" | "draft") => void;
 };
 
 type Action = () => void;
@@ -53,11 +53,14 @@ export default function Paper({
   const [write, setWrite] = useState(isNew || !!recovery);
   const [draft, setDraft] = useState(recovery?.text ?? markdown);
   const latest = useRef(draft);
+  // Select All followed by Delete is a common first step when rewriting.
+  // Keep the last recoverable text through that transient empty selection.
+  const recoverable = useRef(draft);
   const queued = useRef<{ text: string; then?: Action } | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [backupFailed, setBackupFailed] = useState(false);
-  useLayoutEffect(() => backup.watch(() => latest.current, setBackupFailed), [backup]);
+  useLayoutEffect(() => backup.watch(() => recoverable.current, setBackupFailed), [backup]);
   const [destination, setDestination] = useState("");
   const [opening, setOpening] = useState(false);
   const [linkError, setLinkError] = useState("");
@@ -82,10 +85,10 @@ export default function Paper({
   const busy = useRef<"typing" | "finishing" | null>(null);
   const pressedBackdrop = useRef(false);
   const blank = !draft.trim();
-  const dirty = draft !== markdown && !(isNew && blank);
+  const dirty = blank && isNew ? !!recovery : draft !== markdown;
   const task = useMemo(() => footerTask(draft, write), [draft, write]);
   const status = saving ? "Saving…"
-    : dirty && blank ? "An empty note can’t replace your saved text"
+    : dirty && blank ? recovery ? "An empty note can’t replace your draft" : "An empty note can’t replace your saved text"
     : dirty ? "Unsaved changes"
     : isNew ? "New note"
     : "Saved locally";
@@ -212,14 +215,31 @@ export default function Paper({
     else preview.current?.focus({ preventScroll: true });
   }
 
+  function keepDraft() {
+    if (busy.current || composing.current || !latest.current.trim()) return;
+    if (!backup.retain(latest.current)) {
+      if (discard.current?.open) keepWriting();
+      setBackupFailed(true);
+      return;
+    }
+    backup.releaseLock();
+    close("draft");
+  }
+
   function edit(next: string) {
     if (busy.current === "finishing") return;
     latest.current = next;
     // Write through in the input event. An effect could be lost on window close.
     // Undoing back to the original while its replacement is being written
     // is also an edit. Keep it until the write has definitively settled.
-    const clean = !busy.current && (next === markdown || (isNew && !next.trim()));
-    setBackupFailed(!(clean ? backup.clear() : backup.store(next)));
+    const empty = !next.trim();
+    if (empty && (recovery || !isNew || busy.current)) {
+      setBackupFailed(!backup.retain(recoverable.current));
+    } else {
+      recoverable.current = next;
+      const clean = !busy.current && (next === markdown || empty);
+      setBackupFailed(!(clean ? backup.clear() : backup.store(next)));
+    }
     setDraft(next);
     setError("");
   }
@@ -230,13 +250,13 @@ export default function Paper({
       if (busy.current === "typing" && next.trim()) queued.current = { text: next, then };
       return;
     }
-    if (next === markdown && !copy) {
-      finish(then);
-      return;
-    }
-    if (!next.trim()) {
+    if (!next.trim() && (recovery || next !== markdown)) {
       if (!write) setWrite(true);
       field.current?.focus();
+      return;
+    }
+    if (next === markdown && !copy) {
+      finish(then);
       return;
     }
     busy.current = write && !then && !copy ? "typing" : "finishing";
@@ -252,7 +272,7 @@ export default function Paper({
           // alone never changes the exact snapshot requested by Command-S.
           const pending = queued.current;
           queued.current = undefined;
-          setBackupFailed(!backup.committed(next, latest.current, !!pending && pending.text !== next));
+          setBackupFailed(!backup.committed(next, recoverable.current, !!pending && pending.text !== next));
           if (!pending) break;
           then = pending.then;
           if (pending.text === next) break;
@@ -464,9 +484,14 @@ export default function Paper({
               {error && <p>{error}</p>}
             </div>
             {error && !blank && (
-              <button disabled={saving} onClick={() => void persist(draft, () => close(""), true)}>
-                Save as copy
-              </button>
+              <div className="paper-recovery-actions">
+                <button disabled={saving} onClick={() => void persist(draft, () => close(""), true)}>
+                  Save as copy
+                </button>
+                {!backupFailed && <button disabled={saving} onClick={keepDraft}>
+                  Keep draft and close
+                </button>}
+              </div>
             )}
           </div>
         )}
@@ -506,7 +531,9 @@ export default function Paper({
         <h2 id="discard-question">{isNew ? "Discard this note?" : "Discard your changes?"}</h2>
         <div>
           <button onClick={keepWriting}>Keep writing</button>
-          {!blank && (
+          {error && !blank && !backupFailed ? (
+            <button onClick={keepDraft}>Keep draft and close</button>
+          ) : !blank && (
             <button onClick={() => {
               keepWriting();
               void persist(draft, leave.current);

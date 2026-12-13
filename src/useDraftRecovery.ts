@@ -72,5 +72,9 @@ export function useDraftRecovery({
     };
   }, [session, loaded, checked, switching, pop]);
 
-  return { ready, draftCount, reviewDraft: () => void scan("review") };
+  return {
+    ready, draftCount, reviewDraft: () => void scan("review"),
+    // Closing the editor releases its Web Lock. Count again on return.
+    keptDraft: () => setDraftCount(count => count + 1),
+  };
 }

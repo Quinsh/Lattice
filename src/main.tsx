@@ -237,7 +237,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   const activeNote = all.find((n) => n.id === selected);
   const links = useMemo(() => createWikilinkIndex(all), [all]);
 
-  const { ready, draftCount, reviewDraft } = useDraftRecovery({
+  const { ready, draftCount, reviewDraft, keptDraft } = useDraftRecovery({
     session, loaded, afterErase, pop, switching, eraseStarted,
     review(draft) {
       if (!draft) {
@@ -1022,7 +1022,11 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
             close={destination => {
               setRecovery(undefined);
               move({ kind: "open", id: "" });
-              setPop(destination);
+              if (destination === "draft") {
+                keptDraft();
+                setPop("");
+                setFeedback(undefined);
+              } else setPop(destination);
             }}
           />
         )}

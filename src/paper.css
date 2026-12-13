@@ -147,6 +147,12 @@
   color: #ffc2ac;
   background: #ff916511;
 }
+.paper .paper-recovery-actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+}
 .paper .paper-warning button {
   border: 1px solid #f0aba34a;
   flex: none;

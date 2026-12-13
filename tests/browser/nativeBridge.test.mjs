@@ -247,3 +247,100 @@ it("warns about unreadable recovery data without pruning it or blocking capture"
   await capture.click();
   await page.getByRole("textbox", {name:"Markdown source"}).waitFor();
 });
+
+it("can leave a failed file and copy save with verified local text and resume the draft", async t => {
+  const { page, field, button } = await open(t);
+  const saved = "Recovered in this Space 台北";
+  await page.locator(".glassnote").click();
+  await button("Edit Markdown").click();
+  await field.fill(saved);
+  await page.evaluate(() => { host.failure = "write_day"; });
+  await page.keyboard.press("Shift+Enter");
+  await button("Save as copy").click();
+  await page.waitForFunction(() => host.calls.filter(c => c === "write_day").length === 2);
+  const keep = button("Keep draft and close");
+  await keep.waitFor();
+  const fit = await page.locator(".paper-warning").evaluate(n =>
+      n.scrollHeight <= n.clientHeight + 1 && n.scrollWidth <= n.clientWidth + 1);
+  assert.ok(fit);
+  await page.evaluate(() => host.quit());
+  assert.equal(await page.evaluate(() => host.closed), 0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("alertdialog").getByText("Keep draft and close").click();
+  await field.waitFor({ state: "detached" });
+  assert.deepEqual(await page.evaluate(() => Object.values(host.folders[""].files)), ["Starter"]);
+  await button("Review next draft").click();
+  assert.equal(await field.inputValue(), saved);
+  await page.keyboard.press("Shift+Enter");
+  await keep.click();
+  await field.waitFor({ state: "detached" });
+  await page.evaluate(() => host.quit());
+  assert.equal(await page.evaluate(() => host.closed), 1);
+  await page.reload();
+  assert.equal(await field.inputValue(), saved);
+  await page.keyboard.press("Shift+Enter");
+  await field.waitFor({ state: "detached" });
+  assert.deepEqual(await page.evaluate(() => Object.values(host.folders[""].files)), [saved]);
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("lattice-draft:"))), false);
+});
+
+it("cannot dismiss a failed save as a draft when the backup becomes unavailable", async t => {
+  const { page, button, capture, field } = await open(t);
+  await capture.click();
+  await field.fill("Only living copy");
+  await page.evaluate(() => { host.failure = "write_day"; });
+  await page.keyboard.press("Shift+Enter");
+  await button("Keep draft and close").waitFor();
+  // Simulate storage evicted after Save failed and an ignored attempt to
+  // rewrite. A successful setItem alone is insufficient evidence.
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) if (k.startsWith("lattice-draft:")) localStorage.removeItem(k);
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (!k.startsWith("lattice-draft:")) write.call(this, k, v);
+    };
+  });
+  await button("Keep draft and close").click();
+  await page.getByText(/Draft recovery is unavailable/).waitFor();
+  assert.equal(await field.inputValue(), "Only living copy");
+  assert.equal(await button("Keep draft and close").count(), 0);
+  await page.evaluate(() => host.quit());
+  assert.equal(await page.evaluate(() => host.closed), 0);
+  await page.evaluate(() => { host.failure = undefined; });
+  await button("Retry save").click();
+  await field.waitFor({ state:"detached" });
+  assert.ok(await page.evaluate(() => Object.values(host.folders[""].files).includes("Only living copy")));
+});
+
+for (const kind of ["new", "existing", "replaced"]) {
+  it("retains a cleared " + kind + " recovery until an explicit discard", async t => {
+    const key = 'lattice-draft:v1:"":clear';
+    const id = kind === "new" ? "2026-12-12@caf" : "2026-12-12@abc";
+    const folder = kind === "replaced" ? "1:999" : "1:101";
+    const { hashContent } = await import("../../src/engine/embedder.ts");
+    const record = JSON.stringify({id, folder, text: "Before redirect 🌱", updated: 5,
+      baseHash: kind === "new" ? null : hashContent("Starter")});
+    const { page, button, field } = await open(t, { records: { [key]: record } });
+    if (kind === "replaced") await button("Review next draft").click();
+    assert.equal(await field.inputValue(), "Before redirect 🌱");
+    await field.selectText();
+    await page.keyboard.press("Backspace");
+    assert.equal(await field.inputValue(), "");
+    await page.keyboard.press("Meta+s");
+    await page.keyboard.press("Shift+Enter");
+    assert.equal(await page.evaluate(k => localStorage.getItem(k), key), record);
+    await page.keyboard.press("Escape");
+    await button("Keep writing").click();
+    await field.fill("Revised before clearing");
+    await field.fill("");
+    await page.reload();
+    if (kind === "replaced") await button("Review next draft").click();
+    assert.equal(await field.inputValue(), "Revised before clearing");
+    await field.fill("");
+    await page.keyboard.press("Escape");
+    await button("Discard").click();
+    await field.waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(k => localStorage.getItem(k), key), null);
+    assert.deepEqual(await page.evaluate(() => Object.values(host.folders[""].files)), ["Starter"]);
+  });
+}
