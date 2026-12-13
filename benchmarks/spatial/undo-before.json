@@ -1,0 +1,461 @@
+{
+  "browser": "153.0.8010.12",
+  "results": [
+    {
+      "mode": "auto",
+      "engine": "local-hybrid-v2",
+      "motion": "reduce",
+      "undo": {
+        "changed": 10,
+        "maxDrift": 213.265,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 10,
+        "maxDrift": 213.265,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "slider",
+      "engine": "local-hybrid-v2",
+      "motion": "reduce",
+      "undo": {
+        "changed": 9,
+        "maxDrift": 162.354,
+        "blank": false,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 9,
+        "maxDrift": 162.354,
+        "blank": false,
+        "sameCamera": true,
+        "exact": false
+      }
+    },
+    {
+      "mode": "coalesce",
+      "engine": "local-hybrid-v2",
+      "motion": "reduce",
+      "undo": {
+        "changed": 9,
+        "maxDrift": 203.013,
+        "blank": false,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 9,
+        "maxDrift": 203.013,
+        "blank": false,
+        "sameCamera": true,
+        "exact": false
+      }
+    },
+    {
+      "mode": "reset",
+      "engine": "local-hybrid-v2",
+      "motion": "reduce",
+      "undo": {
+        "changed": 10,
+        "maxDrift": 250.129,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 10,
+        "maxDrift": 250.129,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "filtered",
+      "engine": "local-hybrid-v2",
+      "motion": "reduce",
+      "undo": {
+        "changed": 10,
+        "maxDrift": 220.984,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 10,
+        "maxDrift": 220.984,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "cancel",
+      "engine": "local-hybrid-v2",
+      "motion": "reduce",
+      "undo": {
+        "changed": 0,
+        "maxDrift": 0,
+        "blank": false,
+        "sameCamera": true,
+        "exact": true
+      },
+      "restart": {
+        "changed": 0,
+        "maxDrift": 0,
+        "blank": false,
+        "sameCamera": true,
+        "exact": true
+      }
+    },
+    {
+      "mode": "auto",
+      "engine": "Xenova/all-MiniLM-L6-v2",
+      "motion": "reduce",
+      "undo": {
+        "changed": 9,
+        "maxDrift": 199.943,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 9,
+        "maxDrift": 199.943,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "slider",
+      "engine": "Xenova/all-MiniLM-L6-v2",
+      "motion": "reduce",
+      "undo": {
+        "changed": 10,
+        "maxDrift": 268.355,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 10,
+        "maxDrift": 268.355,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "coalesce",
+      "engine": "Xenova/all-MiniLM-L6-v2",
+      "motion": "reduce",
+      "undo": {
+        "changed": 10,
+        "maxDrift": 268.408,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 10,
+        "maxDrift": 268.408,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "reset",
+      "engine": "Xenova/all-MiniLM-L6-v2",
+      "motion": "reduce",
+      "undo": {
+        "changed": 10,
+        "maxDrift": 256.289,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 10,
+        "maxDrift": 256.289,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "filtered",
+      "engine": "Xenova/all-MiniLM-L6-v2",
+      "motion": "reduce",
+      "undo": {
+        "changed": 10,
+        "maxDrift": 199.929,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 10,
+        "maxDrift": 199.929,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "cancel",
+      "engine": "Xenova/all-MiniLM-L6-v2",
+      "motion": "reduce",
+      "undo": {
+        "changed": 0,
+        "maxDrift": 0,
+        "blank": false,
+        "sameCamera": true,
+        "exact": true
+      },
+      "restart": {
+        "changed": 0,
+        "maxDrift": 0,
+        "blank": false,
+        "sameCamera": true,
+        "exact": true
+      }
+    },
+    {
+      "mode": "auto",
+      "engine": "local-hybrid-v2",
+      "motion": "no-preference",
+      "undo": {
+        "changed": 10,
+        "maxDrift": 213.265,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 10,
+        "maxDrift": 213.265,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "slider",
+      "engine": "local-hybrid-v2",
+      "motion": "no-preference",
+      "undo": {
+        "changed": 9,
+        "maxDrift": 162.354,
+        "blank": false,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 9,
+        "maxDrift": 162.354,
+        "blank": false,
+        "sameCamera": true,
+        "exact": false
+      }
+    },
+    {
+      "mode": "coalesce",
+      "engine": "local-hybrid-v2",
+      "motion": "no-preference",
+      "undo": {
+        "changed": 9,
+        "maxDrift": 203.013,
+        "blank": false,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 9,
+        "maxDrift": 203.013,
+        "blank": false,
+        "sameCamera": true,
+        "exact": false
+      }
+    },
+    {
+      "mode": "reset",
+      "engine": "local-hybrid-v2",
+      "motion": "no-preference",
+      "undo": {
+        "changed": 10,
+        "maxDrift": 248.098,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 10,
+        "maxDrift": 248.098,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "filtered",
+      "engine": "local-hybrid-v2",
+      "motion": "no-preference",
+      "undo": {
+        "changed": 10,
+        "maxDrift": 220.984,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 10,
+        "maxDrift": 220.984,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "cancel",
+      "engine": "local-hybrid-v2",
+      "motion": "no-preference",
+      "undo": {
+        "changed": 0,
+        "maxDrift": 0,
+        "blank": false,
+        "sameCamera": true,
+        "exact": true
+      },
+      "restart": {
+        "changed": 0,
+        "maxDrift": 0,
+        "blank": false,
+        "sameCamera": true,
+        "exact": true
+      }
+    },
+    {
+      "mode": "auto",
+      "engine": "Xenova/all-MiniLM-L6-v2",
+      "motion": "no-preference",
+      "undo": {
+        "changed": 9,
+        "maxDrift": 199.943,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 9,
+        "maxDrift": 199.943,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "slider",
+      "engine": "Xenova/all-MiniLM-L6-v2",
+      "motion": "no-preference",
+      "undo": {
+        "changed": 10,
+        "maxDrift": 268.355,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 10,
+        "maxDrift": 268.355,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "coalesce",
+      "engine": "Xenova/all-MiniLM-L6-v2",
+      "motion": "no-preference",
+      "undo": {
+        "changed": 10,
+        "maxDrift": 268.408,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 10,
+        "maxDrift": 268.408,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "reset",
+      "engine": "Xenova/all-MiniLM-L6-v2",
+      "motion": "no-preference",
+      "undo": {
+        "changed": 10,
+        "maxDrift": 219.846,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 10,
+        "maxDrift": 219.846,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "filtered",
+      "engine": "Xenova/all-MiniLM-L6-v2",
+      "motion": "no-preference",
+      "undo": {
+        "changed": 10,
+        "maxDrift": 199.929,
+        "blank": true,
+        "sameCamera": true,
+        "exact": false
+      },
+      "restart": {
+        "changed": 10,
+        "maxDrift": 199.929,
+        "blank": false,
+        "sameCamera": false,
+        "exact": false
+      }
+    },
+    {
+      "mode": "cancel",
+      "engine": "Xenova/all-MiniLM-L6-v2",
+      "motion": "no-preference",
+      "undo": {
+        "changed": 0,
+        "maxDrift": 0,
+        "blank": false,
+        "sameCamera": true,
+        "exact": true
+      },
+      "restart": {
+        "changed": 0,
+        "maxDrift": 0,
+        "blank": false,
+        "sameCamera": true,
+        "exact": true
+      }
+    }
+  ]
+}

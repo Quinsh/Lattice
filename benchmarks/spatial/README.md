@@ -44,3 +44,15 @@ Run `node benchmarks/spatial/obstacles.mjs [checkout-root]` with a checkout of `
 | Moved pins or intersecting pairs | 0 | 0 |
 
 The two-distance cutoff identifies stalls in this fixture. It is not a general measure of layout quality. A crowded ring without an open slot can still leave a card farther away. The [gesture test](../../tests/browser/gestures.test.mjs) releases a real card and checks its destination across reload. The [gravity tests](../../tests/gravity.test.ts) also cover an occupied ring, simultaneous retries, Auto place, deliberate speed limits and a moving pair elsewhere.
+
+## Undo while zoomed into a floating card
+
+Run `node benchmarks/spatial/undo.mjs /absolute/path/to/dist` on the production builds of ca3d0a3 and cb357ac with local weights. The test uses an isolated Chromium context for each of six gestures, both motion preferences and both local engines. It checks the rendered map against the saved positions, zooms in on an East gate bus note, then tries Auto place, a slider step, coalesced adjustments, Reset, filtered Auto place and cancellation. The three pins and ten floating cards are synthetic.
+
+| After Undo and reload | [Before](undo-before.json) | [After](undo-after.json) |
+| --- | ---: | ---: |
+| Exact positions, layout signature, camera and spacing in both checks | 4/24 | 24/24 |
+| Blank view immediately after Undo | 16/24 | 0/24 |
+| Maximum floating drift immediately after Undo, world units | 268.408 | 0 |
+
+The four baseline passes were cancellations. This comparison covers one arrangement at 850 × 560. Undo should yield to deliberate subsequent edits. A separate 12-case check added a pin, moved one, changed a link, captured a note, changed spacing or hid a category after placement. Each action survived reload. A separate four-case archive test restored the original geometry and camera through Undo and reload.
