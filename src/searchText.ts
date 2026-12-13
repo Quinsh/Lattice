@@ -1,5 +1,16 @@
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
 
+export type SearchMatch = { note: AtomicNote; score?: number; direct?: boolean };
+
+// A user entering the full title should reach the note before its references.
+// Keep every other result in relevance order, including ties and homonyms.
+export function prioritizeTitle(hits: SearchMatch[], target?: AtomicNote): SearchMatch[] {
+  if (!target) return hits;
+  const at = hits.findIndex(hit => hit.note.id === target.id);
+  if (at < 0) return hits;
+  return [{ note: target, direct: true }, ...hits.slice(0, at), ...hits.slice(at + 1)];
+}
+
 export function searchQuery(value: string) {
   // Bound the work even if a huge document is accidentally pasted into search.
   const query = value.slice(0, 2048).trim();

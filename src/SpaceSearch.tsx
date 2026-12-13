@@ -2,13 +2,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Reading } from "./readerHistory";
 import { Search, X } from "lucide-react";
 import type { AtomicNote, LatticeSemanticEngine, WorkspaceLayoutFile } from "./engine/semanticEngine";
-import { excerptParts, recentNotes, searchQuery, textMatches } from "./searchText";
+import { excerptParts, prioritizeTitle, recentNotes, searchQuery, textMatches, type SearchMatch } from "./searchText";
 
 export type SearchFocus = { id: string; panelLeft: number };
 
 type Props = {
   preview: (focus: SearchFocus | null) => void;
   engine: LatticeSemanticEngine;
+  findTitle: (text: string) => AtomicNote | undefined;
   notes: AtomicNote[];
   layout: WorkspaceLayoutFile;
   indexing: boolean;
@@ -18,12 +19,11 @@ type Props = {
   close: () => void;
 };
 
-type Match = { note: AtomicNote; score?: number };
 const pageSize = 40;
 
 // Query text, navigation and results live only for one search session. Recent
 // captures are derived from the current layout, never from a search history.
-export default function SpaceSearch({ resume, engine, notes, layout, indexing, offline, pick, close, preview }: Props) {
+export default function SpaceSearch({ resume, engine, notes, layout, findTitle, indexing, offline, pick, close, preview }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -31,7 +31,7 @@ export default function SpaceSearch({ resume, engine, notes, layout, indexing, o
   const runNow = useRef<(() => void) | null>(null);
   const [query, setQuery] = useState(resume?.query ?? "");
   const returning = useRef(resume?.id);
-  const [results, setResults] = useState<Match[] | null>(null);
+  const [results, setResults] = useState<SearchMatch[] | null>(null);
   const [active, setActive] = useState(0);
   const [limit, setLimit] = useState(pageSize);
   const [failed, setFailed] = useState(false);
@@ -39,12 +39,13 @@ export default function SpaceSearch({ resume, engine, notes, layout, indexing, o
   const { text, exact } = searchQuery(query);
   const literal = exact || failed || offline || indexing;
   const submitted = useRef(false);
-  const matches = useMemo<Match[] | null>(() => {
+  const target = !exact && text ? findTitle(text) : undefined;
+  const matches = useMemo<SearchMatch[] | null>(() => {
     if (composing) return null;
     if (!text) return recentNotes(notes, layout).map(note => ({ note }));
-    if (literal) return textMatches(notes, text);
+    if (literal) return prioritizeTitle(textMatches(notes, text), target);
     return results;
-  }, [composing, results, literal, notes, layout, text]);
+  }, [composing, results, literal, notes, layout, text, target]);
 
   useLayoutEffect(() => () => preview(null), [preview]);
 
@@ -81,9 +82,10 @@ export default function SpaceSearch({ resume, engine, notes, layout, indexing, o
         setFailed(true);
       }, 500);
       engine.searchNotes(text, notes, signal).then(
-        hits => {
+        ranked => {
           window.clearTimeout(waiting);
           if (signal.aborted) return;
+          const hits = prioritizeTitle(ranked, target);
           setFailed(false);
           if (submitted.current && hits[0] && document.activeElement === input.current) {
             pick(hits[0].note, query);
@@ -100,7 +102,7 @@ export default function SpaceSearch({ resume, engine, notes, layout, indexing, o
       window.clearTimeout(timer);
       runNow.current = null;
     };
-  }, [engine, notes, text, exact, composing, indexing, offline, pick]);
+  }, [engine, notes, text, exact, composing, indexing, offline, pick, target]);
 
   useLayoutEffect(() => {
     if (!returning.current || !matches) return;
@@ -210,13 +212,14 @@ export default function SpaceSearch({ resume, engine, notes, layout, indexing, o
                     setLimit(n => n + pageSize);
                   }
                 }}>
-                {visible.map(({ note, score, parts }, i) => (
+                {visible.map(({ note, score, direct, parts }, i) => (
                   <button type="button" role="option" aria-selected={i === active}
                     aria-posinset={i + 1} aria-setsize={matches!.length} id={`match-${i}`}
                     key={note.id} tabIndex={-1}
                     onPointerMove={() => { if (active !== i) setActive(i); }}
                     onMouseDown={event => event.preventDefault()} onClick={() => pick(note, query)}>
                     <span>{parts.before}{parts.match && <mark>{parts.match}</mark>}{parts.after}</span>
+                    {direct && <span className="search-score">Title</span>}
                     {score !== undefined && <span className="search-score">{score.toFixed(3)}</span>}
                   </button>
                 ))}

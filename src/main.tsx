@@ -581,6 +581,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
               resume={resumeSearch}
               preview={setSearchFocus}
               engine={engine}
+              findTitle={links.title}
               notes={all}
               layout={layout}
               indexing={!ready || index.indexing}

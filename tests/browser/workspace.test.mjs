@@ -834,3 +834,25 @@ it("navigates by card direction, zooms, fits and explains shortcuts without inte
   assert.equal(await field.inputValue(),"What?");
   assert.equal(await page.evaluate(()=>localStorage.getItem("lattice-layout:")),layout);
 });
+
+it("opens a known title before a reference including when Enter precedes the debounce", async t => {
+  const files = {
+    [first]: "# Random walks\n\nHow often does the walker return to the origin?\n\nSee [[Markov chains]] for the seminar.",
+    [second]: "# Markov chains\n\nLong-run behavior and transition probabilities.\n\n- [ ] Draw a transition diagram\n- [x] Review the recurrence proof",
+  };
+  const {page, card, key, button} = await open(t, {files, fallback:true});
+  await card(first).waitFor();
+  await key("Meta+f");
+  const input = page.getByRole("combobox");
+  await input.fill("markov chains");
+  await key("Enter");
+  await page.getByRole("heading", {name:"Markov chains"}).waitFor();
+  await button("Back to results").click();
+  const title = page.getByRole("option").first();
+  await title.getByText("Title").waitFor();
+  await card(second).and(page.locator(".search-focus")).waitFor();
+  await input.fill('"Markov chains"');
+  await page.getByText("Exact text").waitFor();
+  assert.equal(await page.getByRole("option").count(),2);
+  assert.equal(await page.locator(".search-score").count(),0);
+});

@@ -112,6 +112,9 @@ export function createWikilinkIndex(notes: readonly AtomicNote[]) {
 
   return {
     resolve,
+    // A title lookup must never use ID, body or prefix matches. Two notes
+    // with the same title deliberately have no single navigation target.
+    title: (value: string) => titles.get(normalize(value)) ?? undefined,
     incoming: (id: string): readonly AtomicNote[] => incoming.get(id) ?? [],
     outgoing: (id: string): readonly AtomicNote[] =>
       Array.from(outgoing.get(id)?.values() ?? [], (link) => link.note),
