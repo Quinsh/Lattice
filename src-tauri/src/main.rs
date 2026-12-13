@@ -248,8 +248,22 @@ fn main() {
             write_semantic_cache,
             clear_semantic_cache
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("Unable to start Lattice")
+        .run(|app, event| {
+            // Run Quit through the same close request as the title-bar button.
+            // Once the window is gone there is no work left to flush.
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+            {
+                if let Some(window) = app.get_webview_window("main") {
+                    if window.close().is_ok() {
+                        api.prevent_exit();
+                    }
+                }
+            }
+        });
 }
 
 #[cfg(test)]
