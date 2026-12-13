@@ -1,0 +1,60 @@
+import { parseWikilinks, type createWikilinkIndex } from "./engine/wikilinks.ts";
+import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
+import type { TextEdit } from "./writing.ts";
+
+export type LinkIndex = ReturnType<typeof createWikilinkIndex>;
+export type LinkRange = { from: number; to: number; caret: number; query: string };
+
+export function openLinkRange(value: string, start: number, end: number): LinkRange | undefined {
+  if (start !== end || start < 2 || value.length > 128 * 1024) return;
+  const before = value.slice(Math.max(0, start - 98), start);
+  const match = /\[\[([^\[\]\r\n|]{0,96})$/.exec(before);
+  if (!match) return;
+  const from = start - match[0].length;
+  const closed = value.startsWith("]]", start);
+  const to = closed ? start + 2 : start;
+  // Never consume an existing title or an alias to the right of the caret.
+  if (!closed && /^[^\[\]\n]*(?:\]\]|\|)/.test(value.slice(start))) return;
+  // Reuse the reader's parser to skip escaped examples, code and link text.
+  const probe = value.slice(0, from) + "[[Target]]" + value.slice(to);
+  if (!parseWikilinks(probe).some(link => link.start === from)) return;
+  return { from, to, caret: start, query: match[1] };
+}
+
+const fold = (text: string) => text.normalize("NFKC").trim().toLowerCase();
+
+export function matchingTitles(
+  notes: readonly AtomicNote[], layout: WorkspaceLayoutFile, ownId: string, query: string,
+) {
+  const term = fold(query);
+  const matches = [];
+  for (const note of notes) {
+    if (note.id === ownId || layout.notes[note.id]?.archivedAt) continue;
+    const title = (note.previewText || note.text).split(/\r?\n/, 1)[0].trim();
+    const key = fold(title);
+    const at = key.indexOf(term);
+    if (!key || at < 0) continue;
+    matches.push({
+      id: note.id, title, date: note.date,
+      detail: note.text.startsWith(title) ? note.text.slice(title.length, title.length + 94).trim() : "",
+      rank: key === term ? 0 : at === 0 ? 1 : 2,
+      order: layout.notes[note.id]?.captureOrder ?? 0,
+    });
+  }
+  return matches.sort((a, b) => a.rank - b.rank || b.order - a.order || a.id.localeCompare(b.id)).slice(0, 6);
+}
+
+export type LinkChoice = ReturnType<typeof matchingTitles>[number];
+
+export function completeLink(range: LinkRange, choice: LinkChoice, links: LinkIndex): TextEdit {
+  const { title, id } = choice;
+  // Prefer human-readable Markdown. If titles collide, target the unique
+  // document ID so the resulting link can never pick a different sibling.
+  const simple = title.length <= 96 && links.resolve(title)?.id === id &&
+    parseWikilinks("[[" + title + "]]")[0]?.target === title;
+  const alias = Array.from(title.slice(0, 144)).slice(0, 72).join("").replace(/[\[\]|*_~`<>\\]/g, "").trim();
+  const target = simple ? title : id + (alias ? "|" + alias : "");
+  const insert = "[[" + target + "]]";
+  const caret = range.from + insert.length;
+  return { from: range.from, to: range.to, insert, selection: [caret, caret] };
+}

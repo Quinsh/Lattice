@@ -588,3 +588,61 @@ it("allows text while a query stalls and rebuilds a coherent fallback after a fa
   await button("Workspace options").click();
   assert.match(await page.locator(".engine-meta").innerText(), /local-hybrid-v2/);
 });
+
+it("completes explicit local links, handles duplicate titles and keeps Escape and IME safe", async t => {
+  const files = {...sample, "2026-12-01@3":"# Markov chains\n\nAnother lecture"};
+  const {page, key, field, button, stored} = await open(t,{files, fallback:true});
+  await key("Meta+n");
+  const list = page.getByRole("listbox", {name:"Link to a note"});
+  await field.fill("See [[Mar");
+  await list.waitFor();
+  assert.equal(await list.getByRole("option").count(),2);
+  await key("Escape");
+  assert.ok(await field.isVisible());
+  assert.equal(await list.count(),0);
+  await field.fill("See [[Mark");
+  await list.waitFor();
+  await field.dispatchEvent("compositionstart", {data:"中"});
+  await field.dispatchEvent("keydown", {key:"Enter", keyCode:229, isComposing:true});
+  await field.dispatchEvent("compositionend", {data:"中"});
+  assert.equal(await field.inputValue(), "See [[Mark");
+  await field.fill("See [[Mar");
+  await key("ArrowDown");
+  assert.equal(await field.getAttribute("aria-activedescendant"),"link-choice-1");
+  await key("Enter");
+  assert.equal(await field.inputValue(), "See [[2026-12-01@2|Markov chains]]");
+  await key("Meta+e");
+  await button("Markov chains").click();
+  await page.getByRole("alertdialog").getByRole("button",{name:"Save note"}).click();
+  await page.getByRole("checkbox",{name:"Prove recurrence"}).waitFor();
+  assert.ok(Object.values(await stored()).includes("See [[2026-12-01@2|Markov chains]]"));
+});
+
+it("inserts title links by click as a single undoable edit and skips code", async t => {
+  const {page, key, field} = await open(t,{files:sample, fallback:true});
+  await key("Meta+n");
+  const list = page.getByRole("listbox", {name:"Link to a note"});
+  await field.fill("```\n[[Mar");
+  assert.equal(await list.count(),0);
+  await field.fill("Look at [[Res");
+  await list.getByRole("option").first().click();
+  assert.equal(await field.inputValue(),"Look at [[Research notes]]");
+  await key(process.platform === "darwin" ? "Meta+z" : "Control+z");
+  assert.equal(await field.inputValue(),"Look at [[Res");
+});
+
+it("keeps the link picker inside a short scrolled editor", async t => {
+  const {page, field, key} = await open(t,{files:sample, fallback:true});
+  await key("Meta+n");
+  await field.fill("One sentence.\n".repeat(90) + "See ");
+  await page.keyboard.type("[[");
+  const menu = page.getByRole("listbox", {name:"Link to a note"});
+  await menu.waitFor();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
+  const rect = await menu.boundingBox();
+  const source = await field.boundingBox();
+  assert.ok(rect && rect.y >= source.y && rect.y + rect.height <= source.y + source.height);
+  await page.keyboard.type("Res");
+  await key("Tab");
+  assert.match(await field.inputValue(), /\[\[Research notes\]\]$/);
+});

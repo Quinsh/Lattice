@@ -191,3 +191,41 @@
   color: #d9dff5;
   background: #aabaff14;
 }
+
+.paper {
+  position: relative;
+}
+.paper .link-completions {
+  position: absolute;
+  width: min(340px, calc(100% - 24px));
+  border: 1px solid #ffffff22;
+  border-radius: 11px;
+  background: #191a20;
+  box-shadow: 0 12px 30px #0006;
+  padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.paper .link-completions button {
+  width: 100%;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  font-size: 13px;
+  padding: 7px 10px;
+}
+.paper .link-completions button[aria-selected="true"] {
+  background: #b7c9ff1c;
+  color: #fafaff;
+}
+.link-completions svg { flex: none; color: #a9b7dc; }
+.link-completions span, .link-completions small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.link-completions span { flex: 1; }
+.link-completions small { color: #abaebd; font-size: 11px; }

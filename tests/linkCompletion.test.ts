@@ -1,0 +1,46 @@
+import { it } from "node:test";
+import assert from "node:assert/strict";
+import { createWikilinkIndex, parseWikilinks } from "../src/engine/wikilinks.ts";
+import { openLinkRange, matchingTitles, completeLink } from "../src/linkCompletion.ts";
+import { ensureCaptureOrders, emptyLayout } from "../src/layoutStore.ts";
+import { parse } from "../src/storage.ts";
+
+const notes = parse({
+  "2026-11-12@1": "# A walk in 臺北\n\nFilm",
+  "2026-11-12@2": "# 臺北\n\nHiking",
+  "2026-11-12@3": "# 서울\n\nCoffee",
+  "2026-11-12@4": "# 서울\n\nDance",
+  "2026-11-12@5": "Archive",
+});
+const {layout} = ensureCaptureOrders(notes, emptyLayout());
+layout.notes[notes[4].id].archivedAt = 10;
+const links = createWikilinkIndex(notes.slice(0,4));
+
+it("completes only an unescaped, open link in ordinary prose", () => {
+  const probe = (text: string) => openLinkRange(text, text.length, text.length);
+  assert.deepEqual(probe("A [[서울"), { from:2, to:6, caret:6, query:"서울" });
+  assert.deepEqual(openLinkRange("[[x]]", 3, 3), { from:0, to:5, caret:3, query:"x" });
+  assert.equal(openLinkRange("[[서울]]", 3,3), undefined);
+  assert.equal(openLinkRange("[[서울", 2, 3), undefined);
+  assert.equal(openLinkRange("`[[title`", 8, 8), undefined);
+  for (const text of ["\\[[note", "[[Title|alias", "[[closed]]", "    [[code", "```\n[[code", "[[line\nbreak"]) {
+    assert.equal(probe(text), undefined, text);
+  }
+});
+
+it("prioritizes exact and recent titles and excludes self and archive", () => {
+  assert.deepEqual(matchingTitles(notes, layout, "", "臺北").map(n => n.id), [notes[1].id,notes[0].id]);
+  assert.deepEqual(matchingTitles(notes, layout, notes[0].id, "").map(n => n.id),
+    [notes[3].id,notes[2].id,notes[1].id]);
+});
+
+it("inserts readable links and uses a unique ID with alias for duplicate titles", () => {
+  const range = openLinkRange("Go [[",5,5)!;
+  for (const choice of matchingTitles(notes, layout, "", "")) {
+    const change = completeLink(range, choice, links);
+    const [parsed] = parseWikilinks(change.insert);
+    assert.equal(links.resolve(parsed.target)?.id, choice.id);
+    if (choice.title === "서울") assert.equal(parsed.alias, "서울");
+    else assert.equal(change.insert, `[[${choice.title}]]`);
+  }
+});

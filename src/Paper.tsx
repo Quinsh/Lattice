@@ -2,7 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Archive, ChevronLeft, X } from "lucide-react";
 import type { DraftBackup, RecoveredDraft } from "./drafts";
-import type { createWikilinkIndex } from "./engine/wikilinks";
+import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types";
+import type { LinkIndex } from "./linkCompletion";
+import { useLinkCompletion } from "./useLinkCompletion";
 import { authoredText, editorText } from "./editorMarkdown";
 import { firstTask, toggleTask } from "./markdownTasks";
 import NotePreview from "./NotePreview";
@@ -19,7 +21,9 @@ type Props = {
   onArchive?: () => void;
   backup: DraftBackup;
   recovery?: RecoveredDraft;
-  links: ReturnType<typeof createWikilinkIndex>;
+  links: LinkIndex;
+  notes: readonly AtomicNote[];
+  layout: WorkspaceLayoutFile;
   navigate: (id: string) => void;
   back?: () => void;
   save: (body: string) => Promise<void>;
@@ -34,7 +38,7 @@ type Selection = {
 
 export default function Paper({
   spaceName, noteId, markdown, isNew, isPinned, onUnpin, onArchive,
-  backup, recovery, links, navigate, back, save, saveCopy, close,
+  backup, recovery, links, notes, layout, navigate, back, save, saveCopy, close,
 }: Props) {
   const [write, setWrite] = useState(isNew || !!recovery);
   const [draft, setDraft] = useState(recovery?.text ?? markdown);
@@ -50,6 +54,7 @@ export default function Paper({
   const staleBackup = useRef<HTMLDialogElement>(null);
   const leave = useRef<Action>(() => close(""));
   const field = useRef<HTMLTextAreaElement>(null);
+  const completion = useLinkCompletion(field, notes, layout, noteId, links);
   const mode = useRef<HTMLButtonElement>(null);
   const selection = useRef<Selection | null>(null);
   const previewScroll = useRef(0);
@@ -229,6 +234,7 @@ export default function Paper({
         ignoreCancel.current = ime;
         if (command && key === "s") e.preventDefault();
         if (ime || dialogOpen() || e.altKey) return;
+        if (!busy.current && completion.key(e)) return;
         const el = field.current;
         if (write && el && e.target === el && !e.shiftKey && !busy.current) {
           if (command && (key === "b" || key === "i")) {
@@ -314,10 +320,21 @@ export default function Paper({
           placeholder="Start writing…"
           spellCheck
           readOnly={saving}
-          onCompositionStart={() => { composing.current = true; }}
+          aria-autocomplete="list"
+          aria-controls={completion.popup ? "link-choices" : undefined}
+          aria-activedescendant={completion.activeId}
+          onBlur={completion.dismiss}
+          onPointerDown={completion.dismiss}
+          onCompositionStart={() => { composing.current = true; completion.dismiss(); }}
           onCompositionEnd={() => { composing.current = false; }}
-          onChange={e => edit(authoredText(markdown, e.target.value))}
+          onChange={e => {
+            edit(authoredText(markdown, e.currentTarget.value));
+            if (!composing.current && !(e.nativeEvent as InputEvent).isComposing) {
+              completion.update(e.currentTarget);
+            }
+          }}
         />
+        {write && completion.popup}
         {!write && (
           <NotePreview
             source={draft} noteId={noteId} links={links} saving={saving} scroll={previewScroll}

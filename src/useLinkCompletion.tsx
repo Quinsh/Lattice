@@ -1,0 +1,118 @@
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { FileText } from "lucide-react";
+import { completeLink, matchingTitles, openLinkRange, type LinkChoice, type LinkIndex, type LinkRange } from "./linkCompletion";
+import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types";
+import { applyEdit } from "./writing";
+
+type Menu = { range: LinkRange; matches: LinkChoice[]; active: number };
+
+// A textarea does not expose caret geometry. Mirror just the leading text
+// while a link is being completed and remove it immediately after measurement.
+function place(input: HTMLTextAreaElement, menu: HTMLElement) {
+  const metric = document.createElement("div");
+  const marker = document.createElement("span");
+  const style = getComputedStyle(input);
+  Object.assign(metric.style, {
+    position: "absolute", visibility: "hidden", pointerEvents: "none",
+    top: "0", left: "0", boxSizing: "border-box", width: input.clientWidth + "px",
+    font: style.font, letterSpacing: style.letterSpacing, padding: style.padding,
+    lineHeight: style.lineHeight, tabSize: style.tabSize, wordBreak: style.wordBreak,
+    whiteSpace: "pre-wrap", overflowWrap: "anywhere",
+  });
+  metric.textContent = input.value.slice(0, input.selectionStart);
+  marker.textContent = "\u200b";
+  metric.appendChild(marker);
+  input.before(metric);
+  const x = marker.offsetLeft - input.scrollLeft;
+  const y = marker.offsetTop - input.scrollTop;
+  metric.remove();
+  const line = parseFloat(style.lineHeight) || 24;
+  if (y < -line || y > input.clientHeight) return false;
+  const below = input.clientHeight - y - line;
+  const above = y > below && below < 200;
+  menu.style.maxHeight = Math.max(54, (above ? y : below) - 14) + "px";
+  menu.style.left = input.offsetLeft + Math.max(12, Math.min(x, input.clientWidth - menu.offsetWidth - 12)) + "px";
+  menu.style.top = input.offsetTop + y + (above ? -menu.offsetHeight - 5 : line + 5) + "px";
+  return true;
+}
+
+export function useLinkCompletion(
+  field: RefObject<HTMLTextAreaElement | null>, notes: readonly AtomicNote[],
+  layout: WorkspaceLayoutFile, ownId: string, links: LinkIndex,
+) {
+  const [menu, setMenu] = useState<Menu>();
+  const panel = useRef<HTMLDivElement>(null);
+  const dismiss = () => setMenu(undefined);
+
+  function update(input: HTMLTextAreaElement) {
+    const range = openLinkRange(input.value, input.selectionStart, input.selectionEnd);
+    if (!range) return dismiss();
+    const matches = matchingTitles(notes, layout, ownId, range.query);
+    if (!matches.length) return dismiss();
+    setMenu({ range, matches, active: 0 });
+  }
+
+  function choose(choice: LinkChoice) {
+    const el = field.current;
+    dismiss();
+    if (!el || !menu || el.selectionStart !== menu.range.caret) return;
+    const range = openLinkRange(el.value, el.selectionStart, el.selectionEnd);
+    if (!range || range.query !== menu.range.query || range.from !== menu.range.from) return;
+    applyEdit(el, completeLink(range, choice, links));
+  }
+
+  function key(event: KeyboardEvent): boolean {
+    if (!menu || event.target !== field.current) return false;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
+    const { active, matches } = menu;
+    switch (event.key) {
+      case "ArrowUp":
+      case "ArrowDown":
+        setMenu({ ...menu, active: (active + (event.key === "ArrowUp" ? -1 : 1) + matches.length) % matches.length });
+        break;
+      case "Tab":
+      case "Enter":
+        if (!event.repeat) choose(matches[active]);
+        break;
+      case "Escape": dismiss(); break;
+      default:
+        if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) dismiss();
+        return false;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
+
+  useLayoutEffect(() => {
+    const el = field.current, popup = panel.current;
+    if (!el || !popup || !menu) return;
+    place(el, popup);
+    (popup.children[menu.active] as HTMLElement)?.scrollIntoView({ block: "nearest" });
+    // Native typing can scroll the field after the input event. Follow the
+    // caret until it leaves the visible editing area.
+    const resize = () => { if (!place(el, popup)) dismiss(); };
+    window.addEventListener("resize", resize);
+    el.addEventListener("scroll", resize);
+    return () => {
+      window.removeEventListener("resize", resize);
+      el.removeEventListener("scroll", resize);
+    };
+  }, [menu, field]);
+
+  const popup = menu && (
+    <div className="link-completions" id="link-choices" ref={panel} role="listbox" aria-label="Link to a note">
+      {menu.matches.map((choice, index) => (
+        <button key={choice.id} type="button" tabIndex={-1} role="option"
+          id={"link-choice-" + index} aria-selected={index === menu.active}
+          onMouseDown={event => event.preventDefault()}
+          onClick={() => choose(choice)}>
+          <FileText size={14} aria-hidden="true" />
+          <span>{choice.title}<small>{choice.detail || choice.date}</small></span>
+          {index === menu.active && <kbd aria-hidden="true">↵</kbd>}
+        </button>
+      ))}
+    </div>
+  );
+  return { update, key, dismiss, popup, activeId: menu && "link-choice-" + menu.active };
+}

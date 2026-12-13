@@ -842,6 +842,8 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
             backup={backup}
             recovery={recovery}
             links={links}
+            notes={all}
+            layout={layout}
             onArchive={!activeNote || readOnlyLayout || layoutError ? undefined : () => {
               cancelAutoPlace();
               session.archive(selected, true);
