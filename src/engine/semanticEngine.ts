@@ -17,6 +17,7 @@ import type {
   LinkEvidence,
   PhysicsSpacingSettings,
   PinCandidates,
+  PinMatch,
   Point,
   SemanticCacheFile,
   SemanticEdge,
@@ -157,6 +158,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
   private cacheModelRevision: string;
   private pendingInitialCache: SemanticCacheFile | null = null;
   private pendingCount = 0;
+  private settledLayout?: string;
   private spacing: PhysicsSpacingSettings = {
     nodeDistance: 1,
     kingDistance: 1,
@@ -208,6 +210,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
   loadCache(cache: SemanticCacheFile | null): void {
     this.cache.clear();
+    this.settledLayout = undefined;
     if (!cache || cache.version !== 1 || cache.dimension !== EMBEDDING_DIMENSION) {
       this.pendingInitialCache = null;
       return;
@@ -223,6 +226,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
     this.pendingInitialCache = null;
     this.cacheModelRevision = activeRev;
+    this.settledLayout = cache.settledLayout;
     for (const [id, entry] of Object.entries(cache.entries)) {
       if (
         entry &&
@@ -243,18 +247,25 @@ export class LatticeSemanticEngine implements SemanticEngine {
   }
 
   exportCache(): SemanticCacheFile {
+    return this.snapshotCache(true);
+  }
+
+  // Queueing a disk write only needs a snapshot of the mutable entry fields.
+  // Embedding vectors are immutable and replaced wholesale on edits.
+  snapshotCache(copyVectors = false): SemanticCacheFile {
     const entries: Record<string, CachedEmbeddingEntry> = {};
     for (const [id, entry] of this.cache.entries()) {
       entries[id] = {
         contentHash: entry.contentHash,
-        vector: entry.vector.slice(),
+        vector: copyVectors ? entry.vector.slice() : entry.vector,
         autoPosition: entry.autoPosition ? { ...entry.autoPosition } : undefined,
         updatedAt: entry.updatedAt,
       };
     }
     return {
       version: 1,
-      modelRevision: this.getActiveModelRevision(),
+      modelRevision: this.cacheModelRevision,
+      settledLayout: this.settledLayout,
       dimension: EMBEDDING_DIMENSION,
       entries,
     };
@@ -366,15 +377,24 @@ export class LatticeSemanticEngine implements SemanticEngine {
     }
   }
 
-  updateAutoPositions(positions: Record<string, { x: number; y: number }>): void {
+  private layoutSignature(layout?: WorkspaceLayoutFile): string {
+    const rows = [...this.cache.keys()].sort().map((id) => {
+      const rec = layout?.notes[id];
+      return [id, this.cache.get(id)!.contentHash, rec?.captureOrder,
+        rec?.pinned ? [rec.x, rec.y] : null];
+    });
+    return hashContent(JSON.stringify([this.spacing.nodeDistance, rows]));
+  }
+
+  updateAutoPositions(positions: Record<string, Point>, layout?: WorkspaceLayoutFile): void {
     for (const [id, pos] of Object.entries(positions)) {
       const entry = this.cache.get(id);
-      if (entry) {
-        entry.autoPosition = {
-          x: pos.x,
-          y: pos.y,
-        };
+      if (entry && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+        entry.autoPosition = { x: pos.x, y: pos.y };
       }
+    }
+    if (this.config.deferLayout && layout) {
+      this.settledLayout = this.layoutSignature(layout);
     }
   }
 
@@ -388,7 +408,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       rawCosine: number,
       evidence: LinkEvidence,
     ) => void,
-    pinCandidates?: PinCandidates,
+    pinCandidates?: Map<string, PinMatch[]>,
   ): void {
     const n = groupNotes.length;
     if (n < 2) return;
@@ -535,7 +555,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     return this.scoreSpace(kingNotes);
   }
 
-  private scoreSpace(notes: AtomicNote[], pinCandidates?: PinCandidates): SemanticEdge[] {
+  private scoreSpace(notes: AtomicNote[], pinCandidates?: Map<string, PinMatch[]>): SemanticEdge[] {
     const threshold = this.getThreshold();
     const edgesMap = new Map<string, SemanticEdge>();
 
@@ -584,6 +604,9 @@ export class LatticeSemanticEngine implements SemanticEngine {
   ): Promise<SemanticGraphResult> {
     await this.ensureEmbedderReady();
 
+    const priorSettled = this.config.deferLayout && this.settledLayout !== undefined &&
+      this.settledLayout === this.layoutSignature(layout);
+
     // 1. Incremental embeddings by content hash
     const inputs = new Map<string, { text: string; hash: string }>();
     const missingIds: string[] = [];
@@ -607,9 +630,11 @@ export class LatticeSemanticEngine implements SemanticEngine {
     }
 
     // Reconcile deleted note IDs
+    let removed = false;
     for (const cachedId of [...this.cache.keys()]) {
       if (!noteIdSet.has(cachedId)) {
         this.cache.delete(cachedId);
+        removed = true;
       }
     }
 
@@ -634,6 +659,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       }
     }
 
+    const edited = new Set(missingIds);
     // Enrich notes with layout captureOrder / pinned metadata
     const workingNotes: AtomicNote[] = notes.map((note) => {
       const rec = layout?.notes[note.id];
@@ -642,11 +668,15 @@ export class LatticeSemanticEngine implements SemanticEngine {
         captureOrder: note.captureOrder ?? rec?.captureOrder,
         pinned: Boolean(rec?.pinned ?? note.pinned),
         embeddingPending: false,
+        ...(this.config.deferLayout ? {
+          layoutChanged: !priorSettled || removed || edited.has(note.id) ||
+            (!rec?.pinned && !this.cache.get(note.id)?.autoPosition),
+        } : {}),
       };
     });
 
     // Each engine instance owns exactly one Space, regardless of capture dates.
-    const pinCandidates: PinCandidates = new Map();
+    const pinCandidates = new Map<string, PinMatch[]>();
     const edges = this.scoreSpace(workingNotes, pinCandidates);
 
     // 2. Connected components -> emergent TopicClusters (size >= 2)
@@ -703,12 +733,64 @@ export class LatticeSemanticEngine implements SemanticEngine {
       componentMeta.push({ id: clusterId, color, memberIds: comp });
     }
 
-    // 3. 2D physics settlement for this Space
-    const noteMap = new Map<string, AtomicNote>(
-      workingNotes.map((n) => [n.id, n]),
-    );
-    const settledPositions = new Map<string, Point>();
+    // The app lays out once with measured DOM sizes. Headless callers still
+    // receive fully settled positions based on estimated card dimensions.
+    const positions = this.positionNotes(workingNotes, layout, edges, pinCandidates, activeIdsHint);
+    const finalNodes: AtomicNote[] = workingNotes.map((note) => ({
+      ...note,
+      clusterId: clusterIdByNote.get(note.id),
+      position: positions.get(note.id),
+    }));
 
+    const finalNodeById = new Map(finalNodes.map((n) => [n.id, n]));
+
+    // 4. Compute TopicCluster centroids and labels
+    const clustersResult: TopicCluster[] = componentMeta.map((meta) => {
+      const members = meta.memberIds
+        .map((id) => finalNodeById.get(id)!)
+        .filter(Boolean);
+      const memberSet = new Set(meta.memberIds);
+      const compEdges = edges.filter(
+        (e) => memberSet.has(e.source) && memberSet.has(e.target),
+      );
+
+      let cx = 0;
+      let cy = 0;
+      for (const m of members) {
+        cx += m.position?.x ?? 0;
+        cy += m.position?.y ?? 0;
+      }
+      const count = Math.max(1, members.length);
+
+      return {
+        id: meta.id,
+        label: deriveClusterLabel(members, compEdges),
+        color: meta.color,
+        centroid: {
+          x: Math.round((cx / count) * 100) / 100,
+          y: Math.round((cy / count) * 100) / 100,
+        },
+        size: members.length,
+      };
+    });
+
+    return {
+      nodes: finalNodes,
+      pinCandidates,
+      edges,
+      clusters: clustersResult,
+      modelRevision: this.getActiveModelRevision(),
+      backend: this.getBackend(),
+    };
+  }
+
+  private positionNotes(
+    workingNotes: AtomicNote[],
+    layout: WorkspaceLayoutFile | undefined,
+    edges: SemanticEdge[],
+    pinCandidates: PinCandidates,
+    activeIdsHint?: Set<string>,
+  ): Map<string, Point> {
     // First determine known coordinates (pinned / layout / cached / input position)
     const knownCoords = new Map<string, { x: number; y: number }>();
     for (const note of workingNotes) {
@@ -731,11 +813,16 @@ export class LatticeSemanticEngine implements SemanticEngine {
       }
     }
 
+    if (this.config.deferLayout) return knownCoords;
+    const noteMap = new Map<string, AtomicNote>(
+      workingNotes.map((n) => [n.id, n]),
+    );
+    const settledPositions = new Map<string, Point>();
+
     // Seed new notes near attraction-weighted centroid of placed neighbors, or open space
     let spiralIdx = 0;
     const physicsNodes: PhysicsCardNode[] = workingNotes.map((note) => {
       const rec = layout?.notes[note.id];
-      const cached = this.cache.get(note.id);
       const isPinned = Boolean(rec?.pinned ?? note.pinned);
       const dims = estimateCardDimensions(note.previewText || note.text);
 
@@ -828,55 +915,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       }
     }
 
-    const finalNodes: AtomicNote[] = workingNotes.map((note) => ({
-      ...note,
-      clusterId: clusterIdByNote.get(note.id),
-      position: settledPositions.get(note.id) ?? note.position ?? {
-        x: 0,
-        y: 0,
-      },
-    }));
-
-    const finalNodeById = new Map(finalNodes.map((n) => [n.id, n]));
-
-    // 4. Compute TopicCluster centroids and labels
-    const clustersResult: TopicCluster[] = componentMeta.map((meta) => {
-      const members = meta.memberIds
-        .map((id) => finalNodeById.get(id)!)
-        .filter(Boolean);
-      const memberSet = new Set(meta.memberIds);
-      const compEdges = edges.filter(
-        (e) => memberSet.has(e.source) && memberSet.has(e.target),
-      );
-
-      let cx = 0;
-      let cy = 0;
-      for (const m of members) {
-        cx += m.position?.x ?? 0;
-        cy += m.position?.y ?? 0;
-      }
-      const count = Math.max(1, members.length);
-
-      return {
-        id: meta.id,
-        label: deriveClusterLabel(members, compEdges),
-        color: meta.color,
-        centroid: {
-          x: Math.round((cx / count) * 100) / 100,
-          y: Math.round((cy / count) * 100) / 100,
-        },
-        size: members.length,
-      };
-    });
-
-    return {
-      nodes: finalNodes,
-      pinCandidates,
-      edges,
-      clusters: clustersResult,
-      modelRevision: this.getActiveModelRevision(),
-      backend: this.getBackend(),
-    };
+    return settledPositions;
   }
 }
 

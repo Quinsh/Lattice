@@ -30,6 +30,8 @@ export interface AtomicNote {
   pinned?: boolean;
   captureOrder?: number;
   embeddingPending?: boolean;
+  /** Measured layout must account for an edit or unfinished settlement. */
+  layoutChanged?: boolean;
 }
 
 export interface SemanticEdge {
@@ -77,6 +79,8 @@ export interface SemanticCacheFile {
   modelRevision: string;
   dimension: number;
   entries: Record<string, CachedEmbeddingEntry>;
+  /** Last complete measured geometry, including the authored pins it followed. */
+  settledLayout?: string;
 }
 
 export type EmbeddingModelId =
@@ -89,11 +93,16 @@ export interface SemanticEngineConfig {
   similarityThreshold?: number;
   maxNominationsPerNote: number;
   enableContextRules: boolean;
+  /** Let the rendered Space own placement using measured card sizes. */
+  deferLayout?: boolean;
 }
 
 // All qualifying matches at full precision, indexed by note before graph nomination.
 // Only held for the current Space, never part of the embedding cache.
-export type PinCandidates = Map<string, { id: string; similarity: number; rawCosine: number }[]>;
+export type PinMatch = { id: string; similarity: number; rawCosine: number };
+export interface PinCandidates {
+  get(id: string, pins?: ReadonlyMap<string, unknown>): PinMatch[] | undefined;
+}
 
 export interface SemanticGraphResult {
   pinCandidates?: PinCandidates;
