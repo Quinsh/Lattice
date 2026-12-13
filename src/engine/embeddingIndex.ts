@@ -61,6 +61,14 @@ export function restoreIndex(
   return { index: { ...previous, entries }, edited: new Set<string>(), removed: false };
 }
 
+export type IncompleteIndex = { revision: string; vectors: Map<string, number[]> };
+
+type IndexJob = {
+  prior?: IncompleteIndex;
+  begin: (stage: IncompleteIndex) => void;
+  progress: (done: number, total: number) => void;
+};
+
 // All asynchronous work happens on a private snapshot. A failed, cancelled
 // or superseded rebuild must not leave half an index visible to search.
 export async function stageIndex(
@@ -69,6 +77,7 @@ export async function stageIndex(
   embedder: WebWorkerEmbedder,
   force: boolean,
   signal?: AbortSignal,
+  job?: IndexJob,
 ) {
   signal?.throwIfAborted();
   await embedder.ensureInitialized();
@@ -83,17 +92,34 @@ export async function stageIndex(
   for (let attempt = 0; attempt < 2; attempt++) {
     const revision = embedder.activeModelRevision;
     const edited = new Set<string>();
-    const missing = new Map<string, number>();
+    const missing = new Set<string>();
     for (const { id, text, hash } of inputs) {
       if (previous.revision !== revision || previous.entries.get(id)?.contentHash !== hash) {
         edited.add(id);
       }
-      if ((force || edited.has(id)) && !missing.has(text)) missing.set(text, missing.size);
+      if (force || edited.has(id)) missing.add(text);
     }
-    const vectors = missing.size ? await embedder.embedBatch([...missing.keys()], signal) : [];
+    // A burst of edits should not repeatedly embed the first N documents.
+    // Reuse only completed rows of this engine's immediately preceding job.
+    const vectors = new Map<string, number[]>();
+    const todo: string[] = [];
+    for (const text of missing) {
+      const ready = !force && job?.prior?.revision === revision && job.prior.vectors.get(text);
+      if (ready) vectors.set(text, ready);
+      else todo.push(text);
+    }
+    job?.begin({ revision, vectors });
+    if (missing.size) job?.progress(vectors.size, missing.size);
+    if (todo.length) {
+      await embedder.embedBatch(todo, signal, (i, vector) => {
+        if (embedder.activeModelRevision !== revision || signal?.aborted) return;
+        vectors.set(todo[i], vector);
+        job?.progress(vectors.size, missing.size);
+      });
+    }
     signal?.throwIfAborted();
     if (embedder.activeModelRevision !== revision) continue;
-    if (vectors.length !== missing.size) throw new Error("Incomplete local embedding index");
+    if (vectors.size !== missing.size) throw new Error("Incomplete local embedding index");
 
     const entries = new Map<string, CachedEmbeddingEntry>();
     const now = Date.now();
@@ -104,7 +130,7 @@ export async function stageIndex(
       } else {
         entries.set(id, {
           contentHash: hash,
-          vector: vectors[missing.get(text)!],
+          vector: vectors.get(text)!,
           autoPosition: prior?.autoPosition,
           updatedAt: now,
         });

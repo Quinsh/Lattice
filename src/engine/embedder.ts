@@ -889,7 +889,11 @@ export class LocalHybridEmbedder {
     return this.embedSync(text);
   }
 
-  async embedBatch(texts: string[], signal?: AbortSignal): Promise<number[][]> {
+  async embedBatch(
+    texts: string[],
+    signal?: AbortSignal,
+    onVector?: (i: number, vector: number[]) => void,
+  ): Promise<number[][]> {
     const vectors = [];
     for (let i = 0; i < texts.length; i++) {
       if (i && i % 128 === 0 && typeof window !== "undefined") {
@@ -897,6 +901,7 @@ export class LocalHybridEmbedder {
       }
       signal?.throwIfAborted();
       vectors.push(this.embedSync(texts[i]));
+      onVector?.(i, vectors[i]);
     }
     return vectors;
   }
@@ -1000,26 +1005,31 @@ export class WebWorkerEmbedder {
     return vector;
   }
 
-  async embedBatch(texts: string[], signal?: AbortSignal): Promise<number[][]> {
+  async embedBatch(
+    texts: string[],
+    signal?: AbortSignal,
+    onVector?: (i: number, vector: number[]) => void,
+  ): Promise<number[][]> {
     if (!texts.length) return [];
-    if (!(await this.ensureInitialized())) return this.fallback.embedBatch(texts, signal);
+    if (!(await this.ensureInitialized())) return this.fallback.embedBatch(texts, signal, onVector);
 
-    try {
-      // The q8 model pads a batch to its longest entry and its dynamic
-      // quantization can depend on the other rows. Single inputs give stable
-      // incremental vectors and let a new search or Space interrupt the queue.
-      const vectors: number[][] = [];
-      for (const text of texts) {
-        signal?.throwIfAborted();
-        const [vector] = await this.requestVectors([text], signal);
-        vectors.push(vector);
-      }
-      return vectors;
-    } catch {
+    // The q8 model pads a batch to its longest entry and its dynamic
+    // quantization can depend on the other rows. Single inputs give stable
+    // incremental vectors and let a new search or Space interrupt the queue.
+    const vectors: number[][] = [];
+    for (let i = 0; i < texts.length; i++) {
       signal?.throwIfAborted();
-      this.terminate();
-      return this.fallback.embedBatch(texts, signal);
+      try {
+        const [vector] = await this.requestVectors([texts[i]], signal);
+        vectors.push(vector);
+      } catch {
+        signal?.throwIfAborted();
+        this.terminate();
+        return this.fallback.embedBatch(texts, signal, onVector);
+      }
+      onVector?.(i, vectors[i]);
     }
+    return vectors;
   }
 
   async embedQuery(text: string, signal?: AbortSignal): Promise<number[]> {

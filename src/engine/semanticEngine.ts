@@ -11,7 +11,7 @@ import {
   WebWorkerEmbedder,
 } from "./embedder.ts";
 import { rankByRelevance } from "./lexicalSearch.ts";
-import { readIndex, restoreIndex, stageIndex, type EmbeddingIndex } from "./embeddingIndex.ts";
+import { readIndex, restoreIndex, stageIndex, type EmbeddingIndex, type IncompleteIndex } from "./embeddingIndex.ts";
 import { settleSpace2D, type PhysicsCardNode } from "./physics2d.ts";
 import type {
   AtomicNote,
@@ -165,6 +165,8 @@ export class LatticeSemanticEngine implements SemanticEngine {
   }
 
   private pendingCount = 0;
+  private incomplete?: IncompleteIndex;
+  onProgress?: (completed: number, total: number) => void;
   private spacing: PhysicsSpacingSettings = {
     nodeDistance: 1,
     kingDistance: 1,
@@ -193,6 +195,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
   loadCache(cache: SemanticCacheFile | null): void {
     this.generation++;
+    this.incomplete = undefined;
     this.index = readIndex(cache, this.embedder.activeModelRevision);
   }
 
@@ -526,7 +529,15 @@ export class LatticeSemanticEngine implements SemanticEngine {
       this.index.settledLayout === this.layoutSignature(layout);
     if (!restored) this.pendingCount += notes.length;
     const { index, edited, removed } = restored ?? await stageIndex(
-      notes, this.index, this.embedder, force, signal,
+      notes, this.index, this.embedder, force, signal, {
+        prior: this.incomplete,
+        begin: (stage) => {
+          if (generation === this.generation) this.incomplete = stage;
+        },
+        progress: (done, total) => {
+          if (generation === this.generation && !signal?.aborted) this.onProgress?.(done, total);
+        },
+      },
     ).finally(() => { this.pendingCount -= notes.length; });
     signal?.throwIfAborted();
 
@@ -652,6 +663,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       });
       if (force || removed || edited.size || moved || this.index.revision !== index.revision) this.version++;
       this.index = index;
+      this.incomplete = undefined;
     }
     return {
       nodes: finalNodes,

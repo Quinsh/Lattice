@@ -235,3 +235,33 @@ it("does not request disk rewrites for unchanged warm positions or unchanged ind
   await restored.rebuildCache(notes, layout);
   assert.equal(restored.cacheVersion, 2);
 });
+
+it("resumes completed rows on rapid edits without publishing partial data or remembering queries", async (t) => {
+  const { engine, next, resolve, requests } = controlledWorker(t);
+  const events: number[][] = [];
+  engine.onProgress = (done, total) => { events.push([done, total]); };
+  const controller = new AbortController();
+  const opening = engine.processNotes(notes, undefined, controller.signal);
+  resolve(await next());
+  const old = await next();
+  controller.abort();
+  await assert.rejects(opening, { name: "AbortError" });
+  assert.deepEqual(engine.exportCache().entries, {});
+  const edited = [notes[0], note("b", "Fresh edit")];
+  const newest = engine.processNotes(edited);
+  const request = await next();
+  assert.deepEqual(request.texts, ["Fresh edit"]);
+  resolve(request);
+  await newest;
+  resolve(old);
+  assert.deepEqual(events, [[0, 2], [1, 2], [1, 2], [2, 2]]);
+  const query = engine.searchNotes("Upcoming thought", edited);
+  resolve(await next());
+  await query;
+  const capture = engine.processNotes([...edited, note("c", "Upcoming thought")]);
+  const input = await next();
+  assert.deepEqual(input.texts, ["Upcoming thought"]);
+  resolve(input);
+  await capture;
+  assert.equal(requests.length, 0);
+});
