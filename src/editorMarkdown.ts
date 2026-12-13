@@ -67,6 +67,9 @@ export function previewWikilinks(source: string) {
 /** Attach source coordinates to GFM's own checkboxes. No raw HTML is parsed. */
 export function enhancePreview(source: string, highlight?: string, links = indexLinks(source)) {
   function visit(node: Element, item?: number) {
+    if (node.position && /^(?:p|li|pre|h[1-6]|tr)$/.test(node.tagName)) {
+      node.properties["data-source-block"] = node.position.start.offset;
+    }
     if (node.tagName === "code" || node.tagName === "pre" || node.tagName === "a") return;
     if (node.tagName === "li") item = node.position?.start.offset;
     if (node.tagName === "input" && node.properties.type === "checkbox" && item !== undefined) {

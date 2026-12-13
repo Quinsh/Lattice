@@ -8,7 +8,7 @@ import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types";
 import type { LinkIndex } from "./linkCompletion";
 import { useLinkCompletion } from "./useLinkCompletion";
 import { authoredText, editorText } from "./lineEndings";
-import { textRange } from "./textRange";
+import { readingCaret, revealReading } from "./readingPosition";
 import { firstTask, footerTask, toggleTask } from "./markdownTasks";
 import NotePreview from "./NotePreview";
 import { applyEdit, emphasis, listReturn } from "./writing";
@@ -41,32 +41,6 @@ type Selection = {
   start: number; end: number; direction: "forward" | "backward" | "none"; top: number;
 };
 
-function revealMatch(field: HTMLTextAreaElement, query: string, renderedStart?: number) {
-  const from = renderedStart ?? 0;
-  const hit = textRange(field.value.slice(from), query);
-  // For a phrase interrupted by markup, leave a caret at the first word.
-  // Selecting half a formatting delimiter would damage the Markdown on type.
-  if (!hit && renderedStart === undefined) return;
-  const exact = hit && (renderedStart === undefined || hit.start === 0);
-  const start = exact ? from + hit.start : from;
-  const end = exact ? from + hit.end : from;
-  field.setSelectionRange(start, end);
-  if (field.scrollHeight <= field.clientHeight) return;
-  // Textareas don't expose selection geometry. Measure the wrapped prefix
-  // in a temporary copy without touching the editor's value or undo stack.
-  const probe = field.cloneNode(false) as HTMLTextAreaElement;
-  Object.assign(probe.style, {
-    position: "absolute", visibility: "hidden", overflow: "hidden",
-    width: field.clientWidth + "px", height: "0",
-  });
-  probe.value = field.value.slice(0, end);
-  field.after(probe);
-  const style = getComputedStyle(probe);
-  const center = probe.scrollHeight - parseFloat(style.paddingBottom) - parseFloat(style.lineHeight) / 2;
-  probe.remove();
-  field.scrollTop = center - field.clientHeight / 2;
-}
-
 export default function Paper({
   spaceName, markdown, isNew, isPinned, onUnpin, onArchive,
   dir, folderIdentity, recovery, links, notes, layout, reading, navigate, back, forward, save, saveCopy, close,
@@ -94,7 +68,7 @@ export default function Paper({
   const leave = useRef<Action>(() => close(""));
   const field = useRef<HTMLTextAreaElement>(null);
   const completion = useLinkCompletion(field, notes, layout, noteId, links);
-  const mode = useRef<HTMLButtonElement>(null);
+  const caret = useRef<number | undefined>(undefined);
   const selection = useRef<Selection | null>(null);
   const previewChecks = useRef<{ at: number; insert: string }[]>([]);
   const preview = useRef<HTMLElement>(null);
@@ -150,7 +124,7 @@ export default function Paper({
 
   useLayoutEffect(() => {
     if (!write) {
-      mode.current?.focus({ preventScroll: true });
+      preview.current?.focus({ preventScroll: true });
       // Measure only after the dialog is shown. Follow a literal match on
       // entry, and an explicit reading position on subsequent visits.
       const article = preview.current;
@@ -170,7 +144,7 @@ export default function Paper({
       const { start, end, direction, top } = selection.current;
       el.setSelectionRange(start, end, direction);
       el.scrollTop = top;
-    } else if (highlight) revealMatch(el, highlight, matchFrom.current);
+    } else revealReading(el, caret.current, highlight, matchFrom.current);
   }, [write]);
 
   // Disabling a focused action during a write, or removing Let float, can
@@ -180,7 +154,7 @@ export default function Paper({
     if (!dialog?.open || composing.current || dialogOpen()) return;
     const active = document.activeElement;
     if (active && active !== document.body && active !== dialog) return;
-    (write ? field.current : saving ? preview.current : mode.current)?.focus({ preventScroll: true });
+    (write ? field.current : preview.current)?.focus({ preventScroll: true });
   }, [saving, isPinned, write]);
 
   useEffect(() => {
@@ -201,8 +175,10 @@ export default function Paper({
         start: el.selectionStart, end: el.selectionEnd,
         direction: el.selectionDirection, top: el.scrollTop,
       };
+    } else if (preview.current) {
+      previewScroll.current = currentScroll();
+      if (!selection.current) caret.current = readingCaret(preview.current, draft);
     }
-    if (!write) previewScroll.current = currentScroll();
     setWrite(!write);
   }
 
@@ -233,7 +209,7 @@ export default function Paper({
   function keepWriting() {
     discard.current?.close();
     if (write) field.current?.focus();
-    else mode.current?.focus();
+    else preview.current?.focus({ preventScroll: true });
   }
 
   function edit(next: string) {
@@ -406,7 +382,7 @@ export default function Paper({
               </button>
             )}
             <button
-              ref={mode} disabled={saving}
+              disabled={saving}
               title={write ? "Preview (⌘E)" : "Edit Markdown (⌘E)"}
               aria-keyshortcuts="Meta+e Control+e"
               onClick={toggleMode}

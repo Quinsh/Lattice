@@ -207,3 +207,31 @@ it("follows visible tail phrases across Unicode, line breaks, emphasis and alias
     await field.waitFor({ state: "detached" });
   }
 });
+
+it("opens a long reader ready for Page Down and carries the reading position into the first edit", async t => {
+  const paragraphs = Array.from({ length: 80 }, (_, i) => "Field report " + (i + 1) + " with notes from the walk.");
+  const body = paragraphs.join("\r\n\r\n");
+  const { page, card, key, field } = await open(t, { [first]: body });
+  await card.click();
+  const preview = page.locator(".paper-text");
+  assert.equal(await preview.evaluate(el => document.activeElement === el), true);
+  await key("PageDown");
+  await page.waitForFunction(() => document.querySelector(".paper-text").scrollTop > 100);
+  await key("Space");
+  assert.equal(await field.isVisible(), false);
+  await preview.getByText(paragraphs[52]).evaluate(el => el.scrollIntoView({ block: "center" }));
+  await key("Meta+e");
+  const position = await field.evaluate(el => ({
+    paragraph: el.value.slice(0, el.selectionStart).split("\n\n").length,
+    scrolled: el.scrollTop > 0, collapsed: el.selectionStart === el.selectionEnd,
+  }));
+  assert.ok(Math.abs(position.paragraph - 53) <= 2, JSON.stringify(position));
+  assert.ok(position.collapsed && position.scrolled);
+  await key("Escape");
+  await card.click();
+  await preview.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await key("Meta+e");
+  await field.waitFor();
+  assert.ok(await field.evaluate(el => el.selectionStart === el.value.length &&
+    el.scrollHeight - el.clientHeight - el.scrollTop < 3));
+});
