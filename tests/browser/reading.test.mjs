@@ -219,9 +219,18 @@ it("opens a long reader ready for Page Down and carries the reading position int
   await card.click();
   const preview = page.locator(".paper-text");
   assert.equal(await preview.evaluate(el => document.activeElement === el), true);
-  await key("PageDown");
-  await page.waitForFunction(() => document.querySelector(".paper-text").scrollTop > 100);
-  await key("Space");
+  // These keys start asynchronous browser scrolls, even with Reduce Motion.
+  // Finish each one before centering the paragraph used in the next assertion.
+  for (const scrollKey of ["PageDown", "Space"]) {
+    const start = await preview.evaluate(el => {
+      window.readerScrollDone = false;
+      el.addEventListener("scrollend", () => { window.readerScrollDone = true; }, { once:true });
+      return el.scrollTop;
+    });
+    await key(scrollKey);
+    await page.waitForFunction(() => window.readerScrollDone);
+    assert((await preview.evaluate(el => el.scrollTop)) - start > 100);
+  }
   assert.equal(await field.isVisible(), false);
   await preview.getByText(paragraphs[52]).evaluate(el => el.scrollIntoView({ block: "center" }));
   await key("Meta+e");
