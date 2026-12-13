@@ -29,6 +29,8 @@ export interface KingAutoPlaceConfig {
 
 export interface PhysicsOptions {
   pinCandidates?: PinCandidates;
+  /** Already resolved against exactly this graph and its current pins. */
+  pinWinners?: PinWinners;
   mode?: "instant" | "space";
   gap?: number;
   extraSpace?: number;
@@ -552,31 +554,31 @@ function polish(nodes: PhysicsCardNode[], canMove: boolean[], gap: number, kings
   separateRemaining(nodes, canMove, gap);
 }
 
-type PinPull = { pin: PhysicsCardNode; score: number; cosine: number };
+type PinPull = { pinId: string; score: number; cosine: number };
+export type PinWinners = ReadonlyMap<string, PinPull>;
 
 // Select exactly one live pin per floating card. Position and nomination
 // order have no influence, even when the top two scores are nearly equal.
-function buildPinPulls(
-  nodes: PhysicsCardNode[],
+export function resolvePinGravity(
+  nodes: readonly Pick<PhysicsCardNode, "id" | "pinned">[],
   edges: PhysicsEdge[],
   candidates?: PinCandidates,
-): Map<string, PinPull> {
+  previous?: PinWinners,
+): { winners: PinWinners; changedFollowers: Set<string> } {
   const pulls = new Map<string, PinPull>();
   const pins = new Map(nodes.filter(n => n.pinned).map(n => [n.id, n]));
-  if (!pins.size) return pulls;
 
   function consider(id: string, pinId: string, score: number, cosine: number) {
-    const pin = pins.get(pinId);
-    if (!pin || pins.has(id)) return;
+    if (!pins.has(pinId) || pins.has(id)) return;
     const best = pulls.get(id);
     if (!best || score > best.score ||
         (score === best.score && (cosine > best.cosine ||
-          (cosine === best.cosine && pinId < best.pin.id)))) {
-      pulls.set(id, { pin, score, cosine });
+          (cosine === best.cosine && pinId < best.pinId)))) {
+      pulls.set(id, { pinId, score, cosine });
     }
   }
 
-  if (candidates) {
+  if (pins.size && candidates) {
     for (const note of nodes) {
       if (note.pinned) continue;
       // Lists are sorted by decreasing attraction. Visit all exact ties.
@@ -585,14 +587,24 @@ function buildPinPulls(
         consider(note.id, match.id, match.similarity, match.rawCosine);
       }
     }
-  } else {
+  } else if (pins.size) {
     // Standalone physics callers can supply just the sparse graph.
     for (const { source, target, similarity } of edges) {
+      if (source === target || similarity <= 0) continue;
       consider(source, target, similarity, similarity);
       consider(target, source, similarity, similarity);
     }
   }
-  return pulls;
+  // A new duplicate title, for example, can invalidate a wikilink between
+  // two untouched cards. Compare actual assignments, including lost matches
+  // and winners that never appeared in the sparse edge list.
+  const changedFollowers = new Set<string>();
+  if (previous && (previous.size || pulls.size)) {
+    for (const { id, pinned } of nodes) {
+      if (!pinned && previous.get(id)?.pinId !== pulls.get(id)?.pinId) changedFollowers.add(id);
+    }
+  }
+  return { winners: pulls, changedFollowers };
 }
 
 /**
@@ -626,7 +638,7 @@ export class SpaceSimulation {
   private maxTicks: number;
   private linkedPairs: Set<number>;
   private readonly indexById: Map<string, number>;
-  private pinPulls: Map<string, PinPull>;
+  private pinPulls = new Map<string, { pin: PhysicsCardNode; score: number }>();
   private pins: PhysicsCardNode[];
   private peerScale = new Map<string, number>();
   private activeNeighbors = new Set<string>();
@@ -666,7 +678,7 @@ export class SpaceSimulation {
       const i = this.indexById.get(a)!, j = this.indexById.get(b)!;
       return Math.min(i, j) * this.nodes.length + Math.max(i, j);
     };
-    this.pinPulls = buildPinPulls(this.nodes, this.edges, options.pinCandidates);
+    const winners = options.pinWinners ?? resolvePinGravity(this.nodes, this.edges, options.pinCandidates).winners;
     this.pins = this.nodes.filter(n => n.pinned);
     const pins = new Set(this.pins.map(n => n.id));
     const degrees = new Map<string, number>();
@@ -678,7 +690,12 @@ export class SpaceSimulation {
       degrees.set(target, (degrees.get(target) ?? 0) + 1);
       this.linkedPairs.add(pairKey(source, target));
     }
-    for (const [id, { pin }] of this.pinPulls) {
+    for (const [id, { pinId, score }] of winners) {
+      // Bind once to the solver's own mutable node, including during a drag.
+      const pinIndex = this.indexById.get(pinId);
+      if (pinIndex === undefined || !pins.has(pinId) || pins.has(id) || !this.indexById.has(id)) continue;
+      const pin = this.nodes[pinIndex];
+      this.pinPulls.set(id, { pin, score });
       // Bound total peer attraction so a dense cluster cannot hold a note
       // against its preferred pin. Repulsion and collisions stay full strength.
       this.peerScale.set(id, 0.5 / Math.max(1, degrees.get(id) ?? 0));

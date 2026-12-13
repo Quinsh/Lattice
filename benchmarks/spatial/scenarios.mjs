@@ -39,11 +39,11 @@ try {
   const button = name => page.getByRole("button", {name, exact: true});
   const card = i => page.locator(`[data-note-id="${id(i)}"]`);
   // Warm cards can be present before the first ResizeObserver delivery.
-  const ready = () => page.waitForFunction(n => {
+  const ready = (count = notes.length) => page.waitForFunction(n => {
     const plane = document.querySelector(".space-map");
     return document.querySelectorAll(".glassnote").length === n &&
       plane?.querySelector("canvas")?.width === Math.round(plane.clientWidth * devicePixelRatio);
-  }, notes.length);
+  }, count);
   const layout = () => page.evaluate(() => JSON.parse(localStorage.getItem("lattice-layout:")).notes);
   const world = () => page.locator(".glassnote").evaluateAll(cards =>
     Object.fromEntries(cards.map(n => [n.dataset.noteId, n.style.transform])));
@@ -238,8 +238,42 @@ try {
   assert.equal(await page.evaluate(() => localStorage.getItem("lattice-layout:")), "{");
   assert.equal(await page.locator(".glassnote.pinned").count(), 0);
 
+  // Force the local fallback to isolate a wikilink and tag from neural
+  // similarity. A second Alpha title invalidates the untouched follower's
+  // link. Its new winner is the right pin even though only note 4 was added.
+  const pins = [-2000, 2000].map((x, i) => ({
+    id: id(i + 1), date: "2026-12-01", pinned: true, captureOrder: i + 1, x, y: 0,
+  }));
+  await page.evaluate(({docs, pins}) => {
+    localStorage.setItem("lattice-days", JSON.stringify(docs));
+    localStorage.setItem("lattice-layout:", JSON.stringify({
+      version: 1, nextCaptureOrder: 3, notes: Object.fromEntries(pins.map(pin => [pin.id, pin])),
+    }));
+  }, {pins, docs: {
+    [id(1)]: "# Alpha\n\nLocal tax advice to business owners",
+    [id(2)]: "Archive review #blue",
+    [id(3)]: "Compare [[Alpha]] with #blue. Telescope measurements once the clouds break",
+  }});
+  await page.addInitScript(() => { window.Worker = undefined; });
+  await page.reload();
+  await ready(3);
+  const left = await world();
+  const followerX = positions => (Number(positions[id(3)].match(/[-\d.]+/)[0]) - 620) / 2;
+  assert.ok(followerX(left) < -1600);
+  await page.keyboard.press("Enter");
+  await page.locator("textarea").fill("# Alpha\n\nBike repair guide explaining how to adjust the bicycle derailleur and lubricate bearings.");
+  await page.keyboard.press("Shift+Enter");
+  await ready(4);
+  const right = await world();
+  assert.ok(followerX(right) > 1600, "new ambiguity left follower at its old pin");
+  for (const pin of pins) assert.equal(right[pin.id], left[pin.id]);
+  await page.waitForTimeout(300);
+  await page.reload();
+  await ready(4);
+  assert.deepEqual(await world(), right, "reassigned follower drifted on warm restart");
+
   assert.deepEqual(errors, []);
-  console.log("Passed reload, pinned filters, hidden-pin edits, keyboard pin, drag, Escape, Auto place, spacing interruption, unpin, read-only layout.");
+  console.log("Passed reload, pinned filters, hidden-pin edits, keyboard pin, drag, Escape, Auto place, spacing interruption, unpin, read-only layout, duplicate-title pin reassignment.");
 } finally {
   await browser.close();
 }

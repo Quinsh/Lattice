@@ -16,6 +16,8 @@ import {
   SpaceSimulation,
   seedCloud,
   resolvePairwiseCollisions,
+  resolvePinGravity,
+  type PinWinners,
   type PhysicsCardNode,
 } from "./engine/physics2d";
 import { cardBounds, cardSize, estimateCardDimensions } from "./cards";
@@ -239,7 +241,9 @@ export default function SpaceMap(p: MapProps) {
     Map<string, { text: string; pinned: boolean; x: number; y: number }>
   >(new Map());
   const prevEdgeKeyRef = useRef<string>("");
-  const previousGraph = useRef<Pick<MapProps, "allNotes" | "edges" | "pinCandidates" | "layoutReadOnly"> | null>(null);
+  const previousGraph = useRef<(
+    Pick<MapProps, "allNotes" | "edges" | "pinCandidates" | "layoutReadOnly"> & { winners: PinWinners }
+  ) | null>(null);
   const beforeAutoPlace = useRef<Map<string, PlanePos> | null>(null);
   const hasMountedRef = useRef<boolean>(false);
   const simFrameRef = useRef<number>(0);
@@ -430,7 +434,12 @@ export default function SpaceMap(p: MapProps) {
       if (dragRef.current && !p.notes.some(n => n.id === dragRef.current?.id)) cancelDrag();
       return;
     }
-    previousGraph.current = { allNotes: p.allNotes, edges, pinCandidates: p.pinCandidates, layoutReadOnly: p.layoutReadOnly };
+    const { winners, changedFollowers: changed } = resolvePinGravity(
+      p.allNotes, edges, p.pinCandidates, prevGraph?.allNotes.length ? prevGraph.winners : undefined,
+    );
+    previousGraph.current = {
+      allNotes: p.allNotes, edges, pinCandidates: p.pinCandidates, layoutReadOnly: p.layoutReadOnly, winners,
+    };
     resumeMotion.current = null;
     cancelAutoPlace();
     cancelDrag();
@@ -463,7 +472,7 @@ export default function SpaceMap(p: MapProps) {
     // A rapid second edit must not freeze cards still traveling toward
     // a changed pin, or stop the first edit's neighborhood mid-flight.
     const pending = pendingMotion.current;
-    const changed = new Set<string>(pending instanceof Set ? pending : []);
+    if (pending instanceof Set) for (const id of pending) changed.add(id);
     const snapshot = new Map<string, {text: string; pinned: boolean; x: number; y: number}>();
     let pinsChanged = pending === "all";
     let membershipChanged = p.allNotes.length !== previous.size;
@@ -547,13 +556,13 @@ export default function SpaceMap(p: MapProps) {
       node.savedY = node.y;
     }
 
-    // Any pin change can reassign every floating note. Edits only wake
-    // their actual one-hop semantic neighbors and nearby cards.
+    // Physical pin changes wake every floating note. Other edits wake the
+    // edited cards, reassigned followers and their local neighborhoods.
     const activeIds = !initial && !pinsChanged && changed.size ? changed : undefined;
     const instant = initial || reducedMotion() || (!changed.size && !pinsChanged);
     const distance = p.nodeDistance ?? 1;
     const sim = new SpaceSimulation(physicsNodes, edges, {
-      pinCandidates: p.pinCandidates, nodeDistanceScale: distance, activeIds,
+      pinWinners: winners, nodeDistanceScale: distance, activeIds,
       mode: instant ? "instant" : "space",
       repulsionRange: 90 * distance,
       existingAnchor: instant ? .016 : .0003,

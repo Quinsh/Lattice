@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { fullScale, zoomAt } from "../src/camera.ts";
-import { SpaceSimulation, seedCloud, resolvePairwiseCollisions, type PhysicsCardNode } from "../src/engine/physics2d.ts";
+import { SpaceSimulation, seedCloud, resolvePairwiseCollisions, resolvePinGravity, type PhysicsCardNode } from "../src/engine/physics2d.ts";
+import { LatticeSemanticEngine } from "../src/engine/semanticEngine.ts";
 
 function noOverlaps(nodes: PhysicsCardNode[]) {
   for (const [i, a] of nodes.entries()) {
@@ -65,6 +66,61 @@ it("broad phase handles negative cells, long cards, and active-only edits", () =
     assert.equal(result[i].x, old.x);
     assert.equal(result[i].y, old.y);
   }
+});
+
+it("a duplicate title reassigns an untouched wikilink follower without waking distant cards", async () => {
+  const engine = new LatticeSemanticEngine({ modelId: "local-hybrid-v2", deferLayout: true });
+  const notes = [
+    "# Alpha\n\nLocal tax advice to business owners",
+    "Archive review #blue",
+    "Compare [[Alpha]] with #blue. Telescope measurements once the clouds break",
+    "# Alpha\n\nBike repair guide explaining how to adjust the bicycle derailleur and lubricate bearings.",
+  ].map((text, i) => ({
+    id: String(i + 1), text, date: "2026-12-11", isTask: false, isCompleted: false,
+    pinned: i < 2, position: { x: [-2000, 2000, -1900, 0][i], y: 0 },
+  }));
+  const first = await engine.processNotes(notes.slice(0, 3));
+  const before = resolvePinGravity(first.nodes, first.edges, first.pinCandidates);
+  assert.equal(before.winners.get("3")?.pinId, "1");
+  assert.equal(before.changedFollowers.size, 0, "opening a settled graph is not an edit");
+
+  const next = await engine.processNotes(notes);
+  const { winners, changedFollowers } = resolvePinGravity(next.nodes, next.edges, next.pinCandidates, before.winners);
+  assert.equal(winners.get("3")?.pinId, "2");
+  assert.ok(changedFollowers.has("3"));
+  const cards = notes.map(n => ({ id: n.id, pinned: n.pinned, ...n.position, width: 70, height: 36 }));
+  cards.push({ ...cards[2], id: "distant", x: 12000, y: -5000 });
+  for (const mode of ["instant", "space"] as const) {
+    const sim = new SpaceSimulation(cards, next.edges, {
+      pinWinners: winners, activeIds: new Set(["4", ...changedFollowers]), mode,
+    });
+    const result = sim.settleAll();
+    assert.ok(result[2].x > 1700, "follower stayed with the ambiguous pin");
+    for (const i of [0, 1, 4]) {
+      assert.deepEqual([result[i].x, result[i].y], [cards[i].x, cards[i].y]);
+    }
+  }
+  const restored = resolvePinGravity(first.nodes, first.edges, first.pinCandidates, winners);
+  assert.deepEqual([...restored.changedFollowers], ["3"]);
+  assert.equal(restored.winners.get("3")?.pinId, "1");
+});
+
+it("unpruned near ties, lost matches and newly matched followers use the same winner as physics", () => {
+  const nodes = [{ id: "a", pinned: true }, { id: "b", pinned: true }, { id: "n" }];
+  const row = (a: number, b: number) => new Map([["n", [
+    { id: "a", similarity: a, rawCosine: .9 },
+    { id: "b", similarity: b, rawCosine: .8 },
+  ].sort((x, y) => y.similarity - x.similarity)]]);
+  const first = resolvePinGravity(nodes, [], row(.5, .5));
+  const switched = resolvePinGravity(nodes, [], row(.5, .50000001), first.winners);
+  assert.equal(switched.winners.get("n")?.pinId, "b");
+  assert.deepEqual([...switched.changedFollowers], ["n"]);
+  const unchanged = resolvePinGravity(nodes, [], row(.4, .6), switched.winners);
+  assert.equal(unchanged.changedFollowers.size, 0);
+  const lost = resolvePinGravity(nodes, [], new Map(), unchanged.winners);
+  assert.deepEqual([...lost.changedFollowers], ["n"]);
+  const regained = resolvePinGravity(nodes, [], row(.5, .5), lost.winners);
+  assert.deepEqual([...regained.changedFollowers], ["n"]);
 });
 
 it("cold placement is repeatable and never reseeds pins or cached cards", () => {
