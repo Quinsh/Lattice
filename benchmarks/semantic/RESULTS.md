@@ -22,7 +22,11 @@ Each row compares the original and selected implementations on the same Space. E
 
 Held-out MiniLM nDCG@5 improved on exact text (.761 → .961 across ten queries) and ambiguity (.808 → .882 across five). The nine paraphrases remained at .932. The single tail query went from 0 to 1. The four cross-language probes scored **zero** under both backends in both held-out runs. Korean and Traditional Chinese same-language gains depend on matching written terms. They provide no evidence of reliable translation.
 
+An independent audit found 42 → 45 judged positives among 180 top-five slots. Only 57 positives were labeled across the 36 queries, so the highest possible Precision@5 here is .317. The candidate's 45 hits were already in its top three. Exact text and the lone tail probe explain about 75% of the total nDCG gain. The tail query and an exact identifier query target the same document. The measurements support better lexical retrieval on this collection. Longer documents need a broader study. The retained primary runs have aggregate metrics, which cannot rule out losses on individual queries.
+
 Graph counts cover direct links between judged pairs. They leave many pairs unjudged. Total held-out MiniLM edges fell from 48 to 28. Some useful links could have been lost, especially between CJK paraphrases with no shared characters. Seven of 21 judged related pairs still lack a direct edge. A single evaluator wrote both synthetic sets using similar intent distributions. Further work needs fresh, independently judged material.
+
+Only 49 of 2,016 possible undirected pairs were graded. Ten of the 28 candidate edges remain ungraded. These figures belong to the frozen primary engine. The later studies of [references](../references/README.md), [everyday links](../context/README.md), [title lookup](../navigation/README.md) and [unfinished titles](../navigation/prefixes/README.md) have separate data and endpoints.
 
 ## Performance and cost
 
