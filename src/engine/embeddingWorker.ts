@@ -37,6 +37,10 @@ async function initModel(modelId: EmbeddingModelId): Promise<boolean> {
     env.allowRemoteModels = false;
     env.allowLocalModels = true;
     env.localModelPath = "/models/";
+    // A persistent Transformers.js cache uses the path as its key across
+    // upgrades. Only the files in this build match the index fingerprint.
+    env.useBrowserCache = false;
+    env.useWasmCache = false;
 
     const wasmCfg = env.backends?.onnx?.wasm;
     if (wasmCfg) {

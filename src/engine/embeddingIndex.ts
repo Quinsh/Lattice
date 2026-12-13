@@ -22,9 +22,9 @@ const assetPrefix = typeof __LATTICE_MODEL_FINGERPRINT__ === "string"
   ? __LATTICE_MODEL_FINGERPRINT__.slice(0, 24) + "-" : "";
 
 // Version the input recipe independently of the model. Older cache files
-// could contain neural and fallback vectors under a single model name.
+// could mix backends or use a stale browser-cached tokenizer and weights.
 function inputHash(text: string) {
-  return "2-" + assetPrefix + hashContent(text);
+  return "3-" + assetPrefix + hashContent(text);
 }
 
 // The embedding input is deliberately short. A link, heading or line break

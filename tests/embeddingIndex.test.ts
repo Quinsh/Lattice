@@ -333,3 +333,26 @@ it("uses the same full-Space ambiguity and tag frequency when placing a pin subs
   const tags = await engine.computeKingEdges(tagged.slice(0, 2));
   assert.equal(tags[0]?.evidence?.contextScore, 0.15);
 });
+
+it("invalidates a prior settlement after an interrupted change from MiniLM to fallback", async t => {
+  const { engine, resolve, next } = controlledWorker(t);
+  const { emptyLayout, ensureCaptureOrders, pinNote } = await import("../src/layoutStore.ts");
+  const layout = pinNote(ensureCaptureOrders(notes, emptyLayout()).layout, "a", notes[0].date, -120, 72);
+  const graph = engine.processNotes(notes, layout);
+  resolve(await next());
+  resolve(await next());
+  await graph;
+  engine.updateAutoPositions({ b: { x: 42, y: -84 } }, layout);
+  const options = { deferLayout: true };
+  const switched = new LatticeSemanticEngine(options, engine.exportCache());
+  const changed = await switched.processNotes(notes, layout);
+  assert.equal(changed.backend, "local-hybrid");
+  // The new index reached disk. Its physics job did not finish before quit.
+  const restarted = new LatticeSemanticEngine(options, switched.exportCache());
+  const pending = await restarted.processNotes(notes, layout);
+  assert.ok(pending.nodes[1].layoutChanged);
+  assert.deepEqual(pending.nodes[0].position, { x: -120, y: 72 });
+  restarted.updateAutoPositions({ b: { x: 24, y: 26 } }, layout);
+  const settled = await new LatticeSemanticEngine(options, restarted.exportCache()).processNotes(notes, layout);
+  assert.ok(settled.nodes.every(n => !n.layoutChanged));
+});

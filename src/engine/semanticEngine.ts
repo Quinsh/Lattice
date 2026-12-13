@@ -329,7 +329,14 @@ export class LatticeSemanticEngine implements SemanticEngine {
       return [id, contentHash, contextHash, rec?.captureOrder,
         rec?.pinned ? [rec.x, rec.y] : null];
     });
-    return hashContent(JSON.stringify([this.spacing.nodeDistance, rows]));
+    // The index may be persisted before measurement and gravity finish.
+    // Never mark a previous backend's pin assignments as settled on restart.
+    // Bump the recipe when scoring or layout rules change.
+    return hashContent(JSON.stringify([
+      2, this.index.revision, this.getThreshold(this.index.revision),
+      this.config.enableContextRules, this.config.maxNominationsPerNote,
+      this.spacing.nodeDistance, rows,
+    ]));
   }
 
   updateAutoPositions(positions: Record<string, Point>, layout?: WorkspaceLayoutFile): void {
