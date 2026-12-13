@@ -46,6 +46,29 @@ node benchmarks/performance/run.mjs dist 5 10,100,250 > /tmp/lattice-perf.json
 
 The editor can remain over an already mounted card while the save completes. The newer editor waits for storage confirmation before it closes. Capture enablement, focus, editor closure and pan CPU cost all moved in the wrong direction in these runs. Navigation to first options excludes the intentional camera pause. A separate [empty notebook run](first-capture.json) on Vite preview measured Shift+Return to a frame with a nonzero-width first card at 1,291.6 → 21.7 ms. Both runs confirmed MiniLM. Absolute first-capture times depend on the server and asset cache.
 
+## Final code in Chromium
+
+The [original e02461b](release-baseline.json) and [final 932d618](release-candidate.json) were rebuilt from clean archives and compared with the same local weights and installed runtime. The generated app directories matched the previously tested production builds byte for byte for each revision. Run `node benchmarks/performance/run.mjs dist 5 10,100,250` from the improved checkout with each build directory. All 15 baseline runs preceded the 15 candidate runs. Five separate headless Chromium processes per size and revision each loaded the Space, checked the committed neural cache, reloaded, panned, searched, saved and checked the resulting Markdown. Same hardware, browser, Node and viewport as above.
+
+Medians in milliseconds except where labeled. An earlier search candidate and the final application have different timings. Keep these trials separate.
+
+| Metric | 10 notes | 100 notes | 250 notes |
+| --- | ---: | ---: | ---: |
+| Fresh capture enabled | 45.8 → 53.9 | 51.1 → 57.4 | 57.6 → 61.0 |
+| Fresh cards | 609.5 → 494.3 | 2,304.0 → 1,257.4 | 5,549.1 → 2,525.4 |
+| Warm capture enabled | 15.3 → 19.6 | 20.1 → 26.4 | 30.1 → 31.0 |
+| Warm cards | 305.6 → 22.7 | 414.1 → 40.6 | 853.3 → 63.0 |
+| Open to focus | 3.9 → 5.5 | 5.5 → 4.7 | 7.8 → 6.9 |
+| Save to close | 2.8 → 19.1 | 10.4 → 12.6 | 18.3 → 13.9 |
+| Save to card | 24.6 → 18.0 | 123.1 → 10.5 | 522.5 → 10.6 |
+| Search options | 277.9 → 151.9 | 272.7 → 151.1 | 280.2 → 152.7 |
+| Pan p95 frame gap | 16.7 → 16.7 | 16.7 → 16.8 | 16.7 → 16.7 |
+| Pan renderer work | 62.5 → 92.3 | 85.4 → 108.1 | 128.8 → 131.5 |
+| Idle renderer work, ms/s | 21.2 → 14.7 | 25.6 → 13.8 | 25.0 → 14.0 |
+| Warm JS heap sample, MiB | 6.8 → 9.3 | 19.1 → 16.7 | 18.4 → 8.2 |
+
+The shorter wait for a full map, faster search options and lower idle renderer activity repeated across sizes. Opening for capture was a few milliseconds later and the same gesture consumed more renderer time. With ten notes the editor took longer to close. With 250 notes, closure ranged from 13.7 to 30.6 ms on the candidate. Three new cards appeared within 11 ms and two took around 26 ms. A DOM timestamp cannot indicate when the user actually saw the card. The heap sample is sensitive to garbage collection.
+
 ## Large Spaces
 
 [Paired geometry and timing](large-space.json) with repeated topics, local fallback and Reduce Motion. The comparison starts at ecc6456, an intermediate revision with the reliable save path already in place. The second build is 74c0677. Three trials per size and build with a separate single-run check disabling workers. All 21 trials matched their size's initial and post-save geometry digests. Visible time runs through two frame callbacks after the busy state clears and the expected number of cards mount. The separate cache measurement waits for an IndexedDB transaction with the new layout signature. A zero long-task value means no qualifying entry was observed by Chromium.
@@ -111,6 +134,19 @@ The new map can display before the cache flush. Fresh cache persistence took 2,7
 | 3c00fcf | Warm | 400.5 | 500.1 | 690.0 |
 
 The larger launch comparison shows a much earlier map with similar time to enabled capture. A fresh cache reached disk in 12,354.6 → 5,826 ms. The different revisions for the two sizes rule out using this table to estimate a scaling law.
+
+### Final code on the Mac
+
+[Twenty additional launches](native-release.json) compare the original and the final application code with 500 notes. Run `node benchmarks/performance/native.mjs e02461b 932d618 500 5`. Medians in ms across five launches per condition on the same M5 Pro. Each repetition alternates which build runs first. Both variants run fresh and then warm, using the same freshly restored synthetic files. Every fresh run requested 500 embeddings, every warm run requested zero, and every file matched its starting text after each launch.
+
+| Revision | Cache | Capture enabled | Cards | Frame callbacks | Range for frame callbacks |
+| --- | --- | ---: | ---: | ---: | ---: |
+| e02461b | Fresh | 383.6 | 13,847.9 | 14,109.0 | 13,972.9–14,304.4 |
+| 932d618 | Fresh | 378.8 | 5,903.2 | 6,086.1 | 6,053.5–6,164.0 |
+| e02461b | Warm | 418.3 | 3,192.8 | 3,463.2 | 3,352.9–3,487.5 |
+| 932d618 | Warm | 394.7 | 496.2 | 688.9 | 667.9–720.0 |
+
+The median fresh cache write finished 12,693.8 → 6,004.8 ms after startup. The baseline rewrote its cache on every warm launch. No warm run of the new code rewrote its cache during the probe. Capture and map timings refer to distinct milestones. The frame interval excludes OS work before Rust main and ends at a callback, so a user timing a launch by eye can see a different duration.
 
 ### Subpixel text on the overview map
 
