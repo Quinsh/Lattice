@@ -745,6 +745,8 @@ for (const via of ["Space search", "Find"]) it("edits visible link and image tex
     ["Pine", "[[" + other + "|Pine]]"],
     ["Maple", "[[" + archived + "|Maple]]"],
     ["Glade", "[[2026-12-01@0#1234567890abcdef|Glade]]"],
+    ["大學", "[[臺灣]]大學"],
+    ["Leaf", "[[" + other + "|Maple tree]]Leaf"],
   ];
   const source = "\uFEFF" + cases.map(([word, label]) =>
     "[Guide](https://example.test/" + word + ") " + label).join("\r\n\r\n");

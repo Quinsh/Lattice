@@ -77,8 +77,8 @@ export function previewWikilinks(source: string, scope?: Scope) {
           data: { hName: element?.tagName ?? "span", hProperties: element?.properties },
           children: element?.children ?? [{ type: "text", value: original }],
         };
-      }, (text, start) => ({
-        ...text, data: { hName: "span", hProperties: { "data-source-caret": start } },
+      }, (text, start, end) => ({
+        ...text, data: { hName: "span", hProperties: fragmentRange(text, start, end) },
       }));
       if (parts) children.splice(i, 1, ...parts);
     }
@@ -91,10 +91,15 @@ export function previewWikilinks(source: string, scope?: Scope) {
   return { beforeGfm, links, markers, render };
 }
 
-// Decoded fragments need their own source anchor. A matching literal in
-// another part of the paragraph could belong to a hidden destination.
-function decodedText(text: Text, start: number): Element {
-  return { type: "element", tagName: "span", properties: { "data-source-caret": start }, children: [text] };
+// GFM can trim spaces at a soft line break after the first pass.
+function fragmentRange(text: Text, start: number, end?: number) {
+  return end === undefined || /[ \t][\r\n]|[\r\n][ \t]/.test(text.value)
+    ? { "data-source-caret": start }
+    : { "data-source-block": start, "data-source-end": end };
+}
+
+function positionedText(text: Text, start: number, end?: number): Element {
+  return { type: "element", tagName: "span", properties: fragmentRange(text, start, end), children: [text] };
 }
 
 /** Attach source coordinates to GFM's own checkboxes. No raw HTML is parsed. */
@@ -135,12 +140,12 @@ export function enhancePreview(
       const child = node.children[i];
       if (child.type === "element") visit(child, item, allowLinks);
       else if (child.type === "text") {
-        const parts = allowLinks && links.size && linkedText<Element>(child, source, links, render, decodedText);
+        const parts = allowLinks && links.size && linkedText<Element>(child, source, links, render, positionedText);
         if (parts) node.children.splice(i, 1, ...parts);
         else if (child.position?.start.offset !== undefined) {
           const start = sourceOffset(source, child.position.start.offset);
           const end = sourceOffset(source, child.position.end.offset ?? source.length);
-          if (source.slice(start, end) !== child.value) node.children[i] = decodedText(child, start);
+          if (source.slice(start, end) !== child.value) node.children[i] = positionedText(child, start);
         }
       }
     }
