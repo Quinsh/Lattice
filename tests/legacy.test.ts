@@ -77,3 +77,25 @@ it("allows unchanged lines across newlines and safe append after existing overri
   assert.equal(newer.snapshot().readOnlyLayout,false);
   assert.deepEqual(newer.snapshot().active.map(n=>n.text),["First","Revised","Third"]);
 });
+
+it("protects a blank or absent row already occupied by a separate document", async () => {
+  for (const [dir, day] of [["before-blank", "- First\n  \r\n- Third"], ["before-end", "- First"]]) {
+    await save(dir, date, day);
+    await save(dir, line, "Standalone");
+    const original = await open(dir);
+    original.archive(line, true);
+    await original.flush();
+    const { raw } = await loadLayoutSnapshot(dir);
+    const inserted = "- First\n- New line\n- Third";
+    await save(dir, date, inserted);
+    const newer = await open(dir);
+    assert.deepEqual(newer.snapshot().legacyConflicts, [
+      { date, line: 2, document: line + ".md", text: "- New line" },
+    ]);
+    assert.deepEqual(newer.snapshot().archived.map(note => note.text), ["Standalone"]);
+    assert.deepEqual(await load(dir), { [date]: inserted, [line]: "Standalone" });
+    assert.equal((await loadLayoutSnapshot(dir)).raw, raw);
+    await save(dir, date, day);
+    assert.equal((await open(dir)).snapshot().readOnlyLayout, false);
+  }
+});

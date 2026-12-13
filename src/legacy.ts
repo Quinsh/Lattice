@@ -41,5 +41,17 @@ export function bindLegacyLines(files: Files, layout: WorkspaceLayoutFile) {
       next.notes[id] = { ...record, legacyLineHash: hash };
     });
   }
+  // A separate document can reserve an ID whose scratchpad row is blank
+  // or beyond the end. Record that absence before a future insertion can
+  // silently disappear under the existing document (possibly archived).
+  if (Object.keys(days).length) {
+    for (const id of Object.keys(files)) {
+      if (!Object.hasOwn(days, id.slice(0, 10)) || !/^@(0|[1-9]\d*)$/.test(id.slice(10))) continue;
+      const record = next.notes[id];
+      if (!record || record.legacyLineHash) continue;
+      if (next === layout) next = { ...layout, notes: { ...layout.notes } };
+      next.notes[id] = { ...record, legacyLineHash: hashContent("") };
+    }
+  }
   return { layout:next, days, conflicts };
 }
