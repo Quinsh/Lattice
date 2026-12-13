@@ -302,7 +302,7 @@ it("keeps layout conflicts visible and protects unsaved pin changes from acciden
   await page.mouse.down();
   await page.mouse.move(x+70, y-23, {steps:5});
   await page.mouse.up();
-  await page.getByText(/Pins not saved/).waitFor();
+  await page.getByText(/Pin and archive changes not saved/).waitFor();
   await button("Reload").click();
   await page.getByRole("dialog", {name:"Reload saved positions?"}).waitFor();
   await button("Cancel").click();
@@ -1318,7 +1318,7 @@ it("keeps the archive readable and explains why restore is disabled during a leg
     localStorage.setItem("lattice-days", JSON.stringify({ ...files, [date]: "Original line\nNew thought" }));
   }, date);
   await page.reload();
-  await page.getByText(/Pins unavailable/).waitFor();
+  await page.getByText(/Pinning and archiving unavailable/).waitFor();
   await button("Workspace options").click();
   await button("Archived notes (1)").click();
   await page.getByText(/Resolve the layout warning/).waitFor();

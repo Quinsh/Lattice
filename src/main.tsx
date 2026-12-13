@@ -37,7 +37,7 @@ import "./style.css";
 const SpaceMap = memo(SpaceMapView);
 const closeGuard = new CloseGuard();
 const PHYSICS_SETTINGS_KEY = "lattice-physics-settings";
-type Feedback = { text: string; archive?: string; placement?: PlacementUndo };
+type Feedback = { text: string; change?: "Archive" | "Pins"; archive?: string; placement?: PlacementUndo };
 
 function clampDistance(value: unknown, fallback = 1): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
@@ -257,16 +257,19 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     remember("lattice-grid", String(grid));
   }, [stars, grid]);
 
-  function notify(text: string, archive?: string) {
-    setFeedback({ text, archive });
+  function notify(text: string) {
+    setFeedback({ text });
   }
 
+  const savingLayout = !!status?.change && session.hasUnsavedLayout && !layoutError;
+  const statusText = status?.change && layoutError ? status.change + " not saved"
+    : savingLayout ? "Saving changes…" : status?.text;
   useEffect(() => {
-    if (!feedback) return;
+    if (!feedback || savingLayout) return;
     const duration = feedback.archive || feedback.placement ? 10000 : 3600;
     const timer = window.setTimeout(() => setFeedback(undefined), duration);
     return () => clearTimeout(timer);
-  }, [feedback]);
+  }, [feedback, savingLayout]);
 
   useEffect(() => {
     engine.setSpacing(spacing);
@@ -507,7 +510,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
         session.updateLayout(placed);
         index.settled(autoPositions);
         setFeedback(previous => ({
-          text: "Pins rearranged",
+          text: "Pins rearranged", change: "Pins",
           placement: rememberPlacement(latest, placed, kingUpdates, previous?.placement),
         }));
       }
@@ -585,7 +588,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     const note = session.snapshot().active.find(n => n.id === id);
     if (reveal && note) revealCategory(note);
     setPop("");
-    notify("Note restored");
+    setFeedback({ text: "Note restored", change: "Archive" });
   }
 
   function undo() {
@@ -596,7 +599,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     const restored = undoPlacement(latest, status.placement);
     if (restored === latest) return setFeedback(undefined);
     session.updateLayout(restored);
-    notify("Pin positions restored");
+    setFeedback({ text: "Pin positions restored", change: "Pins" });
   }
 
   async function folder() {
@@ -629,7 +632,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
 
   const autoPlaceDisabled = !ready || readOnlyLayout || arranging || index.indexing || !!index.error || autoPlacing;
   const notices = [...new Set([
-    layoutError && (readOnlyLayout ? "Pins unavailable. " : "Pins not saved. ") + layoutError,
+    layoutError && (readOnlyLayout ? "Pinning and archiving unavailable. " : "Pin and archive changes not saved. ") + layoutError,
     ...warnings, index.error, index.cacheError,
   ].filter(Boolean))];
   const indexingMessage = index.warming ? "Starting local search…"
@@ -983,7 +986,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
               setPop("");
               setRecovery(undefined);
               move({ kind: "open", id: "" });
-              notify("Note archived", selected);
+              setFeedback({ text: "Note archived", change: "Archive", archive: selected });
             }}
             saveCopy={async value => {
               await write(newNoteId(), value);
@@ -1060,7 +1063,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
           </div>
         ) : (status || (index.indexing && graph.nodes.length > 0)) && (
           <div className="savefeedback" role="status">
-            {status?.text || indexingMessage}
+            {statusText || indexingMessage}
             {(status?.archive || status?.placement) && (
               <button ref={undoButton} onClick={undo} title="Undo (⌘Z)">Undo</button>
             )}

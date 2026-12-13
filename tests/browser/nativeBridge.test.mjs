@@ -39,6 +39,7 @@ function installHost({ gate }) {
     async invoke(command, args = {}) {
       host.calls.push(command);
       if (gates[command] && !(command === "list_spaces" && args.dir === "/temp/base")) await gates[command];
+      if (host.failure === command) throw Error("Read-only file system");
       const f = folders[args.dir];
       switch (command) {
         case "plugin:event|listen":
@@ -191,4 +192,27 @@ it("protects a more recent Undo that happens to match a slow initial disk snapsh
   await field.waitFor();
   assert.equal(await field.inputValue(), "Starter");
   await page.getByRole("button", { name:"Save as copy" }).waitFor();
+});
+
+it("distinguishes a pending archive from a failed one and confirms only a successful retry", async t => {
+  const { page, button, release } = await open(t);
+  const card = page.locator(".glassnote");
+  await card.click();
+  await page.waitForFunction(() => !!host.folders[""].layout);
+  await page.evaluate(() => { host.hold("write_layout"); host.failure = "write_layout"; });
+  await button("Archive note").click();
+  const status = page.locator(".savefeedback");
+  await status.filter({ hasText: "Saving changes" }).waitFor();
+  assert.doesNotMatch(await status.innerText(), /Note archived/);
+  await release("write_layout");
+  await page.getByRole("alert").filter({ hasText:"Pin and archive changes not saved" }).waitFor();
+  assert.match(await status.innerText(), /Archive not saved/);
+  assert.equal(await page.evaluate(() => JSON.parse(host.folders[""].layout).notes["2026-12-12@abc"].archivedAt), undefined);
+  await page.evaluate(() => { host.failure = undefined; });
+  await button("Retry").click();
+  await status.filter({ hasText:"Note archived" }).waitFor();
+  assert(await page.evaluate(() => JSON.parse(host.folders[""].layout).notes["2026-12-12@abc"].archivedAt > 0));
+  await button("Undo").click();
+  await card.waitFor();
+  await status.filter({ hasText:"Note restored" }).waitFor();
 });

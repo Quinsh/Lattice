@@ -144,8 +144,9 @@ export class SpaceSession {
       if (layout !== this.state.layout) return;
       try {
         this.layoutRaw = await saveLayout(this.dir, layout, this.layoutRaw, this.opened, this.scratchpads);
-        if (layout === this.state.layout) this.manualLayoutPending = false;
-        if (this.state.layoutError) this.publish({ layoutError: "" });
+        const completed = layout === this.state.layout && this.manualLayoutPending;
+        if (completed) this.manualLayoutPending = false;
+        if (completed || this.state.layoutError) this.publish({ layoutError: "" });
       } catch (reason) {
         // Generating capture order can fail on first open of a read-only
         // folder. Never trap the user here for automatic metadata alone.
