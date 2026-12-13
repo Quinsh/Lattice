@@ -1,0 +1,261 @@
+{
+  "cpu": "Apple M5 Pro",
+  "chromium": "153.0.8010.12",
+  "modelId": "Xenova/all-MiniLM-L6-v2",
+  "embedMs": 47978,
+  "vectors": 5001,
+  "results": [
+    {
+      "size": 500,
+      "step": "initial",
+      "before": {
+        "ms": [
+          63.1,
+          51.8,
+          79.2
+        ],
+        "medianMs": 63.1
+      },
+      "after": {
+        "ms": [
+          62.9,
+          32.6,
+          33.7
+        ],
+        "medianMs": 33.7
+      },
+      "sha256": "26b70a623f4c5b237113abf0036f9674e979e7272fb6803a4ddef0e36674a54a"
+    },
+    {
+      "size": 500,
+      "step": "edit",
+      "before": {
+        "ms": [
+          7,
+          4.4,
+          4
+        ],
+        "medianMs": 4.4
+      },
+      "after": {
+        "ms": [
+          4.9,
+          2.8,
+          3.4
+        ],
+        "medianMs": 3.4
+      },
+      "sha256": "2e6f809d15245244a8e8c585cd06aafa4c7a31fbfb0242886a6ad01df068ddd0"
+    },
+    {
+      "size": 500,
+      "step": "append",
+      "before": {
+        "ms": [
+          4.7,
+          3.6,
+          4
+        ],
+        "medianMs": 4
+      },
+      "after": {
+        "ms": [
+          3.2,
+          2.3,
+          2.2
+        ],
+        "medianMs": 2.3
+      },
+      "sha256": "a6f2cf1860c650c79a3e0c8a1ce38cde4f77d251587d64220ab9b03dfec09f76"
+    },
+    {
+      "size": 500,
+      "step": "unchanged",
+      "before": {
+        "ms": [
+          7.6,
+          3.4,
+          3.4
+        ],
+        "medianMs": 3.4
+      },
+      "after": {
+        "ms": [
+          2.9,
+          2.1,
+          2
+        ],
+        "medianMs": 2.1
+      },
+      "sha256": "a6f2cf1860c650c79a3e0c8a1ce38cde4f77d251587d64220ab9b03dfec09f76"
+    },
+    {
+      "size": 1000,
+      "step": "initial",
+      "before": {
+        "ms": [
+          293.6,
+          289.6,
+          282.9
+        ],
+        "medianMs": 289.6
+      },
+      "after": {
+        "ms": [
+          125.7,
+          120,
+          119.8
+        ],
+        "medianMs": 120
+      },
+      "sha256": "4b4ee6c959427a8e6d0c3c9d217e425c16f83de2e2422bf4bfbe514263345d11"
+    },
+    {
+      "size": 1000,
+      "step": "edit",
+      "before": {
+        "ms": [
+          9.8,
+          10.5,
+          8.5
+        ],
+        "medianMs": 9.8
+      },
+      "after": {
+        "ms": [
+          7,
+          5.9,
+          6.1
+        ],
+        "medianMs": 6.1
+      },
+      "sha256": "a136a9074efdcc12dc8d68940ca82e7ec421d4d389d695d30de5d5b7bf8dae3e"
+    },
+    {
+      "size": 1000,
+      "step": "append",
+      "before": {
+        "ms": [
+          8.2,
+          7.8,
+          7
+        ],
+        "medianMs": 7.8
+      },
+      "after": {
+        "ms": [
+          5.7,
+          5.1,
+          4.5
+        ],
+        "medianMs": 5.1
+      },
+      "sha256": "cefacff5690365c5a317aa44ee4f364d75f5c275d078f776aaee08f200bffd2a"
+    },
+    {
+      "size": 1000,
+      "step": "unchanged",
+      "before": {
+        "ms": [
+          7.6,
+          6.8,
+          6.6
+        ],
+        "medianMs": 6.8
+      },
+      "after": {
+        "ms": [
+          4.6,
+          4.4,
+          4
+        ],
+        "medianMs": 4.4
+      },
+      "sha256": "cefacff5690365c5a317aa44ee4f364d75f5c275d078f776aaee08f200bffd2a"
+    },
+    {
+      "size": 5000,
+      "step": "initial",
+      "before": {
+        "ms": [
+          8282.7,
+          8461.6,
+          8455.3
+        ],
+        "medianMs": 8455.3
+      },
+      "after": {
+        "ms": [
+          2797.7,
+          2790.1,
+          2801.3
+        ],
+        "medianMs": 2797.7
+      },
+      "sha256": "1393e75f59d5f92700d1cf8ace2a4a27b674fd950a7f303be7e4d0961b2a9376"
+    },
+    {
+      "size": 5000,
+      "step": "edit",
+      "before": {
+        "ms": [
+          40.3,
+          39.3,
+          38.2
+        ],
+        "medianMs": 39.3
+      },
+      "after": {
+        "ms": [
+          30.1,
+          27.7,
+          30.9
+        ],
+        "medianMs": 30.1
+      },
+      "sha256": "413d17f84f9cf17259aa648a0b4cff30cab80a15d7f4f24bf1e19d1b78c21f84"
+    },
+    {
+      "size": 5000,
+      "step": "append",
+      "before": {
+        "ms": [
+          35.6,
+          35.5,
+          34.1
+        ],
+        "medianMs": 35.5
+      },
+      "after": {
+        "ms": [
+          23.2,
+          23.2,
+          24.1
+        ],
+        "medianMs": 23.2
+      },
+      "sha256": "6bba3c75937545eff7656e9f2e3192589539c2938cc8069a028ec142df14e714"
+    },
+    {
+      "size": 5000,
+      "step": "unchanged",
+      "before": {
+        "ms": [
+          33.6,
+          33,
+          31.9
+        ],
+        "medianMs": 33
+      },
+      "after": {
+        "ms": [
+          21.3,
+          20.7,
+          20.9
+        ],
+        "medianMs": 20.9
+      },
+      "sha256": "6bba3c75937545eff7656e9f2e3192589539c2938cc8069a028ec142df14e714"
+    }
+  ]
+}
