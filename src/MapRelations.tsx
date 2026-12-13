@@ -46,11 +46,16 @@ export const Threads = memo(function Threads({
   edges, kingEdges, byId, inspecting, settling, moving,
 }: ThreadProps) {
   const visible = useMemo(() => {
-    if (!inspecting && !settling.size) return [];
+    const links: SemanticEdge[] = [], inferred: SemanticEdge[] = [];
+    if (!inspecting && !settling.size) return { links, inferred };
     const pairs = new Set(kingEdges.flatMap(e => [e.source + ":" + e.target, e.target + ":" + e.source]));
-    return edges.filter(e =>
-      (e.source === inspecting || e.target === inspecting || settling.has(e.source) || settling.has(e.target)) &&
-      !pairs.has(e.source + ":" + e.target));
+    for (const edge of edges) {
+      const { source, target } = edge;
+      if (source !== inspecting && target !== inspecting && !settling.has(source) && !settling.has(target)) continue;
+      if (pairs.has(source + ":" + target)) continue;
+      (edge.evidence?.kind === "wikilink" ? links : inferred).push(edge);
+    }
+    return { links, inferred };
   }, [edges, kingEdges, inspecting, settling]);
   function line(edge: SemanticEdge, king: boolean) {
     const a = moving?.id === edge.source ? moving : byId.get(edge.source);
@@ -66,10 +71,17 @@ export const Threads = memo(function Threads({
       />
     );
   }
+  const inferred = visible.inferred.map(edge => line(edge, false)).filter(Boolean);
+  // At fit scale dozens of overlaid strokes can obscure the card. Fade
+  // their composite, keeping explicit links and pin placement at full contrast.
+  const intensity = inferred.length > 12 ? Math.max(.4, Math.sqrt(12 / inferred.length)) : 1;
   return (
     <>
       {kingEdges.map(edge => line(edge, true))}
-      {visible.map(edge => line(edge, false))}
+      <g className="inferred" style={{ "--intensity": intensity } as React.CSSProperties}>
+        {inferred}
+      </g>
+      {visible.links.map(edge => line(edge, false))}
     </>
   );
 });

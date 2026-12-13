@@ -854,6 +854,9 @@ header.space-header {
 .threads.distant line {
   vector-effect: non-scaling-stroke;
 }
+.threads.distant .inferred {
+  opacity: var(--intensity);
+}
 .region-glow {
   position: absolute;
   aspect-ratio: 1;

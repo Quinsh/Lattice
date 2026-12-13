@@ -341,3 +341,20 @@ it("enters the map from the background and uses one Tab stop for all cards", asy
   assert.equal(await editor.evaluate(el => el.selectionStart),5);
   assert.equal(await active(),undefined);
 });
+
+it("fades crowded inferred threads only at overview scale, leaving explicit links alone", async t => {
+  const count = 24;
+  const texts = ["Hub\n\n[[" + id(count+1) + "]]", ...Array(count).fill("Neighbor"), "East anchor"];
+  const pins = texts.map((_,i) => [190 * (i-12), 0]);
+  const {page, card, key} = await open(t, texts, pins);
+  await card(0).focus();
+  const layer = page.locator(".threads .inferred");
+  const opacity = () => layer.evaluate(el => Number(getComputedStyle(el).opacity));
+  assert.equal(await page.locator(".threads.distant").count(),1);
+  assert.equal(await layer.locator("line").count(),count);
+  assert.equal(await page.locator(".threads > g > line").count(),1);
+  assert.ok(await opacity() < 1);
+  for (let i=0; i<6; i++) await key("Meta+=");
+  assert.equal(await opacity(),1);
+  assert.equal(await page.locator(".threads line").count(),count + 1);
+});
