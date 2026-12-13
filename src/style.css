@@ -924,7 +924,7 @@ header.space-header {
   flex: none;
   color: var(--text);
 }
-.filter-count {
+.fit-visible, .filter-count {
   position: absolute;
   left: 24px;
   bottom: 24px;
@@ -935,10 +935,20 @@ header.space-header {
   padding: 8px 12px;
   border: 1px solid var(--line);
 }
-.filter-count.centered {
+.filter-count.centered, .fit-visible {
   left: 50%;
   bottom: 50%;
   transform: translate(-50%, 50%);
+}
+
+.fit-visible {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text);
+}
+.fit-visible kbd {
+  color: #bfc5de;
 }
 
 .empty-location span {

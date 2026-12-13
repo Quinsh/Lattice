@@ -388,3 +388,48 @@ it("settles keyboard pins to the same clear layout with both motion preferences 
   };
   assert.deepEqual(await pin("no-preference"), await pin("reduce"));
 });
+
+it("offers a way back to offscreen notes without losing a manual view on Undo or filtering", async t => {
+  const { page, key, card, button } = await open(t, ["West orchard", "- [ ] East ticket"], [[-750,0],[750,0]]);
+  const fit = button("Bring notes into view");
+  const zoom = async () => {
+    const {x, y} = await center(card(0));
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, -860);
+    await page.waitForFunction(() => document.querySelectorAll(".glassnote")[1].getBoundingClientRect().left > innerWidth);
+  };
+  await zoom();
+  const near = await card(0).boundingBox();
+  assert.equal(await fit.count(), 0);
+  await button("Workspace options").click();
+  await page.getByLabel("Notes", {exact:true}).uncheck();
+  await key("Escape");
+  await fit.waitFor();
+  await page.locator(".filter-count").click();
+  await fit.waitFor({ state:"hidden" });
+  assert.deepEqual(await card(0).boundingBox(), near);
+  await card(0).click();
+  await button("Archive note").click();
+  await fit.waitFor();
+  await button("Undo").click();
+  await fit.waitFor({ state:"hidden" });
+  assert.deepEqual(await card(0).boundingBox(), near);
+  await button("Auto place").click();
+  await button("Undo").waitFor();
+  await fit.click();
+  await fit.waitFor({ state:"hidden" });
+  for (const i of [0, 1]) {
+    const {x,y} = await center(card(i));
+    assert(x > 0 && x < 850 && y > 50 && y < 494);
+  }
+  await button("Undo").click();
+  await zoom();
+  await button("Workspace options").click();
+  await page.getByLabel("Notes", {exact:true}).uncheck();
+  await key("Escape");
+  await fit.waitFor();
+  await key("Meta+0");
+  assert.equal(await fit.count(), 0);
+  assert.equal(await card(0).count(), 0);
+  assert.equal((await center(card(1))).x, 425);
+});

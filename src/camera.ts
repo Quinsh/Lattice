@@ -1,4 +1,4 @@
-import type { Point } from "./engine/types.ts";
+import type { CardDimensions, Point } from "./engine/types.ts";
 
 export type Camera = Point & { zoom: number };
 export type Size = { w: number; h: number };
@@ -64,6 +64,16 @@ export function zoomAtCard(
     y: pos.y + offset(camera.y - pos.y, (size.h - card.h * zoom) / 2 - 76),
     zoom,
   };
+}
+
+// A large card can be quite readable with its center offscreen. Use its
+// measured rectangle in world units and leave room for the app controls.
+export function cardInView(camera: Camera, pos: Point, card: CardDimensions | undefined, size: Size) {
+  const scale = camera.zoom * fullScale;
+  const top = size.h / 2 + (camera.y - pos.y) * scale;
+  const halfHeight = (card?.height ?? 0) * scale / 2;
+  return (Math.abs(camera.x - pos.x) - (card?.width ?? 0) / 2) * scale < size.w / 2 - 2 &&
+    top + halfHeight > 50 && top - halfHeight < size.h - 66;
 }
 
 // Store a manual camera only when there is a card to return to. A deleted

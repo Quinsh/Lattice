@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { adjacentCard, bookmark, cameraBetween, entryCard, frameNote, fullScale, savedCamera } from "../src/camera.ts";
+import { adjacentCard, bookmark, cameraBetween, cardInView, entryCard, frameNote, fullScale, savedCamera } from "../src/camera.ts";
 
 const size = { w: 850, h: 560 };
 
@@ -82,4 +82,17 @@ it("enters at the closest visible card, including when the map starts on empty s
   assert.equal(enter(1200,1),2);
   assert.equal(enter(-5000,.5),3);
   assert.equal(entryCard({x:0,y:0,zoom:1},size,[],points),undefined);
+});
+
+it("recognizes an off-center card edge but excludes cards hidden under the controls", () => {
+  const camera = { x: 150, y: -250, zoom: 2 };
+  const card = { width: 100, height: 30 };
+  const visible = (x: number, y: number) => cardInView(camera, { x, y }, card, size);
+  assert.equal(visible(150, -250), true);
+  assert.equal(visible(290, -250), true);
+  assert.equal(visible(310, -250), false);
+  assert.equal(visible(150, -175), false);
+  assert.equal(visible(150, -185), true);
+  assert.equal(visible(150, -320), false);
+  assert.equal(visible(150, -310), true);
 });

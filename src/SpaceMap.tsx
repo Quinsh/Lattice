@@ -29,7 +29,7 @@ import { layoutMotion } from "./layoutMotion";
 import { RegionGlows, Threads } from "./MapRelations";
 import CardPeek, { type Inspection } from "./CardPeek";
 import { cardBounds, cardText, estimateCardDimensions, taskLabel } from "./cards";
-import { adjacentCard, cameraBetween, entryCard, frameNote, fullScale, zoomAt, zoomAtCard, type Camera, type Size } from "./camera";
+import { adjacentCard, cameraBetween, cardInView, entryCard, frameNote, fullScale, zoomAt, zoomAtCard, type Camera, type Size } from "./camera";
 import { useSpaceCamera } from "./useSpaceCamera";
 import { cardPreview } from "./cardPreview";
 import Sky from "./Sky";
@@ -111,7 +111,7 @@ function CameraLayer(p: {
   previewCard: React.RefObject<HTMLButtonElement | null>;
   panelLeft?: number;
   threads: React.ReactNode;
-  peek?: React.ReactNode;
+  overlay?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const { size, base, previewId, previewPos, panelLeft } = p;
@@ -184,7 +184,7 @@ function CameraLayer(p: {
         <div className="space-content" style={{ transform }}>
           {p.children}
         </div>
-        {!view && p.peek}
+        {!view && p.overlay}
       </div>
     </>
   );
@@ -787,6 +787,14 @@ export default function SpaceMap(p: MapProps) {
     }];
   })), [displayed, positions, size]);
 
+  // Filtering, archiving or Auto place can leave no cards on screen. Keep
+  // the chosen view intact for Undo and offer a way back from the empty map.
+  const offscreen = manual && p.allowPeek && !arranging && !draggingId &&
+    !p.autoPlaceRequest && !pendingMotion.current && p.notes.length > 0 &&
+    !p.notes.some(n => {
+      const pos = byId.get(n.id)?.pos;
+      return pos && cardInView(manual, pos, measuredDimsRef.current.get(n.id), size);
+    });
   const peek = overview && p.allowPeek && !arranging && !draggingId && inspection
     ? byId.get(inspection.id)?.n
     : undefined;
@@ -1122,7 +1130,20 @@ export default function SpaceMap(p: MapProps) {
         previewPos={p.preview && byId.get(p.preview.id)?.pos}
         previewCard={previewCard}
         panelLeft={p.panelLeft}
-        peek={peek && inspection && <CardPeek key={peek.id} inspection={inspection} note={peek} />}
+        overlay={offscreen ? (
+          <button
+            className="fit-visible"
+            aria-keyshortcuts="Meta+0 Control+0"
+            onPointerDown={e => e.stopPropagation()}
+            onClick={e => {
+              setManual(null);
+              if (!e.detail) requestAnimationFrame(() =>
+                focusCard(entryCard(fitted, size, p.notes, livePositionsRef.current)));
+            }}
+          >
+            Bring notes into view <kbd aria-hidden="true">⌘ 0</kbd>
+          </button>
+        ) : peek && inspection && <CardPeek key={peek.id} inspection={inspection} note={peek} />}
         threads={<Threads edges={edges} kingEdges={activeKingEdges} byId={byId}
           inspecting={inspecting} settling={settlingIds} moving={moving} />}
       >
