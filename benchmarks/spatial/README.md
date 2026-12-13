@@ -31,3 +31,16 @@ Build the app, run `npx vite preview --host 127.0.0.1`, and pass its port to `no
 The script checks fit, pair intersections, warm reloads, drag cancellation, keyboard pinning, pin-dot release, interrupted spacing changes and malformed-layout protection. With two regular pins and one task pin, it hides tasks, previews the hidden pin in search, edits a visible note to link to it, runs Auto place and reloads. The test compares card coordinates independently of camera movement. Filtering must leave those coordinates unchanged, and Auto place may only change visible pins.
 
 In a separate nine-card reproduction on `f3579f7`, a note linked to a task pin. Hiding and restoring tasks three times moved all eight other cards by up to 61.89 plane units. After the fix the maximum displacement was zero. Restoring the task after editing the linked note also produced zero displacement, down from 36.33 units.
+
+## A follower trapped behind two pins
+
+Run `node benchmarks/spatial/obstacles.mjs [checkout-root]` with a checkout of `4d1f8fb` and again on this branch. Two blockers have varied width, height and separation. A third fixed pin wins by a score difference of .000001. The 4,860 fixtures in each solver mode also vary the winning pin’s distance, starting height and the moving card’s dimensions.
+
+| Cases | Before | With final clearance check |
+| --- | ---: | ---: |
+| More than twice preferred distance, instant | 800 | 0 |
+| More than twice preferred distance, stepwise | 1,430 | 0 |
+| Still behind the blockers, instant / stepwise | 785 / 1,425 | 0 / 0 |
+| Moved pins or intersecting pairs | 0 | 0 |
+
+The two-distance cutoff identifies stalls in this fixture. It is not a general measure of layout quality. A crowded ring without an open slot can still leave a card farther away. The [gesture test](../../tests/browser/gestures.test.mjs) releases a real card and checks its destination across reload. The [gravity tests](../../tests/gravity.test.ts) also cover an occupied ring, simultaneous retries, Auto place, deliberate speed limits and a moving pair elsewhere.

@@ -143,6 +143,10 @@ function directionalAllowance(
   return Math.min(rx, ry);
 }
 
+function springSpacing(score: number, scale: number) {
+  return scale * (0.15 + 3 * Math.exp(-4.5 * score));
+}
+
 function rectOverlapMetrics(
   ax: number,
   ay: number,
@@ -554,6 +558,40 @@ function polish(nodes: PhysicsCardNode[], canMove: boolean[], gap: number, kings
   separateRemaining(nodes, canMove, gap);
 }
 
+// Only a blocked follower needs to test new positions. Index the settled
+// rectangles once, using cells at least one collision width and height wide.
+function settledCards(nodes: PhysicsCardNode[], gap: number) {
+  let w = 1, h = 1;
+  for (const n of nodes) {
+    w = Math.max(w, n.width + gap);
+    h = Math.max(h, n.height + gap);
+  }
+  const cells = new Map<string, PhysicsCardNode[]>();
+  function add(n: PhysicsCardNode) {
+    const key = Math.floor(n.x / w) + ":" + Math.floor(n.y / h);
+    const cell = cells.get(key);
+    if (cell) cell.push(n);
+    else cells.set(key, [n]);
+  }
+  for (const n of nodes) add(n);
+  function occupied(
+    n: PhysicsCardNode, x: number, y: number, accept?: (other: PhysicsCardNode) => boolean,
+  ) {
+    const col = Math.floor(x / w), row = Math.floor(y / h);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const cell = cells.get((col + dx) + ":" + (row + dy));
+      if (!cell) continue;
+      for (const other of cell) {
+        if (other !== n && Math.abs(x - other.x) < (n.width + other.width) / 2 + gap &&
+            Math.abs(y - other.y) < (n.height + other.height) / 2 + gap &&
+            (!accept || accept(other))) return true;
+      }
+    }
+    return false;
+  }
+  return { add, occupied };
+}
+
 type PinPull = { pinId: string; score: number; cosine: number };
 export type PinWinners = ReadonlyMap<string, PinPull>;
 
@@ -659,7 +697,8 @@ export class SpaceSimulation {
   private kingCenterX: number;
   private kingCenterY: number;
   private finish?: {
-    start: number;
+    elapsed: number;
+    duration: number;
     positions: { x: number; y: number; dx: number; dy: number }[];
   };
 
@@ -900,20 +939,68 @@ export class SpaceSimulation {
     return max;
   }
 
+  // Two adjacent pins can steer a follower in opposite directions. Projection
+  // can then undo every step of its journey toward the actual winner.
+  private retryBlockedFollowers(canMove: boolean[]) {
+    // Preserve single steps, disabled forces and explicit speed limits.
+    if (this.pins.length < 2 || this.maxTicks <= 1 || !this.adaptiveSpeed ||
+        this.stiffness <= 0 || this.damping <= 0) return false;
+    const gap = this.gap;
+    let index: ReturnType<typeof settledCards> | undefined;
+    let moved = false;
+    for (const [id, { pin, score }] of this.pinPulls) {
+      const i = this.indexById.get(id)!;
+      if (!canMove[i] || score <= 0) continue;
+      const n = this.nodes[i];
+      const { d, ux, uy } = unitVector(n.x, n.y, pin.x, pin.y, id, pin.id);
+      const spacing = springSpacing(score, this.extraSpace);
+      const target = directionalAllowance(n, pin, ux, uy, gap) + spacing;
+      if (d < 2 * target) continue;
+
+      // A gap-sized step catches a pin in contact. A second probe covers
+      // followers held off the obstacle by its short-range repulsion.
+      index ??= settledCards(this.nodes, gap);
+      const cards = index;
+      const fixedAhead = (other: PhysicsCardNode) => {
+        // Auto place has also finished positioning its pins by now.
+        if (!other.pinned || other === pin) return false;
+        // A compressed cushion behind the card cannot block forward travel.
+        return (other.x - n.x) * ux > 0 || (other.y - n.y) * uy > 0;
+      };
+      const blocked = (step: number) => cards.occupied(n, n.x + ux * step, n.y + uy * step, fixedAhead);
+      if (!blocked(gap) && !blocked(Math.min(d - target, this.repulsionRange / 2))) continue;
+
+      // Try the original approach first, then fan out to either side. Keep
+      // every other card in place, including earlier successful retries.
+      const angle = Math.atan2((n.savedY ?? n.y) - pin.y, (n.savedX ?? n.x) - pin.x);
+      for (let k = 0; k < 24; k++) {
+        // Approach at 0, +15, -15, +30, -30, ... degrees from that ray.
+        const theta = angle + (k % 2 ? k + 1 : -k) * Math.PI / 24;
+        const x = Math.cos(theta), y = Math.sin(theta);
+        const radius = directionalAllowance(n, pin, x, y, gap) + spacing;
+        const nx = pin.x + radius * x, ny = pin.y + radius * y;
+        if (radius >= d - gap || cards.occupied(n, nx, ny)) continue;
+        n.x = nx;
+        n.y = ny;
+        n.vx = n.vy = 0;
+        // Old buckets hold references, so exact checks see this new position.
+        cards.add(n);
+        moved = true;
+        break;
+      }
+    }
+    return moved;
+  }
+
   step(dtScale = 1): boolean {
     if (this.settled) return true;
 
     const dt = clamp(dtScale, 0.2, 2.2);
     const count = this.nodes.length;
-    if (count === 0 || this.ticks >= this.maxTicks) {
-      this.ticks = Math.min(this.ticks, this.maxTicks);
-      this.settled = true;
-      return true;
-    }
-
     if (this.finish) {
       this.ticks = Math.min(this.maxTicks, this.ticks + dt);
-      const t = (this.ticks - this.finish.start) / (this.maxTicks - this.finish.start);
+      this.finish.elapsed += dt;
+      const t = Math.min(1, this.finish.elapsed / this.finish.duration);
       const ease = t * t * (3 - 2 * t);
       for (const [i, pos] of this.finish.positions.entries()) {
         this.nodes[i].x = pos.x + ease * pos.dx;
@@ -921,6 +1008,11 @@ export class SpaceSimulation {
       }
       this.settled = t >= 1;
       return this.settled;
+    }
+    if (count === 0 || this.ticks >= this.maxTicks) {
+      this.ticks = Math.min(this.ticks, this.maxTicks);
+      this.settled = true;
+      return true;
     }
 
     const canMove = this.computeMovableMask();
@@ -956,7 +1048,7 @@ export class SpaceSimulation {
         const { d, ux, uy } = unitVector(a.x, a.y, b.x, b.y, a.id, b.id);
         const allowance = directionalAllowance(a, b, ux, uy, kingPairs ? this.kingGap : this.gap);
         const spacing = kingPairs ? 48 * this.kingDistanceScale : this.extraSpace;
-        const preferred = allowance + spacing * (0.15 + 3 * Math.exp(-4.5 * score));
+        const preferred = allowance + springSpacing(score, spacing);
         const delta = d - preferred;
         const gain = score * score / (score * score + 0.22 ** 2);
         const stiffness = kingPairs && this.mode === "space" ? 0.0022 : this.stiffness;
@@ -987,7 +1079,7 @@ export class SpaceSimulation {
       const n = this.nodes[i];
       const { d, ux, uy } = unitVector(n.x, n.y, pin.x, pin.y, id, pin.id);
       const preferred = directionalAllowance(n, pin, ux, uy, this.gap)
-        + this.extraSpace * (0.15 + 3 * Math.exp(-4.5 * score));
+        + springSpacing(score, this.extraSpace);
       let dx = (d - preferred) * ux;
       let dy = (d - preferred) * uy;
       // A card exactly behind a fixed rectangle can otherwise get stuck
@@ -1223,44 +1315,48 @@ export class SpaceSimulation {
     // Large clouds converging on one pin may still overlap near the tick
     // budget. Reserve the final second to glide to a clear arrangement
     // instead of teleporting displaced cards on the final frame.
-    const tail = this.maxTicks - Math.min(90, this.maxTicks * .25);
-    if (this.mode === "space" && this.ticks < this.maxTicks &&
-        this.ticks >= tail && this.ticks - dt < tail && this.maxOverlap(canMove) > this.gap) {
-      const positions = this.nodes.map(({ x, y }) => ({ x, y, dx: 0, dy: 0 }));
-      polish(this.nodes, canMove, 2, kings?.kingIds);
+    const glide = Math.min(90, this.maxTicks * .25);
+    const tail = this.maxTicks - glide;
+    const atTail = this.mode === "space" && this.ticks < this.maxTicks &&
+      this.ticks >= tail && this.ticks - dt < tail;
+    const moving = this.ticks < this.minTicks || maxSpeed >= this.settleSpeed;
+    if (this.ticks < this.maxTicks && !atTail && moving) return false;
+    const maxOverlap = this.maxOverlap(canMove);
+    // The soft cushion can compress slightly at equilibrium. A stationary
+    // group with space between the actual card boundaries is safe to stop.
+    const overlapCeiling = this.mode === "instant" ? 0.1
+      : this.pinPulls.size && !this.kingAutoPlace ? this.gap * 0.5 : 0.35;
+    const crowded = atTail && maxOverlap > this.gap;
+    if (!crowded && this.ticks < this.maxTicks && (moving || maxOverlap >= overlapCeiling)) return false;
+
+    // Let unrelated cards finish their normal motion before retrying. A
+    // follower can still be trapped when the physics budget runs out.
+    const animate = this.mode === "space" &&
+      (crowded || (this.pins.length > 1 && this.pinPulls.size > 0));
+    const positions = animate ? this.nodes.map(({ x, y }) => ({ x, y, dx: 0, dy: 0 })) : undefined;
+    const gap = this.mode === "instant" ? this.gap : 2;
+    if (maxOverlap > this.gap - gap + .001) polish(this.nodes, canMove, gap, kings?.kingIds);
+    const retried = this.retryBlockedFollowers(canMove);
+    if (positions && (retried || crowded)) {
       for (const [i, pos] of positions.entries()) {
         const node = this.nodes[i];
         pos.dx = node.x - pos.x;
         pos.dy = node.y - pos.y;
         node.x = pos.x;
         node.y = pos.y;
-        node.vx = node.vy = 0;
+        if (crowded) node.vx = node.vy = 0;
       }
-      this.finish = { start: this.ticks, positions };
+      this.finish = { elapsed: 0, duration: crowded ? this.maxTicks - this.ticks : glide, positions };
       return false;
     }
-    if (this.ticks < this.maxTicks &&
-        (this.ticks < this.minTicks || maxSpeed >= this.settleSpeed)) return false;
-    const maxOverlap = this.maxOverlap(canMove);
-    // The soft cushion can compress slightly at equilibrium. A stationary
-    // group with space between the actual card boundaries is safe to stop.
-    const overlapCeiling = this.mode === "instant" ? 0.1
-      : this.pinPulls.size && !this.kingAutoPlace ? this.gap * 0.5 : 0.35;
-    if (maxOverlap < overlapCeiling || this.ticks >= this.maxTicks) {
-      // Animated motion can stop with a compressed cushion. Repair only
-      // visible collisions there, keeping the last frame close to the last tick.
-      const gap = this.mode === "instant" ? this.gap : 2;
-      if (maxOverlap > this.gap - gap + .001) {
-        polish(this.nodes, canMove, gap, kings?.kingIds);
-      }
-      this.settled = true;
-    }
-    return this.settled;
+    this.settled = true;
+    return true;
   }
 
   settleAll(maxTicks = this.maxTicks): PhysicsCardNode[] {
     const limit = Math.max(0, maxTicks);
-    while (!this.settled && this.ticks < limit) {
+    // The final glide is visual only. It never runs another physics tick.
+    while (!this.settled && (this.ticks < limit || (this.finish && limit >= this.maxTicks))) {
       this.step();
     }
     return this.nodes;

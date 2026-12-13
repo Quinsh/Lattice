@@ -97,6 +97,28 @@ const center = async card => {
   return {x:x + width / 2, y:y + height / 2};
 };
 
+it("releases a linked card past two fixed blockers and remembers its destination", async t => {
+  const {page, card, key} = await open(t,
+    ["Course agenda A", "Course agenda B", "# East gate", "[[East gate]] tickets"],
+    [[0,-19],[0,19],[260,0],[-92,10]], "no-preference");
+  const pins = () => Promise.all([0, 1, 2].map(i => position(card(i))));
+  const fixed = await pins();
+  await page.waitForFunction(() => window.writes.at(-1)?.settledLayout);
+  const initial = await page.evaluate(() => window.writes.at(-1).settledLayout);
+  await card(3).focus();
+  await key("p");
+  await page.waitForFunction(previous => window.writes.some(cache =>
+    cache.settledLayout && cache.settledLayout !== previous), initial);
+  const x = (await center(card(3))).x;
+  assert.ok(x > ((await center(card(1))).x + (await center(card(2))).x) / 2);
+  assert.deepEqual(await pins(), fixed);
+  const after = await position(card(3));
+  await page.reload();
+  await card(3).waitFor();
+  assert.equal(await position(card(3)), after);
+  assert.deepEqual(await pins(), fixed);
+});
+
 it("shows successive saved edits, task filters and captures without writing provisional geometry", async t => {
   const {page, card, key, button, save, resume} = await open(t,
     ["West", "East", "West original"], [[-400,0],[400,0]]);

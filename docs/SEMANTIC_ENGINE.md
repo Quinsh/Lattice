@@ -123,6 +123,8 @@ $$ F_{ij}=\kappa\frac{a_{ij}^2}{a_{ij}^2+0.22^2}R\tanh((d_{ij}-L_{ij})/R). $$
 
 The destination solver uses $R=220$ and $\kappa=.14$. Live drags use $R=120$ and $\kappa=.0045$. A card following a pin steers around obstacles and can travel faster when far from the target.
 
+At the end of a solve, a follower still blocked by another pin at twice its preferred distance can [try up to 24 clear positions](../benchmarks/spatial/README.md) around its winner. It starts on the original approach side. It must move closer without displacing any other card. If all positions are occupied, the solver leaves the follower in place. The stepwise API can add up to 90 ticks of visual interpolation after the physics budget. The app uses its own short animation to the instant solver’s destination.
+
 - Normal app layout sets short-range repulsion to $90$ times node distance. Auto place gives pinned pairs a range of $220$ times king distance. Existing positions exert a restoring force with coefficient .016 for ordinary settlement, .012 for spacing and Auto place, and .0003 during a live drag. Pin followers cap remembered displacement at 48 units per axis.
 - A uniform grid narrows collision and repulsion candidates above 48 cards. The simulation repairs residual overlaps at settlement. Two fixed cards can overlap when the user puts them there.
 - An ordinary edit wakes changed notes, their immediate neighbors and nearby cards. Changing pins can reassign every floating note. Motion in progress survives successive edits. Reduce Motion uses immediate settlement for ordinary updates.

@@ -253,3 +253,103 @@ it("uses the higher text similarity to resolve a contextual tie", () => {
   });
   assert.ok(sim.settleAll()[2].x > 750);
 });
+
+// Measured sizes of two one-line cards, a pinned title and a released
+// wikilink. The gap between the two blockers cannot fit the follower.
+function blockedCards() {
+  return [
+    { id: "lower", x: 0, y: -19, width: 67.5, height: 24, pinned: true },
+    { id: "upper", x: 0, y: 19, width: 67, height: 24, pinned: true },
+    { id: "winner", x: 260, y: 0, width: 42.5, height: 24, pinned: true },
+    { id: "follower", x: -92, y: 10, width: 75.5, height: 24, isNew: true },
+  ];
+}
+
+for (const mode of ["instant", "space"] as const) {
+  it(mode + " escapes two fixed blockers toward the unpruned near-tie winner", () => {
+    const cards = blockedCards();
+    cards.push({ ...cards[3], id: "unrelated", x: -980, y: -500 });
+    const sim = new SpaceSimulation(cards, [], {
+      mode, repulsionRange: 90, activeIds: new Set(["follower"]),
+      pinCandidates: new Map([["follower", [
+        { id: "winner", similarity: .610001, rawCosine: .610001 },
+        { id: "lower", similarity: .61, rawCosine: .61 },
+      ]]]),
+    });
+    const follower = sim.nodes[3];
+    let lastStep = 0;
+    while (!sim.settled) {
+      const { x, y } = follower;
+      sim.step();
+      lastStep = Math.hypot(x - follower.x, y - follower.y);
+    }
+    assert.ok(follower.x > 145 && follower.x < 260);
+    assert.ok(Math.abs(follower.y) < 20, "prefer the original side if clear");
+    if (mode === "space") assert.ok(lastStep < 1, "no final-frame jump");
+    for (const i of [0, 1, 2, 4]) {
+      assert.deepEqual([sim.nodes[i].x, sim.nodes[i].y], [cards[i].x, cards[i].y]);
+    }
+  });
+}
+
+it("finishes an unrelated pair's motion before a blocked follower's final glide", () => {
+  const pair = ["left", "right"].map((id, i) =>
+    ({ id, width: 50, height: 24, x: i * 800, y: 1000, isNew: true }));
+  const edges = [link("left", "right", .89)];
+  const options = { mode: "space" as const, repulsionRange: 90, maxTicks: 100 };
+  const alone = new SpaceSimulation(pair, edges, options).settleAll();
+  const sim = new SpaceSimulation([...blockedCards(), ...pair],
+    [...edges, link("follower", "winner", 1)], options);
+  const result = sim.settleAll();
+  assert.ok(sim.settled && sim.ticks === options.maxTicks);
+  assert.ok(result[3].x > 145);
+  assert.deepEqual(result.slice(4), alone);
+});
+
+it("treats Auto place pins as obstacles once their layout is final", () => {
+  const [a, b, winner, follower] = blockedCards();
+  const pins = [a, b, winner];
+  const options = {
+    repulsionRange: 90,
+    kingAutoPlace: {
+      kingIds: new Set(pins.map(n => n.id)), kingEdges: [link(a.id, b.id, .81)],
+    },
+  };
+  const placed = new SpaceSimulation(pins, [], options).settleAll();
+  const result = new SpaceSimulation([...pins, { ...follower, isNew: false }],
+    [link(follower.id, winner.id, .92)], options).settleAll();
+  assert.deepEqual(result.slice(0, 3), placed);
+  assert.ok(result[3].x > (result[0].x + result[2].x) / 2);
+});
+
+it("reserves each retry position before the next blocked follower chooses", () => {
+  const [a, b, winner, f] = blockedCards();
+  const cards = [a, b, winner, f, { ...a, id: "a2", x: 520 }, { ...b, id: "b2", x: 520 },
+    { ...f, id: "second", x: 612, savedX: f.x, savedY: f.y }];
+  const edges = [f.id, "second"].map(id => link(id, winner.id, 1));
+  const solve = () => new SpaceSimulation(cards, edges, { repulsionRange: 90 }).settleAll();
+  const result = solve();
+  assert.deepEqual(solve(), result);
+  for (const follower of [result[3], result[6]]) {
+    assert.ok(Math.hypot(follower.x - winner.x, follower.y - winner.y) < 110);
+    for (const n of result) if (n !== follower) {
+      assert.ok(Math.abs(follower.x - n.x) >= (follower.width + n.width) / 2 ||
+        Math.abs(follower.y - n.y) >= (follower.height + n.height) / 2);
+    }
+  }
+});
+
+it("keeps occupied slots, sleeping followers and deliberate speed limits intact", () => {
+  const cards = blockedCards();
+  const edges = [link("follower", "winner", 1)];
+  const sleeping = new SpaceSimulation(cards, edges, { activeIds: new Set() }).settleAll();
+  assert.deepEqual([sleeping[3].x, sleeping[3].y], [-92, 10]);
+  const limited = new SpaceSimulation(cards, edges, { maxStep: 1, maxTicks: 4 }).settleAll();
+  assert.ok(Math.hypot(limited[3].x + 92, limited[3].y - 10) <= 4.001);
+  const occupied = [[180, 0], [340, 0], [260, -46], [260, 46]].map(([x, y], i) =>
+    ({ id: "resting" + i, x, y, width: 75, height: 24 }));
+  const result = new SpaceSimulation([...cards, ...occupied], edges,
+    { activeIds: new Set(["follower"]), repulsionRange: 90 }).settleAll();
+  assert.deepEqual(result.slice(4).map(n => [n.x, n.y]), occupied.map(n => [n.x, n.y]));
+  assert.ok(result[3].x < 0, "no clear place beside the winner");
+});
