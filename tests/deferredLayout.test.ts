@@ -57,3 +57,17 @@ it("keeps queued snapshots stable across position updates and subsequent edits",
   assert.deepEqual(queued, copy);
   assert.notDeepEqual(queued, engine.exportCache());
 });
+
+it("seeds from legacy floating coordinates once and restores measured settlement on relaunch", async () => {
+  const legacy = structuredClone(pinned);
+  Object.assign(legacy.notes.n1, { x: 101, y: 202 });
+  const engine = new LatticeSemanticEngine(deferred);
+  const first = await engine.processNotes(notes, legacy);
+  assert.deepEqual(first.nodes[1].position, { x: 101, y: 202 });
+  engine.updateAutoPositions(positions, legacy);
+  const restored = await new LatticeSemanticEngine(deferred, engine.exportCache()).processNotes(notes, legacy);
+  assert.deepEqual(restored.nodes[1].position, positions.n1);
+  assert.equal(restored.nodes[1].layoutChanged, false);
+  assert.deepEqual(restored.nodes[0].position, { x: 123, y: 456 });
+  assert.equal(legacy.notes.n1.x, 101);
+});

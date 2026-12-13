@@ -545,7 +545,8 @@ export class LatticeSemanticEngine implements SemanticEngine {
     index: EmbeddingIndex,
     activeIdsHint?: Set<string>,
   ): Map<string, Point> {
-    // First determine known coordinates (pinned / layout / cached / input position)
+    // Pins always win. Legacy coordinates on floating notes are seeds only.
+    // Reapplying a seed on a settled reload can put a card back under a pin.
     const knownCoords = new Map<string, { x: number; y: number }>();
     for (const note of workingNotes) {
       const rec = layout?.notes[note.id];
@@ -555,13 +556,13 @@ export class LatticeSemanticEngine implements SemanticEngine {
         const x = rec?.x ?? note.position?.x ?? cached?.autoPosition?.x ?? 0;
         const y = rec?.y ?? note.position?.y ?? cached?.autoPosition?.y ?? 0;
         knownCoords.set(note.id, { x, y });
-      } else if (typeof rec?.x === "number" && typeof rec?.y === "number") {
-        knownCoords.set(note.id, { x: rec.x, y: rec.y });
       } else if (cached?.autoPosition) {
         knownCoords.set(note.id, {
           x: cached.autoPosition.x,
           y: cached.autoPosition.y,
         });
+      } else if (typeof rec?.x === "number" && typeof rec?.y === "number") {
+        knownCoords.set(note.id, { x: rec.x, y: rec.y });
       } else if (note.position) {
         knownCoords.set(note.id, { x: note.position.x, y: note.position.y });
       }
