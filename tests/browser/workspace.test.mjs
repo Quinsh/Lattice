@@ -58,9 +58,15 @@ it("recovers Unicode drafts, guards IME and retains selection and undo across Pr
   await key("Enter");
   await field.fill("臺北\n서울 🌿");
   await field.dispatchEvent("compositionstart", { data: "漢" });
+  const canUnload = () => page.evaluate(() =>
+    window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  assert.equal(await canUnload(), false);
+  assert.equal(await field.getAttribute("data-composing"), "true");
   await field.dispatchEvent("keydown", { key: "Enter", shiftKey: true, keyCode: 229, isComposing: true });
   await field.dispatchEvent("keydown", { key: "Escape", isComposing: true });
   await field.dispatchEvent("compositionend", { data: "漢" });
+  assert.equal(await canUnload(), true);
+  assert.equal(await field.getAttribute("data-composing"), null);
   assert.equal(await field.inputValue(), "臺北\n서울 🌿");
   assert.equal(await backups(), 1);
   assert.deepEqual(await stored(), {});

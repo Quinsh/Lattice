@@ -230,9 +230,9 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     if (!ready || recoveryChecked.current) return;
     recoveryChecked.current = true;
     try {
-      const recovered = findDraft(dir, documents, layout, occupied);
+      const recovered = findDraft(dir, documents, layout, { occupied, folder: session.folderIdentity });
       if (!recovered) return;
-      if (afterErase || pop || switching) setDraftCount(recovered.remaining + 1);
+      if (recovered.differentFolder || afterErase || pop || switching) setDraftCount(recovered.remaining + 1);
       else openDraft(recovered);
     } catch {
       notify("Draft recovery is unavailable on this device.");
@@ -247,7 +247,9 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     if (scan !== draftScan.current || eraseStarted.current) return;
     try {
       const latest = session.snapshot();
-      const next = findDraft(dir, latest.notes, latest.layout, busy, "session");
+      const next = findDraft(dir, latest.notes, latest.layout, {
+        occupied: busy, source: "session", folder: session.folderIdentity,
+      });
       if (review && next) return openDraft(next);
       setDraftCount(next ? next.remaining + 1 : 0);
       if (review) {
@@ -527,7 +529,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   }
 
   useLayoutEffect(() => closeGuard.attach({
-    blocked: () => eraseStarted.current || !!document.querySelector("[data-draft-unsafe]"),
+    blocked: () => eraseStarted.current || !!document.querySelector("[data-draft-unsafe], .paper-source[data-composing]"),
     flushCache: index.flushCache,
     flushWrites: () => session.flush(),
   }), [session, index.flushCache]);
@@ -967,6 +969,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
             key={selected}
             spaceName={space.name}
             dir={dir}
+            folderIdentity={session.folderIdentity}
             recovery={recovery}
             links={links}
             notes={all}

@@ -41,6 +41,7 @@ export class SpaceSession {
   }
 
   snapshot = () => this.state;
+  get folderIdentity() { return this.opened; }
   get hasUnsavedLayout() { return this.manualLayoutPending; }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);

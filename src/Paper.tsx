@@ -21,6 +21,7 @@ type Props = {
   onUnpin?: () => void;
   onArchive?: () => void;
   dir: string;
+  folderIdentity?: string;
   recovery?: RecoveredDraft;
   links: LinkIndex;
   notes: readonly AtomicNote[];
@@ -63,12 +64,13 @@ function revealMatch(field: HTMLTextAreaElement, query: string, from: number) {
 
 export default function Paper({
   spaceName, markdown, isNew, isPinned, onUnpin, onArchive,
-  dir, recovery, links, notes, layout, reading, navigate, back, forward, save, saveCopy, close,
+  dir, folderIdentity, recovery, links, notes, layout, reading, navigate, back, forward, save, saveCopy, close,
 }: Props) {
   const noteId = reading.id;
   // Paper is keyed by note ID. Keep one recovery record through all its
   // in-place saves, even when a new capture becomes a saved document.
-  const [backup] = useState(() => recovery?.backup ?? new DraftBackup(dir, noteId, isNew ? undefined : markdown));
+  const [backup] = useState(() => recovery?.backup ??
+    new DraftBackup(dir, noteId, isNew ? undefined : markdown, folderIdentity));
   const [write, setWrite] = useState(isNew || !!recovery);
   const [draft, setDraft] = useState(recovery?.text ?? markdown);
   const latest = useRef(draft);
@@ -164,8 +166,8 @@ export default function Paper({
   }, [saving, isPinned, write]);
 
   useEffect(() => {
-    if (!dirty || !backupFailed) return;
     function preventLoss(event: BeforeUnloadEvent) {
+      if (!composing.current && !(dirty && backupFailed)) return;
       event.preventDefault();
       event.returnValue = true;
     }
@@ -399,7 +401,9 @@ export default function Paper({
         </div>
         {recovery && dirty && (
           <p className="paper-notice" role="status">
-            {recovery.changed
+            {recovery.differentFolder
+              ? "This draft belongs to another folder previously at this path. Saving adds a separate copy to this Space."
+              : recovery.changed
               ? "Draft recovered. The original changed, moved or was archived. This will save as a new note."
               : "Draft recovered. Review your changes before saving."}
           </p>
@@ -420,8 +424,16 @@ export default function Paper({
           aria-activedescendant={completion.activeId}
           onBlur={completion.dismiss}
           onPointerDown={completion.dismiss}
-          onCompositionStart={() => { composing.current = true; completion.dismiss(); }}
-          onCompositionEnd={() => { composing.current = false; }}
+          onCompositionStart={e => {
+            // A native Quit can arrive before the IME's first input event.
+            composing.current = true;
+            e.currentTarget.dataset.composing = "true";
+            completion.dismiss();
+          }}
+          onCompositionEnd={e => {
+            composing.current = false;
+            delete e.currentTarget.dataset.composing;
+          }}
           onChange={e => {
             edit(authoredText(markdown, e.currentTarget.value));
             if (!composing.current && !(e.nativeEvent as InputEvent).isComposing) {

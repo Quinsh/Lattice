@@ -102,13 +102,13 @@ it("counts only available drafts and rechecks the original before each review", 
     map.set(key + updated, JSON.stringify({ id, text, updated, baseHash: null }));
   }
   const held = new Set([key + "4"]);
-  const first = findDraft("queue", original, undefined, held)!;
+  const first = findDraft("queue", original, undefined, { occupied: held })!;
   assert.equal(first.remaining, 1);
   assert.equal(first.text, "newest");
   assert.equal(map.has(key + "3"), false);
   assert.equal(map.has(key + "4"), true);
   assert.ok(first.backup.clear());
-  const next = findDraft("queue", original, undefined, held)!;
+  const next = findDraft("queue", original, undefined, { occupied: held })!;
   assert.equal(next.text, "older");
   assert.equal(next.remaining, 0);
   assert.ok(next.backup.clear());
@@ -120,10 +120,55 @@ it("does not delete a backup matching an older in-memory snapshot during a resca
   const d = new DraftBackup("rescan", id, "New file version");
   d.store("Earlier version");
   const stale = parse({ [id]: "Earlier version" });
-  assert.equal(findDraft("rescan", stale, undefined, undefined, "session"), undefined);
+  assert.equal(findDraft("rescan", stale, undefined, { source: "session" }), undefined);
   const current = parse({ [id]: "New file version" });
   const restored = findDraft("rescan", current)!;
   assert.equal(restored.text, "Earlier version");
   assert.equal(restored.changed, false);
   restored.backup.clear();
+});
+
+it("never prunes or overwrites from a different Mac folder at the same path", () => {
+  const original = { folder: "1:10" }, replacement = { folder: "1:20" };
+  const notes = parse({ [id]: "Base" });
+  const backup = new DraftBackup("Shared", id, "Base", original.folder);
+  backup.store("Unsaved");
+  const equal = findDraft("Shared", parse({ [id]: "Unsaved" }), undefined, replacement)!;
+  assert.ok(equal.differentFolder);
+  const copy = findDraft("Shared", notes, undefined, replacement)!;
+  assert.ok(copy.differentFolder && copy.changed && copy.id !== id);
+  copy.backup.store("Edited during review");
+  const pending = findDraft("Shared", notes, undefined, original)!;
+  assert.equal(pending.text, "Edited during review");
+  assert.equal(pending.id, id);
+  assert.equal(pending.changed, false);
+  // Once a separate copy is saved, continued typing belongs to its folder.
+  copy.backup.committed("Edited during review", "One more line");
+  const resumed = findDraft("Shared", parse({ [copy.id]: "Edited during review" }), undefined, replacement)!;
+  assert.equal(resumed.id, copy.id);
+  assert.equal(resumed.changed, false);
+  assert.equal(resumed.text, "One more line");
+  assert.ok(resumed.backup.clear());
+});
+
+it("prefers drafts from the active folder over a newer mismatched capture", () => {
+  const options = { folder: "1:10" };
+  const first = new DraftBackup("Path", id, undefined, options.folder);
+  first.store("Current directory");
+  const later = new DraftBackup("Path", id, undefined, "2:111");
+  later.store("Other directory");
+  const selected = findDraft("Path", [], undefined, options)!;
+  assert.equal(selected.text, "Current directory");
+  assert.equal(selected.remaining, 1);
+  assert.equal(selected.differentFolder, false);
+  selected.backup.clear();
+  const next = findDraft("Path", [], undefined, options)!;
+  assert.ok(next.differentFolder && next.changed && next.id !== id);
+  next.backup.clear();
+  const legacy = new DraftBackup("Path", id);
+  legacy.store("No recorded folder ID");
+  const old = findDraft("Path", [], undefined, options)!;
+  assert.equal(old.id, id);
+  assert.equal(old.differentFolder, false);
+  old.backup.clear();
 });
