@@ -38,7 +38,7 @@ function installHost({ gate }) {
     transformCallback(handler) { return callbacks.push(handler) - 1; },
     async invoke(command, args = {}) {
       host.calls.push(command);
-      if (gates[command]) await gates[command];
+      if (gates[command] && !(command === "list_spaces" && args.dir === "/temp/base")) await gates[command];
       const f = folders[args.dir];
       switch (command) {
         case "plugin:event|listen":
@@ -160,4 +160,16 @@ it("recovers the map after a stalled desktop cache read and ignores the late res
   await release("read_semantic_cache");
   await call("write_semantic_cache");
   assert.equal(await page.locator(".glassnote").count(), 1);
+});
+
+it("allows changing folders while discovery is stalled and ignores late results from the previous root", async t => {
+  const { page, call, release, button } = await open(t, { gate: "list_spaces", records: { "lattice-dir": "/temp/other" } });
+  await call("list_spaces");
+  await page.getByText("Opening your notes folder…").waitFor();
+  await button("Choose notes folder…").click();
+  await page.locator(".glassnote").getByText("Starter").waitFor();
+  await release("list_spaces");
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await page.locator(".glassnote").innerText(), "Starter");
+  assert.equal(await page.evaluate(() => localStorage.getItem("lattice-dir")), "/temp/base");
 });

@@ -66,6 +66,28 @@ function remember(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch { /* Preferences are optional. */ }
 }
 
+// Keep ordinary local opens quiet. A removable drive or volume can stall
+// discovery for much longer, before the Space picker is even available.
+function OpeningFolder({ choose }: { choose: () => void }) {
+  const [stage, setStage] = useState<"initial" | "waiting" | "slow">("initial");
+  useEffect(() => {
+    const waiting = setTimeout(() => setStage("waiting"), 320);
+    const slow = setTimeout(() => setStage("slow"), 3500);
+    return () => { clearTimeout(waiting); clearTimeout(slow); };
+  }, []);
+  return (
+    <main className="shell" data-tauri-drag-region>
+      <div className="empty-location" role="status">
+        {stage !== "initial" && <strong>Opening your notes folder…</strong>}
+        {stage === "slow" && isTauri() && <>
+          <span>If the folder is on another drive, check its connection.</span>
+          <button onClick={choose}>Choose notes folder…</button>
+        </>}
+      </div>
+    </main>
+  );
+}
+
 function App() {
   const [root, setRoot] = useState(() => preferred("lattice-dir") || "");
   const [revision, setRevision] = useState<{ key: number; erased?: string }>({ key: 0 });
@@ -109,22 +131,24 @@ function App() {
     setRoot(path);
   }
 
+  async function selectFolder() {
+    try {
+      const path = await open({ directory: true });
+      if (path) chooseRoot(path);
+    } catch (reason) { setError(message(reason)); }
+  }
+
   if (error) return (
     <div className="overlay">
       <div className="modal panel">
         <h2>Couldn’t open your notes folder</h2>
         <p role="alert">{error}</p>
         <button onClick={() => { setError(""); setDiscovery(n => n + 1); }}>Try again</button>
-        {isTauri() && <button onClick={async () => {
-          try {
-            const path = await open({ directory: true });
-            if (path) chooseRoot(path);
-          } catch (reason) { setError(message(reason)); }
-        }}>Choose notes folder…</button>}
+        {isTauri() && <button onClick={selectFolder}>Choose notes folder…</button>}
       </div>
     </div>
   );
-  if (!current) return null;
+  if (!current) return <OpeningFolder key={root} choose={selectFolder} />;
 
   return (
     <Workspace

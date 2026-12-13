@@ -66,11 +66,14 @@ fn valid_space_name(name: &str) -> bool {
 }
 
 #[tauri::command]
-fn list_spaces(app: tauri::AppHandle, dir: String) -> Result<Vec<(String, String)>, String> {
-    let root = notes_path(&app, &dir)?;
+async fn list_spaces(app: tauri::AppHandle, dir: String) -> Result<Vec<(String, String)>, String> {
+    on_disk(move || discover_spaces(notes_path(&app, &dir)?, dir.is_empty())).await
+}
+
+fn discover_spaces(root: PathBuf, bootstrap: bool) -> Result<Vec<(String, String)>, String> {
     // Bootstrap the default notebook only at discovery. Saving or loading a
     // missing Space or a disconnected custom root must never recreate it.
-    if dir.is_empty() {
+    if bootstrap {
         fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     }
     let spaces = existing_folder(root)?.join("Spaces");
@@ -85,20 +88,29 @@ fn list_spaces(app: tauri::AppHandle, dir: String) -> Result<Vec<(String, String
     let mut result = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
-        let name = entry.file_name().to_string_lossy().into_owned();
+        // A lossy replacement could silently point to a different folder.
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
         if valid_space_name(&name) && entry.file_type().map_err(|e| e.to_string())?.is_dir() {
-            result.push((name, entry.path().to_string_lossy().into_owned()));
+            if let Some(path) = entry.path().to_str() {
+                result.push((name, path.to_owned()));
+            }
         }
     }
     Ok(result)
 }
 
 #[tauri::command]
-fn create_space(app: tauri::AppHandle, dir: String, name: String) -> Result<String, String> {
-    if !valid_space_name(&name) {
+async fn create_space(app: tauri::AppHandle, dir: String, name: String) -> Result<String, String> {
+    on_disk(move || create_in(&directory(&app, &dir)?, &name)).await
+}
+
+fn create_in(root: &Path, name: &str) -> Result<String, String> {
+    if !valid_space_name(name) {
         return Err("Invalid Space name".into());
     }
-    let spaces = directory(&app, &dir)?.join("Spaces");
+    let spaces = root.join("Spaces");
     if spaces.is_symlink() {
         return Err("The Spaces folder cannot be a symbolic link.".into());
     }
@@ -106,8 +118,9 @@ fn create_space(app: tauri::AppHandle, dir: String, name: String) -> Result<Stri
         fs::create_dir(&spaces).map_err(|e| e.to_string())?;
     }
     let path = spaces.join(name);
+    let value = path.to_str().ok_or("Unsupported folder name.")?;
     fs::create_dir(&path).map_err(|e| e.to_string())?;
-    Ok(path.to_string_lossy().into_owned())
+    Ok(value.to_owned())
 }
 
 fn semantic_cache_path(app: &tauri::AppHandle, dir: &str) -> Result<(PathBuf, PathBuf), String> {
@@ -281,6 +294,46 @@ mod tests {
             assert!(!valid_space_name(name));
         }
         assert!(valid_space_name("Research notes"));
+    }
+
+    #[test]
+    fn discovery_bootstraps_only_the_default_and_lists_real_spaces() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Root");
+        assert!(discover_spaces(root.clone(), false).is_err());
+        assert!(!root.exists());
+        assert!(discover_spaces(root.clone(), true).unwrap().is_empty());
+        let path = create_in(&root, "Research 研究").unwrap();
+        assert!(create_in(&root, "Research 研究").is_err());
+        assert!(create_in(&root, "../Wrong").is_err());
+        fs::create_dir(root.join("Spaces/.hidden")).unwrap();
+        fs::write(root.join("Spaces/Regular"), "file").unwrap();
+        let entries = discover_spaces(root, false).unwrap();
+        assert_eq!(entries.len(), 1);
+        // macOS may enumerate the name in decomposed Unicode.
+        assert_eq!(
+            Path::new(&entries[0].1).canonicalize().unwrap(),
+            Path::new(&path).canonicalize().unwrap()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn discovery_ignores_folder_aliases_and_never_creates_through_a_spaces_link() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Root");
+        let spaces = root.join("Spaces");
+        let other = tmp.path().join("Other");
+        fs::create_dir_all(&spaces).unwrap();
+        fs::create_dir(&other).unwrap();
+        symlink(&other, spaces.join("Shortcut")).unwrap();
+        assert!(discover_spaces(root.clone(), false).unwrap().is_empty());
+        fs::rename(&spaces, root.join("Original")).unwrap();
+        symlink(&other, &spaces).unwrap();
+        assert!(discover_spaces(root.clone(), false).unwrap().is_empty());
+        assert!(create_in(&root, "Wrong").is_err());
+        assert!(!other.join("Wrong").exists());
     }
 
     #[test]
