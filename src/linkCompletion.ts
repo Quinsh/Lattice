@@ -1,4 +1,8 @@
-import { parseWikilinks } from "./engine/wikilinks.ts";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { toString } from "mdast-util-to-string";
+import { gfm } from "micromark-extension-gfm";
+import { parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
 import type { TextEdit } from "./writing.ts";
 
@@ -69,6 +73,9 @@ export function openLinkRange(value: string, start: number, end: number, check =
 
 const fold = (text: string) => text.normalize("NFKC").trim().toLowerCase();
 
+const gfmSyntax = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
+const pairedTildes = /~\S[^~]*~/;
+
 export function matchingTitles(
   notes: readonly AtomicNote[], layout: WorkspaceLayoutFile, ownId: string, query: string,
 ) {
@@ -78,11 +85,12 @@ export function matchingTitles(
     if (note.id === ownId || layout.notes[note.id]?.archivedAt) continue;
     const title = (note.previewText || note.text).split(/\r?\n/, 1)[0].trim();
     const key = fold(title);
-    const at = key.indexOf(term);
+    let at = key.indexOf(term);
+    if (at < 0 && pairedTildes.test(key)) at = key.replaceAll("~", "").indexOf(term);
     if (!key || at < 0) continue;
     const record = layout.notes[note.id];
     matches.push({
-      id: note.id, title, date: note.date,
+      id: note.id, title, date: note.date, markdown: note.markdown,
       // Only a journal row can move under an existing ID. Dedicated files
       // already have an independent identity, including numbered revisions.
       journalHash: record?.legacyOverride && record.legacyLineHash === note.journalHash ? undefined : note.journalHash,
@@ -91,19 +99,52 @@ export function matchingTitles(
       order: record?.captureOrder ?? 0,
     });
   }
-  return matches.sort((a, b) => a.rank - b.rank || b.order - a.order || a.id.localeCompare(b.id)).slice(0, 6);
+  return matches.sort((a, b) => a.rank - b.rank || b.order - a.order || a.id.localeCompare(b.id))
+    .slice(0, 6).map(({ markdown, ...choice }) => {
+      // Only check the shortlist. GFM strikes ~~words~~ but keeps literal
+      // tildes in inline code. Leave aliases and other card text untouched.
+      if (!markdown || !pairedTildes.test(choice.title)) return choice;
+      const first = markdown.slice(0, 257).split(/\r?\n/, 1)[0];
+      if (first.length > 256) return choice;
+      const rendered = toString(fromMarkdown(first, gfmSyntax)).trim();
+      if (rendered && rendered.replaceAll("~", "") === choice.title.replaceAll("~", "")) choice.title = rendered;
+      return choice;
+    });
 }
 
 export type LinkChoice = ReturnType<typeof matchingTitles>[number];
 
-export function completeLink(range: LinkRange, choice: LinkChoice): TextEdit {
+export function completeLink(range: LinkRange, choice: LinkChoice, value = ""): TextEdit {
   const { title, id } = choice;
   // A new draft or later rename can introduce a title collision at any
   // time. Autocomplete represents an explicit choice of a particular note.
-  const alias = Array.from(title.slice(0, 144)).slice(0, 72).join("").replace(/[\[\]|*_~`<>\\]/g, "").trim();
   const destination = choice.journalHash ? id + "#" + choice.journalHash : id;
-  const target = destination + (alias ? (range.cell ? "\\|" : "|") + alias : "");
-  const insert = "[[" + target + "]]";
+  const link = (label: string) => "[[" + destination + (label ? (range.cell ? "\\|" : "|") + label : "") + "]]";
+  // Keep operators and identifiers intact. Fullwidth equivalents fold back
+  // under NFKC when a literal bracket or cell separator would break the link.
+  const fullwidth = (ch: string) => String.fromCharCode(ch.charCodeAt(0) + 0xfee0);
+  const alias = Array.from(title.slice(0, 144)).slice(0, 72).join("").trim()
+    .replace(range.cell ? /[\[\]|]/g : /[\[\]]/g, fullwidth)
+    // A code title can contain an entity that decodes into a bracket or newline.
+    .replace(/&[#a-z0-9]+;/gi, entity =>
+      /[\[\]\r\n]/.test(toString(fromMarkdown(entity))) ? "＆" + entity.slice(1) : entity);
+  let insert = link(alias);
+  // Formatting can span two labels, e.g. 2*x and 4*y in one paragraph.
+  // Only reparse on acceptance. GFM also treats paired tildes as strikethrough.
+  const markers = alias.match(/[<>*_`~]/g);
+  if (markers) {
+    const before = value.slice(0, range.from), after = value.slice(range.to);
+    const surrounding = markers.some(mark =>
+      before.includes(mark === ">" ? "<" : mark) || after.includes(mark === "<" ? ">" : mark));
+    const source = surrounding ? before + insert + after : insert;
+    const start = surrounding ? before.length : 0;
+    const matches = (item: Wikilink) => item.start === start && item.alias === alias;
+    const checkStrike = alias.includes("~") && pairedTildes.test(source);
+    if (!parseWikilinks(source).some(matches) ||
+        (checkStrike && !parseWikilinks(source, fromMarkdown(source, gfmSyntax)).some(matches))) {
+      insert = link(alias.replace(/[<>*_`~]/g, fullwidth));
+    }
+  }
   const caret = range.from + insert.length;
   return { from: range.from, to: range.to, insert, selection: [caret, caret] };
 }

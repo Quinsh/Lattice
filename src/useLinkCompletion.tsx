@@ -57,7 +57,7 @@ export function useLinkCompletion(
     if (!el || !menu || el.selectionStart !== menu.range.caret) return;
     const range = openLinkRange(el.value, el.selectionStart, el.selectionEnd, check);
     if (!range || range.query !== menu.range.query || range.from !== menu.range.from) return;
-    if (applyEdit(el, completeLink(range, choice)) && el.scrollHeight > el.clientHeight) {
+    if (applyEdit(el, completeLink(range, choice, el.value)) && el.scrollHeight > el.clientHeight) {
       // A stable ID and alias can wrap onto two new lines. Nudge the
       // viewport just enough to show the caret, leaving other views alone.
       const { y, line } = caretPosition(el);

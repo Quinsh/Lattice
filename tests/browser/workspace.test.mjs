@@ -701,6 +701,42 @@ it("does not send a completed or legacy link to a sibling after archive, reload 
   assert.deepEqual(await stored(), saved);
 });
 
+it("keeps opposite inequalities distinct and literal aliases clickable beside other table cells", async t => {
+  const files = {
+    [first]: "# x < 2", [second]: "# x > 2", "2026-12-01@3": "# P(A|B)",
+    "2026-12-01@4": "# `MyClass.__init__ [Q1]`", "2026-12-01@5": "# `~~old~~`",
+    "2026-12-01@6": "# 2*x", "2026-12-01@7": "# 4*y",
+  };
+  const { page, key, field, card, stored } = await open(t, { files, fallback: true });
+  await key("Meta+n");
+  await field.fill("# Cases\n\n[[" + first + "|Earlier, café!]]");
+  const table = "\n\n| Odds | Name | Version | Owner |\n|---|---|---|---|\n| ";
+  const pairs = ["\n\n[[x <", " or [[x >", "\n\n[[2*", " and [[4*", "\n\n[[P(A"];
+  for (const prefix of [...pairs, table + "[[P(A", " | [[MyClass", " | [[~~old"]) {
+    await page.keyboard.insertText(prefix);
+    await page.getByRole("listbox", { name: "Link to a note" }).waitFor();
+    await key("Tab");
+  }
+  await page.keyboard.insertText(" | Vera |");
+  await key("Meta+e");
+  const links = page.locator(".paper-text .paper-link");
+  const cells = ["P(A｜B)", "MyClass.＿＿init＿＿ ［Q1］", "～～old～～"];
+  const expected = ["Earlier, café!", "x < 2", "x > 2", "2*x", "4＊y", "P(A|B)", ...cells];
+  await links.first().waitFor();
+  assert.deepEqual(await links.allTextContents(), expected);
+  assert.deepEqual(await page.locator(".paper-text td").allTextContents(), [...cells, "Vera"]);
+  await links.filter({ hasText: "x > 2" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Save note" }).click();
+  await page.getByRole("heading", { name: "x > 2", exact: true }).waitFor();
+  const source = Object.keys(await stored()).find(id => !(id in files));
+  await page.reload();
+  await card(source).click();
+  assert.deepEqual(await links.allTextContents(), expected);
+  await links.filter({ hasText: "P(A｜B)" }).click();
+  await page.getByRole("heading", { name: "P(A|B)", exact: true }).waitFor();
+  await page.getByLabel("Backlinks").getByRole("button", { name: "Cases" }).waitFor();
+});
+
 it("inserts title links by click as a single undoable edit and skips code", async t => {
   const {page, key, field} = await open(t,{files:sample, fallback:true});
   await key("Meta+n");

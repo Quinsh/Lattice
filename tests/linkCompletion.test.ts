@@ -60,6 +60,74 @@ it("anchors all selected notes by ID with a readable alias, including unique tit
   }
 });
 
+it("keeps meaningful punctuation in link labels, readable prose and embeddings", () => {
+  const id = "2026-12-01@abc", source = "2026-12-01@def";
+  for (const title of ["x < 2", "x > 2", "P(A|B)", "O(n * m)", "state_dict", "R&D · Cafe\u0301", "x ~ N(0,1)", "C:\\data"]) {
+    const original = parse({ [id]: "# " + title });
+    const [choice] = matchingTitles(original, emptyLayout(), "", "");
+    const { insert } = completeLink(openLinkRange("[[", 2, 2)!, choice);
+    assert.equal(insert, "[[" + id + "|" + title + "]]");
+    const [note] = parse({ [source]: "See " + insert });
+    assert.equal(note.previewText, "See " + title);
+    assert.equal(note.embeddingText, "See " + title);
+    assert.equal(note.contextText, "See [[" + title + "]]");
+    assert.equal(createWikilinkIndex([...original, note]).outgoing(source)[0]?.id, id);
+  }
+});
+
+it("keeps literal delimiters recognizable without letting them break a link or table cell", () => {
+  const id = "2026-12-01@abc";
+  const titles = ["Plan [Q1]", "P(A|B)", "MyClass.__init__", "List<T>", "*args*", "~~old~~", "`inline`", "&#91;", "&NewLine;"];
+  for (const title of titles) {
+    const [choice] = matchingTitles(parse({ [id]: "# `` " + title + " ``" }), emptyLayout(), "", "");
+    const { insert } = completeLink(openLinkRange("| [[", 4, 4)!, choice);
+    const [link] = parseWikilinks(insert);
+    assert.equal(link?.target, id);
+    assert.equal(link.alias?.normalize("NFKC"), title);
+    assert.equal(insert.split("|").length, 2);
+    const [doc] = parse({ "2026-12-01@def": insert });
+    assert.equal(doc.embeddingText, link.alias);
+    assert.equal(doc.previewText, link.alias);
+  }
+});
+
+it("avoids emphasis and HTML across two labels while keeping independent operators unchanged", () => {
+  const id = "2026-12-01@abc", prior = "2026-12-01@def";
+  const pairs = [
+    ["2*x", "4*y", "4＊y", false], ["*args", "x*", "x＊", false],
+    ["<!--", "-->", "--＞", false], ["-->", "<!--", "＜!--", true],
+  ] as const;
+  for (const [first, second, safe, prepend] of pairs) {
+    const [choice] = matchingTitles(parse({ [id]: "# `" + second + "`" }), emptyLayout(), "", "");
+    const other = "[[" + prior + "|" + first + "]]";
+    const sameLine = prepend ? ["", " and " + other, safe] : [other + " and ", "", safe];
+    for (const [before, after, label] of [sameLine, [other + "\n\n", "", second]]) {
+      const source = before + "[[" + after, at = before.length + 2;
+      const { from, to, insert } = completeLink(openLinkRange(source, at, at)!, choice, source);
+      const links = parseWikilinks(source.slice(0, from) + insert + source.slice(to));
+      assert.equal(links.find(link => link.target === prior)?.alias, first);
+      assert.equal(links.find(link => link.target === id)?.alias, label);
+    }
+  }
+});
+
+it("matches GFM heading text without stripping tildes from code or probability formulas", () => {
+  const targets = parse({
+    "2026-12-01@abc": "# Use ~~old~~ text\n\nRead this.",
+    "2026-12-01@def": "# Use `~~old~~` literally",
+    "2026-12-01@fed": "# x ~ N(0,1)",
+  });
+  const [styled] = matchingTitles(targets, emptyLayout(), "", "Use old text");
+  const [literal] = matchingTitles(targets, emptyLayout(), "", "literally");
+  const [math] = matchingTitles(targets, emptyLayout(), "", "x ~");
+  assert.equal(styled.title, "Use old text");
+  assert.equal(styled.detail, "Read this.");
+  assert.equal(literal.title, "Use ~~old~~ literally");
+  const value = "~~Previous~~ and [[x";
+  const edit = completeLink(openLinkRange(value, value.length, value.length)!, math, value);
+  assert.equal(edit.insert, "[[" + math.id + "|x ~ N(0,1)]]");
+});
+
 it("reserves absent IDs and keeps new links on the chosen destination after a rename", () => {
   const original = parse({ "2026-12-01@abc":"# Budget" });
   const [choice] = matchingTitles(original, emptyLayout(), "", "Bud");
