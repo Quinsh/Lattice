@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Reading } from "./readerHistory";
 import { Search, X } from "lucide-react";
 import type { AtomicNote, LatticeSemanticEngine, WorkspaceLayoutFile } from "./engine/semanticEngine";
 import { excerptParts, recentNotes, searchQuery, textMatches } from "./searchText";
@@ -12,7 +13,8 @@ type Props = {
   layout: WorkspaceLayoutFile;
   indexing: boolean;
   offline: boolean;
-  pick: (note: AtomicNote) => void;
+  resume?: Reading;
+  pick: (note: AtomicNote, query: string) => void;
   close: () => void;
 };
 
@@ -21,13 +23,14 @@ const pageSize = 40;
 
 // Query text, navigation and results live only for one search session. Recent
 // captures are derived from the current layout, never from a search history.
-export default function SpaceSearch({ engine, notes, layout, indexing, offline, pick, close, preview }: Props) {
+export default function SpaceSearch({ resume, engine, notes, layout, indexing, offline, pick, close, preview }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const runNow = useRef<(() => void) | null>(null);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(resume?.query ?? "");
+  const returning = useRef(resume?.id);
   const [results, setResults] = useState<Match[] | null>(null);
   const [active, setActive] = useState(0);
   const [limit, setLimit] = useState(pageSize);
@@ -83,7 +86,7 @@ export default function SpaceSearch({ engine, notes, layout, indexing, offline, 
           if (signal.aborted) return;
           setFailed(false);
           if (submitted.current && hits[0] && document.activeElement === input.current) {
-            pick(hits[0].note);
+            pick(hits[0].note, query);
           } else setResults(hits);
         },
         () => { window.clearTimeout(waiting); if (!signal.aborted) setFailed(true); },
@@ -98,6 +101,16 @@ export default function SpaceSearch({ engine, notes, layout, indexing, offline, 
       runNow.current = null;
     };
   }, [engine, notes, text, exact, composing, indexing, offline, pick]);
+
+  useLayoutEffect(() => {
+    if (!returning.current || !matches) return;
+    const index = matches.findIndex(hit => hit.note.id === returning.current);
+    if (index >= 0) {
+      setLimit(n => Math.max(n, index + 1));
+      setActive(index);
+    }
+    if (!indexing || exact || !text) returning.current = undefined;
+  }, [matches, indexing, text, exact]);
 
   useLayoutEffect(() => {
     list.current?.children[active]?.scrollIntoView({ block: "nearest" });
@@ -147,7 +160,8 @@ export default function SpaceSearch({ engine, notes, layout, indexing, offline, 
           autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
           placeholder="Search by word or meaning…"
           value={query}
-          onChange={event => setQuery(event.target.value)}
+          maxLength={2048}
+          onChange={event => { returning.current = undefined; setQuery(event.target.value); }}
           onCompositionStart={() => setComposing(true)}
           onCompositionEnd={() => setComposing(false)}
           onKeyDown={event => {
@@ -161,7 +175,7 @@ export default function SpaceSearch({ engine, notes, layout, indexing, offline, 
             } else if (event.key === "Enter") {
               event.preventDefault();
               if (event.repeat) return;
-              if (matches?.[active]) pick(matches[active].note);
+              if (matches?.[active]) pick(matches[active].note, query);
               else if (!matches) {
                 submitted.current = true;
                 runNow.current?.();
@@ -201,7 +215,7 @@ export default function SpaceSearch({ engine, notes, layout, indexing, offline, 
                     aria-posinset={i + 1} aria-setsize={matches!.length} id={`match-${i}`}
                     key={note.id} tabIndex={-1}
                     onPointerMove={() => { if (active !== i) setActive(i); }}
-                    onMouseDown={event => event.preventDefault()} onClick={() => pick(note)}>
+                    onMouseDown={event => event.preventDefault()} onClick={() => pick(note, query)}>
                     <span>{parts.before}{parts.match && <mark>{parts.match}</mark>}{parts.after}</span>
                     {score !== undefined && <span className="search-score">{score.toFixed(3)}</span>}
                   </button>

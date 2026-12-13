@@ -1,5 +1,6 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import Paper from "./Paper";
+import { openReader, readerHistory, type Reading } from "./readerHistory";
 import { CloseGuard } from "./closeGuard";
 import { createRoot } from "react-dom/client";
 import {
@@ -163,7 +164,9 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
 
   const reloadDialog = useRef<HTMLDialogElement>(null);
   const [recovery, setRecovery] = useState<RecoveredDraft>();
-  const [backStack, setBackStack] = useState<string[]>([]);
+  const [reader, move] = useReducer(readerHistory, openReader(""));
+  const selected = reader.current.id;
+  const [resumeSearch, setResumeSearch] = useState<Reading>();
   const recoveryChecked = useRef(false);
   const [spaceError, setSpaceError] = useState("");
   const eraseDialog = useRef<HTMLDialogElement>(null);
@@ -180,7 +183,6 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     [completed, setCompleted] = useState(true),
     [reset, setReset] = useState(0),
     [searchFocus, setSearchFocus] = useState<SearchFocus | null>(null),
-    [selected, setSelected] = useState(""),
     [autoPlacing, setAutoPlacing] = useState(false),
     [autoPlaceRequest, setAutoPlaceRequest] = useState<AutoPlaceRequest | null>(
       null,
@@ -202,7 +204,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
       const recovered = findDraft(dir, all);
       if (recovered) {
         setRecovery(recovered);
-        setSelected(recovered.id);
+        move({ kind: "open", id: recovered.id });
         setPop("editor");
       }
     } catch {
@@ -242,8 +244,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
   const newNote = useCallback(() => {
     if (!ready) return;
     setRecovery(undefined);
-    setBackStack([]);
-    setSelected(newNoteId());
+    move({ kind: "open", id: newNoteId() });
     setPop("editor");
   }, [ready]);
 
@@ -471,13 +472,16 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     }
   }
 
-  const pick = useCallback((n: AtomicNote) => {
+  const pick = useCallback((n: AtomicNote, query?: string) => {
     if (!ready) return;
     setRecovery(undefined);
-    setBackStack([]);
-    setSelected(n.id);
+    move({ kind: "open", id: n.id, query });
     setPop("editor");
   }, [ready]);
+
+  useEffect(() => {
+    if (pop !== "search" && resumeSearch) setResumeSearch(undefined);
+  }, [pop, resumeSearch]);
 
   const toggle = (s: string) => setPop(pop === s ? "" : s);
 
@@ -561,6 +565,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
           </button>
           {pop === "search" ? (
             <SpaceSearch
+              resume={resumeSearch}
               preview={setSearchFocus}
               engine={engine}
               notes={all}
@@ -840,7 +845,6 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
           <Paper
             key={selected}
             spaceName={space.name}
-            noteId={selected}
             backup={backup}
             recovery={recovery}
             links={links}
@@ -851,25 +855,28 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
               session.archive(selected, true);
               setPop("");
               setRecovery(undefined);
-              setSelected("");
+              move({ kind: "open", id: "" });
               notify("Note archived", selected);
             }}
             saveCopy={async value => {
               await write(newNoteId(), value);
               notify("Saved a separate copy. Reload to see changes from disk.");
             }}
-            navigate={id => {
+            reading={reader.current}
+            navigate={(id, scroll) => {
               setRecovery(undefined);
-              if (session.snapshot().active.some(note => note.id === selected)) {
-                setBackStack(stack => [...stack, selected]);
-              }
-              setSelected(id);
+              move(session.snapshot().active.some(note => note.id === selected)
+                ? { kind: "follow", id, scroll } : { kind: "open", id });
             }}
-            back={backStack.length ? () => {
+            back={reader.past.length ? scroll => {
               setRecovery(undefined);
-              setSelected(backStack[backStack.length - 1]);
-              setBackStack(stack => stack.slice(0, -1));
+              move({ kind: "back", scroll });
+            } : reader.current.query !== undefined ? () => {
+              setResumeSearch(reader.current);
+              move({ kind: "open", id: "" });
+              setPop("search");
             } : undefined}
+            forward={reader.future.length ? scroll => move({ kind: "forward", scroll }) : undefined}
             markdown={activeNote?.markdown ?? ""}
             isNew={!activeNote}
             isPinned={Boolean(
@@ -882,7 +889,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
             }}
             close={destination => {
               setRecovery(undefined);
-              setSelected("");
+              move({ kind: "open", id: "" });
               setPop(destination);
             }}
           />

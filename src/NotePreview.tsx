@@ -1,4 +1,4 @@
-import { Component, createContext, memo, useContext, useLayoutEffect, useRef, type RefObject } from "react";
+import { Component, createContext, memo, useContext, type RefObject } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowUpRight, ImageOff } from "lucide-react";
@@ -66,11 +66,12 @@ const components: Components = {
   table: ({ children }) => <div className="paper-table"><table>{children}</table></div>,
 };
 
-const RenderMarkdown = memo(function RenderMarkdown({ source }: { source: string }) {
+type Content = { source: string; highlight?: string };
+const RenderMarkdown = memo(function RenderMarkdown({ source, highlight }: Content) {
   return (
     <Markdown
       remarkPlugins={[remarkGfm]}
-      rehypePlugins={[() => enhancePreview(source)]}
+      rehypePlugins={[() => enhancePreview(source, highlight)]}
       components={components}
     >
       {source || "*Empty note*"}
@@ -79,7 +80,7 @@ const RenderMarkdown = memo(function RenderMarkdown({ source }: { source: string
 });
 
 // A malformed note must never make the Space or editor inaccessible.
-class SafePreview extends Component<{ source: string }, { failed: boolean }> {
+class SafePreview extends Component<Content, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   render() {
@@ -92,25 +93,18 @@ class SafePreview extends Component<{ source: string }, { failed: boolean }> {
         </>
       );
     }
-    return <RenderMarkdown source={source} />;
+    return <RenderMarkdown {...this.props} />;
   }
 }
 
-export default function NotePreview({ source, scroll, ...actions }: Actions & {
-  source: string;
-  scroll: RefObject<number>;
+export default function NotePreview({ source, highlight, article, ...actions }: Actions & Content & {
+  article: RefObject<HTMLElement | null>;
 }) {
   const backlinks = actions.links.incoming(actions.noteId);
-  const article = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const el = article.current!;
-    el.scrollTop = scroll.current;
-    return () => { scroll.current = el.scrollTop; };
-  }, [scroll]);
   return (
     <article ref={article} className="paper-text" aria-label="Note preview" tabIndex={0}>
       <ActionsContext.Provider value={actions}>
-        <SafePreview source={source} />
+        <SafePreview source={source} highlight={highlight} />
       </ActionsContext.Provider>
       {backlinks.length > 0 && (
         <aside className="paper-backlinks" aria-label="Backlinks">

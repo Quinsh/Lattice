@@ -61,7 +61,7 @@ function linkedText(node: Text, source: string, links: Map<number, Wikilink>): E
 }
 
 /** Attach source coordinates to GFM's own checkboxes. No raw HTML is parsed. */
-export function enhancePreview(source: string) {
+export function enhancePreview(source: string, highlight?: string) {
   const links = new Map(parseWikilinks(source).map(link => [link.start, link]));
   function visit(node: Element, item?: number) {
     if (node.tagName === "code" || node.tagName === "pre" || node.tagName === "a") return;
@@ -85,5 +85,24 @@ export function enhancePreview(source: string) {
   }
   return (root: Root) => {
     for (const node of root.children) if (node.type === "element") visit(node);
+    if (highlight) markFirstHit(root, new RegExp(highlight.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu"));
   };
+}
+
+// Mark one rendered occurrence, including code and link labels. Never guess
+// a text offset for a semantic-only hit or a hidden Markdown destination.
+function markFirstHit(node: Root | Element, pattern: RegExp): boolean {
+  for (const [i, child] of node.children.entries()) {
+    if (child.type === "element" && markFirstHit(child, pattern)) return true;
+    if (child.type !== "text") continue;
+    const match = pattern.exec(child.value);
+    if (!match) continue;
+    node.children.splice(i, 1,
+      { type: "text", value: child.value.slice(0, match.index) },
+      { type: "element", tagName: "mark", properties: {}, children: [{ type: "text", value: match[0] }] },
+      { type: "text", value: child.value.slice(match.index + match[0].length) },
+    );
+    return true;
+  }
+  return false;
 }

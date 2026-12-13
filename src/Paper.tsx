@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { Archive, ChevronLeft, X } from "lucide-react";
+import { Archive, ChevronLeft, ChevronRight, X } from "lucide-react";
+import type { Reading } from "./readerHistory";
+import { searchQuery } from "./searchText";
 import type { DraftBackup, RecoveredDraft } from "./drafts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types";
 import type { LinkIndex } from "./linkCompletion";
@@ -13,7 +15,6 @@ import "./paper.css";
 
 type Props = {
   spaceName: string;
-  noteId: string;
   markdown: string;
   isNew: boolean;
   isPinned?: boolean;
@@ -24,8 +25,10 @@ type Props = {
   links: LinkIndex;
   notes: readonly AtomicNote[];
   layout: WorkspaceLayoutFile;
-  navigate: (id: string) => void;
-  back?: () => void;
+  reading: Reading;
+  navigate: (id: string, scroll: number) => void;
+  back?: (scroll: number) => void;
+  forward?: (scroll: number) => void;
   save: (body: string) => Promise<void>;
   saveCopy: (body: string) => Promise<void>;
   close: (destination: "" | "search") => void;
@@ -37,9 +40,10 @@ type Selection = {
 };
 
 export default function Paper({
-  spaceName, noteId, markdown, isNew, isPinned, onUnpin, onArchive,
-  backup, recovery, links, notes, layout, navigate, back, save, saveCopy, close,
+  spaceName, markdown, isNew, isPinned, onUnpin, onArchive,
+  backup, recovery, links, notes, layout, reading, navigate, back, forward, save, saveCopy, close,
 }: Props) {
+  const noteId = reading.id;
   const [write, setWrite] = useState(isNew || !!recovery);
   const [draft, setDraft] = useState(recovery?.text ?? markdown);
   const [saving, setSaving] = useState(false);
@@ -57,7 +61,11 @@ export default function Paper({
   const completion = useLinkCompletion(field, notes, layout, noteId, links);
   const mode = useRef<HTMLButtonElement>(null);
   const selection = useRef<Selection | null>(null);
-  const previewScroll = useRef(0);
+  const preview = useRef<HTMLElement>(null);
+  const previewScroll = useRef(reading.scroll);
+  const currentScroll = () => preview.current?.scrollTop ?? previewScroll.current ?? 0;
+  const highlight = reading.query && searchQuery(reading.query).text;
+  const backLabel = reading.query !== undefined ? "Back to results" : "Back";
   const composing = useRef(false);
   const ignoreCancel = useRef(false);
   const busy = useRef(false);
@@ -92,7 +100,17 @@ export default function Paper({
   }, [draft]);
 
   useLayoutEffect(() => {
-    if (!write) return mode.current?.focus();
+    if (!write) {
+      mode.current?.focus({ preventScroll: true });
+      // Measure only after the dialog is shown. Follow a literal match on
+      // entry, and an explicit reading position on subsequent visits.
+      const article = preview.current;
+      if (article) {
+        if (previewScroll.current !== undefined) article.scrollTop = previewScroll.current;
+        else article.querySelector("mark")?.scrollIntoView({ block: "center", inline: "nearest" });
+      }
+      return;
+    }
     const el = field.current!;
     el.focus({ preventScroll: true });
     if (selection.current) {
@@ -121,6 +139,7 @@ export default function Paper({
         direction: el.selectionDirection, top: el.scrollTop,
       };
     }
+    if (!write) previewScroll.current = currentScroll();
     setWrite(!write);
   }
 
@@ -258,7 +277,10 @@ export default function Paper({
           if (!e.repeat) toggleMode();
         } else if (command && !write && key === "[" && back) {
           e.preventDefault();
-          if (!e.repeat) requestLeave(back);
+          if (!e.repeat) requestLeave(() => back(currentScroll()));
+        } else if (command && !write && key === "]" && forward) {
+          e.preventDefault();
+          if (!e.repeat) requestLeave(() => forward(currentScroll()));
         } else if (command && ["f", "k"].includes(key)) {
           e.preventDefault();
           if (!e.repeat) requestLeave(() => close("search"));
@@ -270,10 +292,16 @@ export default function Paper({
           {back && (
             <button
               className="paper-back" disabled={saving}
-              title="Back to previous note" aria-label="Back"
-              onClick={() => requestLeave(back)}
+              title={backLabel + " (⌘[)"} aria-label={backLabel}
+              onClick={() => requestLeave(() => back(currentScroll()))}
             >
-              <ChevronLeft size={14} /> Back
+              <ChevronLeft size={14} /> {reading.query !== undefined ? "Results" : "Back"}
+            </button>
+          )}
+          {forward && (
+            <button className="paper-back" disabled={saving} title="Forward (⌘])" aria-label="Forward"
+              onClick={() => requestLeave(() => forward(currentScroll()))}>
+              <ChevronRight size={14} />
             </button>
           )}
           <span className="paper-space">{spaceName}</span>
@@ -338,9 +366,9 @@ export default function Paper({
         {write && completion.popup}
         {!write && (
           <NotePreview
-            source={draft} noteId={noteId} links={links} saving={saving} scroll={previewScroll}
+            source={draft} highlight={highlight} noteId={noteId} links={links} saving={saving} article={preview}
             toggle={toggle}
-            follow={id => requestLeave(() => navigate(id))}
+            follow={id => requestLeave(() => navigate(id, currentScroll()))}
             external={href => {
               setDestination(href);
               setLinkError("");

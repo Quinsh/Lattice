@@ -729,3 +729,68 @@ it("requests literal Markdown input and preserves intentional Unicode punctuatio
   await field.waitFor({state:"hidden"});
   assert.deepEqual(Object.values(await stored()),[source]);
 });
+
+it("opens a tail match in context, follows links both ways and returns to the selected result", async t => {
+  const files = {
+    [first]: "# Log\n\n" + "A paragraph.\n\n".repeat(50) + "**ID[5]+** [[Lecture]]\n\n" + "Later.\n\n".repeat(18),
+    [second]: "# Lecture\n\nID[5]+ has two references.\n\n" + "Page.\n\n".repeat(42),
+  };
+  const {page, key, button, card, stored} = await open(t, {files,fallback:true});
+  await card(first).waitFor();
+  await key("Meta+f");
+  const box = page.getByRole("combobox");
+  await box.fill('"id[5]+"');
+  await key("ArrowDown");
+  assert.equal(await box.getAttribute("aria-activedescendant"), "match-1");
+  await key("Enter");
+  const article = page.locator(".paper-text");
+  const mark = article.locator("mark");
+  await mark.waitFor({timeout:2000});
+  assert.equal(await mark.textContent(), "ID[5]+");
+  const inside = await mark.evaluate(el => {
+    const paper = el.closest("article").getBoundingClientRect();
+    const hit = el.getBoundingClientRect();
+    return hit.top > paper.top && hit.bottom < paper.bottom;
+  });
+  assert.ok(inside);
+  const position = () => article.evaluate(el => el.scrollTop);
+  const before = await position();
+  assert.ok(before > 300);
+  await button("Lecture").click();
+  await page.getByRole("heading",{name:"Lecture"}).waitFor();
+  assert.equal(await mark.count(),0);
+  await article.evaluate(el => {el.scrollTop = 234;});
+  await key("Meta+[");
+  await page.getByRole("heading",{name:"Log"}).waitFor();
+  assert.equal(await position(),before);
+  await button("Forward").click();
+  await page.getByRole("heading",{name:"Lecture"}).waitFor();
+  assert.equal(await position(),234);
+  await button("Back").click();
+  await button("Back to results").click();
+  assert.equal(await box.inputValue(),'"id[5]+"');
+  assert.equal(await box.getAttribute("aria-activedescendant"),"match-1");
+  await key("Escape");
+  await key("Meta+f");
+  assert.equal(await box.inputValue(),"");
+  assert.deepEqual(await stored(),files);
+});
+
+it("restores a selected semantic result and forgets the query on ordinary close", async t => {
+  const {page, key, card, button} = await open(t, {files:sample, fallback:true});
+  await card(first).waitFor();
+  await key("Meta+k");
+  const box = page.getByRole("combobox");
+  await box.fill("Markov");
+  await page.getByRole("option").first().waitFor();
+  await key("ArrowDown");
+  await key("Enter");
+  await button("Back to results").click();
+  await page.getByRole("option").first().waitFor();
+  assert.equal(await box.inputValue(),"Markov");
+  assert.equal(await box.getAttribute("aria-activedescendant"),"match-1");
+  await key("Enter");
+  await button("Close note").click();
+  await key("Meta+f");
+  assert.equal(await box.inputValue(),"");
+});

@@ -229,3 +229,9 @@
 }
 .link-completions span { flex: 1; }
 .link-completions small { color: #abaebd; font-size: 11px; }
+.paper .paper-text mark {
+  background: #aebaff40;
+  color: #f2f4ff;
+  border-radius: 3px;
+  box-shadow: 0 0 0 2px #aebaff40;
+}
