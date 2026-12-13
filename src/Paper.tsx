@@ -43,6 +43,7 @@ type Props = {
 };
 
 type Action = () => void;
+type PreviewCheck = { at: number; raw: number; prior: string; insert: string; autoSave: boolean };
 type Selection = {
   start: number; end: number; direction: "forward" | "backward" | "none"; top: number;
 };
@@ -90,7 +91,8 @@ export default function Paper({
   const completion = useLinkCompletion(field, notes, layout, noteId);
   const caret = useRef<number | undefined>(undefined);
   const selection = useRef<Selection | null>(null);
-  const previewChecks = useRef<{ at: number; insert: string }[]>([]);
+  const previewChecks = useRef<PreviewCheck[]>([]);
+  const undoneChecks = useRef<PreviewCheck[]>([]);
   const preview = useRef<HTMLElement>(null);
   const previewScroll = useRef(reading.scroll);
   const [finding, setFinding] = useState<{ surface: FindSurface; initial: string }>();
@@ -135,6 +137,7 @@ export default function Paper({
   useLayoutEffect(() => {
     const changes = previewChecks.current;
     if (changes.length && !write) return;
+    if (write) undoneChecks.current.length = 0;
     const el = field.current!;
     const text = editorText(draft);
     if (!changes.length && el.value === text) return;
@@ -424,13 +427,32 @@ export default function Paper({
     if (next === draft) return;
     if (!write) {
       const index = draft.indexOf("[", at) + 1;
-      previewChecks.current.push({ at: editorText(draft.slice(0, index)).length, insert: next[index] });
+      undoneChecks.current.length = 0;
+      previewChecks.current.push({
+        at: editorText(draft.slice(0, index)).length, raw: index,
+        prior: draft[index], insert: next[index], autoSave: !isNew && !dirty,
+      });
     }
     edit(next);
     if (write) field.current?.focus({ preventScroll: true });
     // Only a clean, saved preview can commit immediately. Never submit an
     // unrelated draft while checking off a task.
     if (!isNew && !write && !dirty) void persist(next);
+  }
+
+  // A checkbox touches exactly one source character. Keep its original
+  // spelling (including X and tabs) until Markdown's native history resumes.
+  function replayCheck(redo: boolean) {
+    if (write || busy.current || composing.current) return;
+    const from = redo ? undoneChecks.current : previewChecks.current;
+    const to = redo ? previewChecks.current : undoneChecks.current;
+    const step = from.at(-1);
+    if (!step || draft[step.raw] !== (redo ? step.prior : step.insert)) return;
+    from.pop();
+    to.push(step);
+    const next = draft.slice(0, step.raw) + (redo ? step.insert : step.prior) + draft.slice(step.raw + 1);
+    edit(next);
+    if (step.autoSave && !dirty) void persist(next);
   }
 
   return (
@@ -461,13 +483,20 @@ export default function Paper({
         const key = e.key.toLowerCase();
         const ime = composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
         ignoreCancel.current = ime;
-        if (command && (key === "s" || key === "f")) e.preventDefault();
+        // A native history command on the reader can still undo typing
+        // in the hidden textarea. Find keeps its own editable history.
+        const previewUndo = command && key === "z" && !write && !finding;
+        if (previewUndo || (command && (key === "s" || key === "f"))) e.preventDefault();
         if (ime || dialogOpen() || e.altKey) return;
         if (command && !e.shiftKey && key === "f") {
           if (!e.repeat) beginFind();
           return;
         }
         if (finder.current?.key(e)) return;
+        if (previewUndo) {
+          if (!e.repeat) replayCheck(e.shiftKey);
+          return;
+        }
         if (busy.current !== "finishing" && completion.key(e)) return;
         const el = field.current;
         if (write && el && e.target === el && !e.shiftKey && busy.current !== "finishing") {
@@ -651,6 +680,13 @@ export default function Paper({
               {task.checked ? "Mark incomplete" : "Mark complete"}
             </button>
           )}
+          {!write && (previewChecks.current.length > 0 ? (
+            <button disabled={saving} onClick={() => replayCheck(false)}
+              aria-label="Undo task change" title="Undo task change (⌘Z)" aria-keyshortcuts="Meta+z Control+z">Undo</button>
+          ) : undoneChecks.current.length > 0 && (
+            <button disabled={saving} onClick={() => replayCheck(true)}
+              aria-label="Redo task change" title="Redo task change (⇧⌘Z)" aria-keyshortcuts="Meta+Shift+z Control+Shift+z">Redo</button>
+          ))}
           <span role="status">{status}</span>
           {(write || isNew || dirty) && (
             <button
