@@ -121,8 +121,8 @@ fn semantic_cache_path(app: &tauri::AppHandle, dir: &str) -> Result<(PathBuf, Pa
 }
 
 #[tauri::command]
-async fn read_space(app: tauri::AppHandle, dir: String) -> Result<(Files, Vec<String>), String> {
-    on_disk(move || persistence::read_space(&directory(&app, &dir)?)).await
+async fn read_space(app: tauri::AppHandle, dir: String) -> Result<persistence::Snapshot, String> {
+    on_disk(move || persistence::read_snapshot(&directory(&app, &dir)?)).await
 }
 
 #[cfg(target_os = "macos")]
@@ -143,12 +143,14 @@ fn trash_notes(path: &Path) -> Result<(), String> {
 async fn erase_space_notes(
     app: tauri::AppHandle,
     dir: String,
+    opened: String,
     expected: Files,
     expected_raw: Option<String>,
 ) -> Result<(), String> {
     on_disk(move || {
         persistence::erase_notes(
             &directory(&app, &dir)?,
+            &opened,
             &expected,
             expected_raw.as_deref(),
             trash_notes,
@@ -161,6 +163,7 @@ async fn erase_space_notes(
 async fn write_day(
     app: tauri::AppHandle,
     dir: String,
+    opened: String,
     date: String,
     body: String,
     expected: Option<String>,
@@ -169,6 +172,7 @@ async fn write_day(
     on_disk(move || {
         persistence::write_note(
             &directory(&app, &dir)?,
+            &opened,
             &date,
             &body,
             expected.as_deref(),
@@ -187,11 +191,17 @@ async fn read_layout(app: tauri::AppHandle, dir: String) -> Result<Option<String
 async fn write_layout(
     app: tauri::AppHandle,
     dir: String,
+    opened: String,
     body: String,
     expected_raw: Option<String>,
 ) -> Result<(), String> {
     on_disk(move || {
-        persistence::write_layout(&directory(&app, &dir)?, &body, expected_raw.as_deref())
+        persistence::write_layout(
+            &directory(&app, &dir)?,
+            &opened,
+            &body,
+            expected_raw.as_deref(),
+        )
     })
     .await
 }

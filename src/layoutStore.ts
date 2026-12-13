@@ -146,8 +146,9 @@ export function clearBrowserLayout(
   }
 }
 
-export async function loadLayoutSnapshot(dir: string) {
-  const raw = isTauri()
+export async function loadLayoutSnapshot(dir: string, native?: {raw: string | null; error: string | null}) {
+  if (native?.error) throw new Error(native.error);
+  const raw = native ? native.raw : isTauri()
     ? await invoke<string | null>("read_layout", { dir })
     : readBrowserLayout(dir);
   if (raw === null) return { layout: emptyLayout(), raw };
@@ -170,10 +171,11 @@ export async function saveLayout(
   dir: string,
   layout: WorkspaceLayoutFile,
   expectedRaw: string | null = null,
+  opened?: string,
 ): Promise<string> {
   const serialized = JSON.stringify(normalizeLayout(layout), null, 2);
   if (isTauri()) {
-    await invoke("write_layout", { dir, body: serialized, expectedRaw });
+    await invoke("write_layout", { dir, body: serialized, expectedRaw, opened });
   } else {
     await withBrowserWriteLock(dir, () => {
       ensureCurrentLayout(readBrowserLayout(dir), expectedRaw);

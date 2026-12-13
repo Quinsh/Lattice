@@ -11,6 +11,41 @@ pub type Files = BTreeMap<String, String>;
 const LAYOUT: &str = "lattice-layout.json";
 const ERASE_PREFIX: &str = "Lattice notes ";
 const ERASE_SUFFIX_LEN: usize = 6;
+const MOVED: &str = "The Space folder moved or was replaced. Reopen it before making changes.";
+
+// A path can refer to an entirely different directory by the next save.
+// Carry the identity as text so JavaScript never rounds a 64-bit inode.
+#[cfg(unix)]
+fn identity(metadata: &fs::Metadata) -> String {
+    use std::os::unix::fs::MetadataExt;
+    format!("{}:{}", metadata.dev(), metadata.ino())
+}
+
+fn folder_id(folder: &Path) -> Result<String, String> {
+    let managed_parent = folder
+        .parent()
+        .filter(|p| p.file_name() == Some("Spaces".as_ref()));
+    if managed_parent.is_some_and(|parent| parent.is_symlink() || folder.is_symlink()) {
+        return Err("A managed Space cannot use a symbolic link. Reopen the notes folder.".into());
+    }
+    let metadata = fs::metadata(folder).map_err(|_| MOVED.to_string())?;
+    if !metadata.is_dir() {
+        return Err(MOVED.into());
+    }
+    #[cfg(unix)]
+    return Ok(identity(&metadata));
+    #[cfg(not(unix))]
+    fs::canonicalize(folder)
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| e.to_string())
+}
+
+fn check_folder(folder: &Path, expected: &str) -> Result<(), String> {
+    if folder_id(folder)? != expected {
+        return Err(MOVED.into());
+    }
+    Ok(())
+}
 
 // Lock the directory itself so replacing a file does not invalidate the lock.
 // All Lattice writers, including separate processes, cooperate on macOS.
@@ -24,6 +59,10 @@ fn lock_folder(folder: &Path, write: bool) -> Result<fs::File, String> {
         file.lock_shared()
     };
     result.map_err(|e| format!("Could not lock this Space: {e}"))?;
+    check_folder(
+        folder,
+        &identity(&file.metadata().map_err(|e| e.to_string())?),
+    )?;
     Ok(file)
 }
 
@@ -132,13 +171,28 @@ fn read_note_files(folder: &Path) -> Result<(Files, Vec<String>), String> {
     Ok((files, warnings))
 }
 
-pub fn read_space(folder: &Path) -> Result<(Files, Vec<String>), String> {
+pub type Snapshot = (Files, Vec<String>, String, Option<String>, Option<String>);
+
+// Read authored files and layout under the same Space lock. A damaged layout
+// must still allow editing the Markdown documents that loaded successfully.
+pub fn read_snapshot(folder: &Path) -> Result<Snapshot, String> {
+    let id = folder_id(folder)?;
     let _lock = lock_folder(folder, false)?;
-    read_note_files(folder)
+    let (files, warnings) = read_note_files(folder)?;
+    let (layout, error) = match read_layout_contents(folder) {
+        Ok(raw) => (raw, None),
+        Err(message) => (None, Some(message)),
+    };
+    check_folder(folder, &id)?;
+    Ok((files, warnings, id, layout, error))
 }
 
 pub fn read_layout(folder: &Path) -> Result<Option<String>, String> {
     let _lock = lock_folder(folder, false)?;
+    read_layout_contents(folder)
+}
+
+fn read_layout_contents(folder: &Path) -> Result<Option<String>, String> {
     let raw = read_regular(&folder.join(LAYOUT))?;
     if raw.is_none() {
         check_missing_layout(folder)?;
@@ -165,16 +219,19 @@ fn preserve_access(original: &fs::Metadata, replacement: &fs::File) -> Result<()
 
 fn write_authored(
     folder: &Path,
+    opened: &str,
     name: &str,
     body: &str,
     expected: Option<&str>,
     legacy: Option<(&str, Option<&str>)>,
 ) -> Result<(), String> {
+    check_folder(folder, opened)?;
     let mut tmp = tempfile::NamedTempFile::new_in(folder).map_err(|e| e.to_string())?;
     tmp.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
     tmp.as_file().sync_all().map_err(|e| e.to_string())?;
 
     let _lock = lock_folder(folder, true)?;
+    check_folder(folder, opened)?;
     let target = folder.join(name);
     let conflict = || format!("{name} changed on disk. Reopen this Space to see the latest copy.");
     if let Some((day, snapshot)) = legacy {
@@ -207,11 +264,13 @@ fn write_authored(
         }
         #[cfg(unix)]
         preserve_access(&original, tmp.as_file())?;
+        check_folder(folder, opened)?;
         tmp.persist(target).map_err(|e| e.to_string())?;
     } else {
         if name == LAYOUT {
             check_missing_layout(folder)?;
         }
+        check_folder(folder, opened)?;
         tmp.persist_noclobber(target).map_err(|err| {
             if err.error.kind() == ErrorKind::AlreadyExists {
                 conflict()
@@ -229,6 +288,7 @@ fn write_authored(
 
 pub fn write_note(
     folder: &Path,
+    opened: &str,
     stem: &str,
     body: &str,
     expected: Option<&str>,
@@ -241,11 +301,23 @@ pub fn write_note(
         .split_once('@')
         .filter(|(_, id)| expected.is_none() && id.bytes().all(|b| b.is_ascii_digit()))
         .map(|(day, _)| (day, expected_legacy));
-    write_authored(folder, &format!("{stem}.md"), body, expected, legacy)
+    write_authored(
+        folder,
+        opened,
+        &format!("{stem}.md"),
+        body,
+        expected,
+        legacy,
+    )
 }
 
-pub fn write_layout(folder: &Path, body: &str, expected: Option<&str>) -> Result<(), String> {
-    write_authored(folder, LAYOUT, body, expected, None)
+pub fn write_layout(
+    folder: &Path,
+    opened: &str,
+    body: &str,
+    expected: Option<&str>,
+) -> Result<(), String> {
+    write_authored(folder, opened, LAYOUT, body, expected, None)
 }
 
 fn verify_space(
@@ -270,12 +342,15 @@ fn verify_space(
 // Keep the staging directory on failure so no user data is removed by a destructor.
 pub fn erase_notes(
     folder: &Path,
+    opened: &str,
     expected: &Files,
     expected_layout: Option<&str>,
     trash: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
     let _lock = lock_folder(folder, true)?;
+    check_folder(folder, opened)?;
     verify_space(folder, expected, expected_layout)?;
+    check_folder(folder, opened)?;
     let mut names: Vec<_> = expected.keys().map(|id| format!("{id}.md")).collect();
     if expected_layout.is_some() {
         names.push(LAYOUT.into());
@@ -290,13 +365,21 @@ pub fn erase_notes(
     let result = names
         .iter()
         .try_for_each(|name| {
+            check_folder(folder, opened)?;
             fs::rename(folder.join(name), staged.join(name)).map_err(|e| e.to_string())?;
             moved.push(name);
             Ok(())
         })
         .and_then(|_| verify_space(&staged, expected, expected_layout))
+        .and_then(|_| check_folder(folder, opened))
         .and_then(|_| trash(&staged));
     if let Err(err) = result {
+        if check_folder(folder, opened).is_err() {
+            return Err(format!(
+                "{err}. Check the original Space for the recovery folder {}.",
+                staged.file_name().unwrap_or_default().to_string_lossy()
+            ));
+        }
         for name in moved {
             // Never overwrite a file created by another app during rollback.
             if fs::hard_link(staged.join(name), folder.join(name)).is_ok() {
@@ -320,6 +403,81 @@ mod tests {
 
     const NOTE: &str = "2026-12-11@abc";
     const FILE: &str = "2026-12-11@abc.md";
+
+    fn read_space(dir: &Path) -> Result<(Files, Vec<String>), String> {
+        read_snapshot(dir).map(|(files, warnings, ..)| (files, warnings))
+    }
+
+    fn write_note(
+        dir: &Path,
+        stem: &str,
+        body: &str,
+        old: Option<&str>,
+        day: Option<&str>,
+    ) -> Result<(), String> {
+        super::write_note(dir, &folder_id(dir)?, stem, body, old, day)
+    }
+
+    fn write_layout(dir: &Path, body: &str, old: Option<&str>) -> Result<(), String> {
+        super::write_layout(dir, &folder_id(dir)?, body, old)
+    }
+
+    fn erase_notes(
+        dir: &Path,
+        files: &Files,
+        layout: Option<&str>,
+        trash: impl FnOnce(&Path) -> Result<(), String>,
+    ) -> Result<(), String> {
+        super::erase_notes(dir, &folder_id(dir)?, files, layout, trash)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replaced_folders_never_receive_a_stale_write_or_erase_even_with_identical_files() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("Spaces/A");
+        let other = root.path().join("Spaces/B");
+        fs::create_dir_all(&path).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        for dir in [&path, &other] {
+            fs::write(dir.join(FILE), "original").unwrap();
+            fs::write(dir.join(LAYOUT), "layout").unwrap();
+        }
+        let (files, _, opened, layout, error) = read_snapshot(&path).unwrap();
+        assert_eq!(layout.as_deref(), Some("layout"));
+        assert_eq!(error, None);
+        let verify = || {
+            assert!(
+                super::write_note(&path, &opened, NOTE, "edit", Some("original"), None).is_err()
+            );
+            assert!(super::write_note(&path, &opened, "2026-12-11@de", "new", None, None).is_err());
+            assert!(super::write_layout(&path, &opened, "edit", Some("layout")).is_err());
+            assert!(
+                super::erase_notes(&path, &opened, &files, layout.as_deref(), |_| panic!(
+                    "No Trash"
+                ))
+                .is_err()
+            );
+            assert_eq!(fs::read_to_string(path.join(FILE)).unwrap(), "original");
+            assert_eq!(fs::read_to_string(path.join(LAYOUT)).unwrap(), "layout");
+            assert_eq!(fs::read_dir(&path).unwrap().count(), 2);
+        };
+        fs::rename(&path, root.path().join("Original")).unwrap();
+        symlink(&other, &path).unwrap();
+        assert!(read_snapshot(&path).is_err());
+        verify();
+        fs::remove_file(&path).unwrap();
+        fs::rename(&other, &path).unwrap();
+        verify();
+        let reopened = read_snapshot(&path).unwrap().2;
+        assert_ne!(opened, reopened);
+        super::write_note(&path, &reopened, NOTE, "deliberate", Some("original"), None).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.path().join("Original").join(FILE)).unwrap(),
+            "original"
+        );
+    }
 
     #[test]
     fn stale_writes_cannot_replace_create_or_resurrect_markdown() {

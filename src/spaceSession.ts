@@ -23,6 +23,7 @@ type SpaceData = {
 export class SpaceSession {
   readonly dir: string;
   private files: Files = {};
+  private opened?: string;
   private layoutRaw: string | null = null;
   private manualLayoutPending = false;
   private pending = Promise.resolve();
@@ -55,16 +56,15 @@ export class SpaceSession {
 
   async open(signal?: AbortSignal) {
     try {
-      const [data, snapshot] = await Promise.all([
-        loadSpace(this.dir),
-        loadLayoutSnapshot(this.dir).catch(reason => ({ error: message(reason) })),
-      ]);
+      const data = await loadSpace(this.dir);
+      const snapshot = await loadLayoutSnapshot(this.dir, data.native).catch(reason => ({ error: message(reason) }));
       if (signal?.aborted) return;
       const notes = parse(data.files);
       const readOnlyLayout = "error" in snapshot;
       const ordered = ensureCaptureOrders(notes, readOnlyLayout ? emptyLayout() : snapshot.layout);
       this.layoutRaw = readOnlyLayout ? null : snapshot.raw;
       this.files = data.files;
+      this.opened = data.native?.opened;
       this.publish({
         notes, layout: ordered.layout, warnings: data.warnings, readOnlyLayout,
         layoutError: readOnlyLayout ? snapshot.error : "", ready: true,
@@ -84,7 +84,7 @@ export class SpaceSession {
       }
       const files = { ...this.files, [id]: value };
       const notes = parse(files, this.state.notes);
-      await save(this.dir, id, value, snapshot);
+      await save(this.dir, id, value, snapshot, this.opened);
       // A pin may have moved while the native write was in progress.
       const ordered = ensureCaptureOrders(notes, this.state.layout);
       this.files = files;
@@ -126,7 +126,7 @@ export class SpaceSession {
       // A complete newer snapshot includes all changes in this one.
       if (layout !== this.state.layout) return;
       try {
-        this.layoutRaw = await saveLayout(this.dir, layout, this.layoutRaw);
+        this.layoutRaw = await saveLayout(this.dir, layout, this.layoutRaw, this.opened);
         if (layout === this.state.layout) this.manualLayoutPending = false;
         if (this.state.layoutError) this.publish({ layoutError: "" });
       } catch (reason) {
@@ -155,6 +155,6 @@ export class SpaceSession {
     if (!this.state.ready || this.state.warnings.length || this.state.readOnlyLayout) {
       throw new Error("Reload the complete Space before erasing.");
     }
-    await eraseSpaceNotes(this.dir, this.files, this.layoutRaw);
+    await eraseSpaceNotes(this.dir, this.files, this.layoutRaw, this.opened);
   }
 }

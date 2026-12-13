@@ -115,10 +115,18 @@ function browserFiles(dir: string): Files {
   return files as Files;
 }
 
-export async function loadSpace(dir: string): Promise<{ files: Files; warnings: string[] }> {
+type SpaceFiles = {
+  files: Files;
+  warnings: string[];
+  native?: { opened: string; raw: string | null; error: string | null };
+};
+
+export async function loadSpace(dir: string): Promise<SpaceFiles> {
   if (!isTauri()) return { files: browserFiles(dir), warnings: [] };
-  const [files, warnings] = await invoke<[Files, string[]]>("read_space", { dir });
-  return { files, warnings };
+  const [files, warnings, opened, raw, error] =
+    await invoke<[Files, string[], string, string | null, string | null]>("read_space", { dir });
+  if (!opened) throw new Error("Reopen this Space to verify its folder.");
+  return { files, warnings, native: { opened, raw, error } };
 }
 
 export async function load(dir: string) {
@@ -127,13 +135,13 @@ export async function load(dir: string) {
 
 // A scratchpad line is saved as its own file. Guard both the absent destination
 // and the original scratchpad so an external line insertion cannot change its ID.
-export async function save(dir: string, date: string, body: string, snapshot?: Files) {
+export async function save(dir: string, date: string, body: string, snapshot?: Files, opened?: string) {
   const expected = snapshot?.[date] ?? null;
   const legacy = expected === null && /^\d{4}-\d{2}-\d{2}@\d+$/.test(date)
     ? date.slice(0, 10) : null;
   const expectedLegacy = legacy ? snapshot?.[legacy] ?? null : null;
   if (isTauri()) {
-    await invoke("write_day", { dir, date, body, expected, expectedLegacy });
+    await invoke("write_day", { dir, date, body, expected, expectedLegacy, opened });
     return;
   }
   await withBrowserWriteLock(dir, () => {
@@ -151,9 +159,9 @@ export async function save(dir: string, date: string, body: string, snapshot?: F
   });
 }
 
-export async function eraseSpaceNotes(dir: string, expected: Files, expectedRaw?: string | null) {
+export async function eraseSpaceNotes(dir: string, expected: Files, expectedRaw?: string | null, opened?: string) {
   if (isTauri()) {
-    await invoke("erase_space_notes", { dir, expected, expectedRaw: expectedRaw ?? null });
+    await invoke("erase_space_notes", { dir, expected, expectedRaw: expectedRaw ?? null, opened });
     return;
   }
   await withBrowserWriteLock(dir, () => {
