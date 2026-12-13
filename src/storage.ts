@@ -8,6 +8,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { browserFiles, writeBrowserFiles } from "./browserFiles.ts";
 import type { AtomicNote } from "./engine/types.ts";
 import {
+  assertActiveDocument,
   clearBrowserLayout,
   withBrowserWriteLock,
 } from "./layoutStore.ts";
@@ -138,6 +139,7 @@ export async function save(dir: string, date: string, body: string, snapshot?: F
   }
   await withBrowserWriteLock(dir, () => {
     const files = browserFiles(dir);
+    if (snapshot) assertActiveDocument(dir, date);
     if (snapshot && ((files[date] ?? null) !== expected ||
         (legacy && (files[legacy] ?? null) !== expectedLegacy))) {
       throw new Error("This note changed outside Lattice. Reopen the Space to see the latest copy.");

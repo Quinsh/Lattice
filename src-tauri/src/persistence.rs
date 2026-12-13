@@ -260,6 +260,22 @@ pub fn private_temp(folder: &Path) -> Result<tempfile::NamedTempFile, String> {
     Ok(tmp)
 }
 
+// A layout is optional and can be damaged. Only an actual archive marker
+// on the target document should block an otherwise valid Markdown edit.
+// This runs under the same lock as the content check and replacement.
+fn is_archived(folder: &Path, stem: &str) -> bool {
+    let Ok(Some(raw)) = read_regular(&folder.join(LAYOUT)) else {
+        return false;
+    };
+    if !raw.contains("archivedAt") && !raw.contains("\\u") {
+        return false;
+    }
+    serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|layout| layout["notes"][stem]["archivedAt"].as_f64())
+        .is_some_and(|archived| archived > 0.0)
+}
+
 fn write_authored<'a>(
     folder: &Path,
     opened: &str,
@@ -273,6 +289,11 @@ fn write_authored<'a>(
     // staged text in the old directory if the path changes during that wait.
     let _lock = lock_folder(folder, true)?;
     check_folder(folder, opened)?;
+    if let Some(stem) = name.strip_suffix(".md") {
+        if is_archived(folder, stem) {
+            return Err("This note was archived in another window. Save a copy or reload the Space to restore it.".into());
+        }
+    }
     let mut tmp = private_temp(folder)?;
     let recovery = if name == LAYOUT {
         ""
@@ -660,6 +681,30 @@ mod tests {
         write_note(dir, line, "edited", None, Some(changed)).unwrap();
         assert_eq!(fs::read_to_string(legacy).unwrap(), changed);
         assert_eq!(read_space(dir).unwrap().0[line], "edited");
+    }
+
+    #[test]
+    fn an_archive_protects_its_document_and_daily_row_under_the_writer_lock() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let line = "2026-12-11@1";
+        let day = "One\nTwo";
+        fs::write(dir.join("2026-12-11.md"), day).unwrap();
+        write_note(dir, NOTE, "original", None, None).unwrap();
+        let layout = r#"{"version":1,"notes":{"2026-12-11@abc":{"archivedAt":3},"2026-12-11@1":{"archivedAt":4}}}"#;
+        write_layout(dir, layout, None).unwrap();
+        assert!(write_note(dir, NOTE, "replacement", Some("original"), None)
+            .unwrap_err()
+            .contains("archived"));
+        assert!(write_note(dir, line, "override", None, Some(day))
+            .unwrap_err()
+            .contains("archived"));
+        write_note(dir, "2026-12-11@def", "copy", None, None).unwrap();
+        assert_eq!(fs::read_to_string(dir.join(FILE)).unwrap(), "original");
+        assert!(!dir.join("2026-12-11@1.md").exists());
+        assert_eq!(read_layout(dir).unwrap().as_deref(), Some(layout));
+        write_layout(dir, "{", Some(layout)).unwrap();
+        write_note(dir, NOTE, "edited", Some("original"), None).unwrap();
     }
 
     #[test]

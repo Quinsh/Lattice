@@ -589,7 +589,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   const toggle = (s: string) => setPop(pop === s ? "" : s);
 
   function restore(id: string) {
-    session.archive(id, false);
+    if (!session.archive(id, false)) return;
     showAll();
     setPop("");
     notify("Note restored");
@@ -1076,7 +1076,8 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
       </div>
       {pop === "shortcuts" && <ShortcutDialog close={() => setPop("")} />}
       {pop === "archive" && (
-        <ArchiveDialog notes={archived} restore={note => restore(note.id)} close={() => setPop("")} />
+        <ArchiveDialog notes={archived} close={() => setPop("")}
+          restore={readOnlyLayout || layoutError ? undefined : note => restore(note.id)} />
       )}
       {["spaces", "folder"].includes(pop) && (
         <SpaceDialog spaces={spaces} dir={dir} busy={switching} error={spaceError}

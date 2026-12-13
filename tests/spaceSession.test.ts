@@ -93,3 +93,44 @@ it("refuses a direct write over an archived document while allowing a separate c
   assert.deepEqual(session.snapshot().archived.map(n => n.id),[id]);
   assert.deepEqual(session.snapshot().active.map(n => n.id),[other]);
 });
+
+it("compares the target archive under lock, allowing unrelated changes and a separate copy", async () => {
+  const dir = "concurrent-archive";
+  const another = date + "@cafe";
+  await save(dir, id, "Before");
+  await save(dir, another, "Another");
+  const a = new SpaceSession(dir), b = new SpaceSession(dir);
+  await a.open();
+  await a.flush();
+  await b.open();
+  a.archive(id, true);
+  await a.flush();
+  await b.write(another, "Independent");
+  await assert.rejects(b.write(id, "After"), /archived/);
+  const copy = date + "@facade";
+  await b.write(copy, "After");
+  await b.flush();
+  const c = new SpaceSession(dir);
+  await c.open();
+  await c.flush();
+  assert.deepEqual(c.snapshot().archived.map(n => n.markdown), ["Before"]);
+  assert.deepEqual((await load(dir)), { [id]: "Before", [another]: "Independent", [copy]: "After" });
+});
+
+it("checks a newly archived daily line before writing an override", async () => {
+  const dir = "concurrent-line";
+  const line = date + "@0";
+  await save(dir, date, "- Original");
+  const a = new SpaceSession(dir), b = new SpaceSession(dir);
+  await a.open();
+  await a.flush();
+  await b.open();
+  a.archive(line, true);
+  await a.flush();
+  await assert.rejects(b.write(line, "Override"), /archived/);
+  assert.deepEqual(await load(dir), { [date]: "- Original" });
+  a.archive(line, false);
+  await a.flush();
+  await b.write(line, "Restored");
+  assert.equal((await load(dir))[line], "Restored");
+});

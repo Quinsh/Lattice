@@ -1272,3 +1272,55 @@ it("lets Enter edit the document after leaving a link query with a changed selec
   await picker.waitFor({state:"hidden"});
   assert.equal(await field.inputValue(), "Idea\n [[Ma");
 });
+
+it("keeps a stale edit available as a separate copy when a second window archives the document", async t => {
+  const { page, key, field, button, card, stored, backups } = await open(t, {
+    files: { [first]: "Archived original" }, fallback: true,
+  });
+  await card(first).click();
+  await key("Meta+e");
+  await field.fill("Independent edit");
+  const other = await page.context().newPage();
+  await other.addInitScript(() => { window.Worker = undefined; });
+  await other.goto(origin);
+  await other.locator(".glassnote").click();
+  await other.getByRole("button", { name: "Archive note" }).click();
+  await other.waitForFunction(id => JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].archivedAt, first);
+  await page.bringToFront();
+  await key("Shift+Enter");
+  await page.getByText(/was archived in another window/).waitFor();
+  assert.equal(await field.inputValue(), "Independent edit");
+  assert.equal(await backups(), 1);
+  assert.equal((await stored())[first], "Archived original");
+  await button("Save as copy").click();
+  await field.waitFor({ state: "hidden" });
+  assert.equal(await backups(), 0);
+  await page.reload();
+  await page.locator(".glassnote").getByText("Independent edit").waitFor();
+  assert.equal(await card(first).count(), 0);
+  await button("Workspace options").click();
+  await button("Archived notes (1)").click();
+  assert.equal(await page.locator(".archive summary").innerText(), "Archived original");
+});
+
+it("keeps the archive readable and explains why restore is disabled during a legacy conflict", async t => {
+  const date = first.slice(0, 10);
+  const { page, button, card } = await open(t, { files: {
+    [date]: "Original line", [first]: "Archived article",
+  }, fallback: true });
+  await card(first).click();
+  await button("Archive note").click();
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].archivedAt, first);
+  await page.evaluate(date => {
+    const files = JSON.parse(localStorage.getItem("lattice-days"));
+    localStorage.setItem("lattice-days", JSON.stringify({ ...files, [date]: "Original line\nNew thought" }));
+  }, date);
+  await page.reload();
+  await page.getByText(/Pins unavailable/).waitFor();
+  await button("Workspace options").click();
+  await button("Archived notes (1)").click();
+  await page.getByText(/Resolve the layout warning/).waitFor();
+  assert.equal(await button("Restore").isDisabled(), true);
+  await page.locator(".archive summary").click();
+  assert.equal(await page.locator(".archive pre").innerText(), "Archived article");
+});

@@ -125,6 +125,19 @@ function ensureCurrentLayout(actual: string | null, expected: string | null) {
   }
 }
 
+// Called inside the write lock. A concurrent archive protects its own
+// document without making edits depend on unrelated pin or ordering changes.
+export function assertActiveDocument(dir: string, id: string) {
+  const raw = readBrowserLayout(dir);
+  if (!raw || (!raw.includes("archivedAt") && !raw.includes("\\u"))) return;
+  let archivedAt: unknown;
+  try { archivedAt = JSON.parse(raw)?.notes?.[id]?.archivedAt; }
+  catch { return; } // A malformed layout is read-only, Markdown remains editable.
+  if (typeof archivedAt === "number" && archivedAt > 0) {
+    throw new Error("This note was archived in another window. Save a copy or reload the Space to restore it.");
+  }
+}
+
 // Called inside the same browser write lock as the note snapshot check.
 export function clearBrowserLayout(
   dir: string,

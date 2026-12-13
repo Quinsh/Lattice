@@ -122,7 +122,7 @@ export function SpaceDialog({ spaces, dir, busy, error, folder, choose, close }:
 }
 
 export function ArchiveDialog({ notes, restore, close }: {
-  notes: readonly AtomicNote[]; restore: (note: AtomicNote) => void; close: () => void;
+  notes: readonly AtomicNote[]; restore?: (note: AtomicNote) => void; close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
@@ -147,7 +147,9 @@ export function ArchiveDialog({ notes, restore, close }: {
         <b id="archive-name">Archived notes</b>
         <button aria-label="Close archive" onClick={close}><X size={16} /></button>
       </div>
-      <p>These notes stay in your Markdown folder. Restore a note to return it to the map and search.</p>
+      <p>{restore
+        ? "These notes stay in your Markdown folder. Restore a note to return it to the map and search."
+        : "You can read these notes here. Resolve the layout warning on the map before restoring a note."}</p>
       {notes.length > 6 && <input placeholder="Find an archived note" aria-label="Find an archived note"
         autoCorrect="off" autoCapitalize="off" spellCheck={false}
         onCompositionStart={() => { composing.current = true; }}
@@ -160,7 +162,7 @@ export function ArchiveDialog({ notes, restore, close }: {
             <summary title="Read Markdown">{(note.previewText ?? note.text).slice(0, 110)}</summary>
             <pre>{note.markdown}</pre>
           </details>
-          <button onClick={() => restore(note)}>Restore</button>
+          <button disabled={!restore} onClick={() => restore?.(note)}>Restore</button>
         </div>
       ))}
     </dialog>

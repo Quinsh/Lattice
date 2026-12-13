@@ -122,7 +122,7 @@ export class SpaceSession {
   archive(id: string, hidden: boolean) {
     const { layout, notes, readOnlyLayout, ready } = this.state;
     const record = layout.notes[id];
-    if (!ready || readOnlyLayout || !record || Boolean(record.archivedAt) === hidden) return;
+    if (!ready || readOnlyLayout || !record || Boolean(record.archivedAt) === hidden) return false;
     const now = Date.now();
     const updated = { ...record, updatedAt: now };
     if (hidden) updated.archivedAt = now;
@@ -131,6 +131,7 @@ export class SpaceSession {
     this.manualLayoutPending = true;
     this.publish({ notes, layout: next });
     this.persistLayout(next);
+    return true;
   }
 
   retryLayout = () => {
