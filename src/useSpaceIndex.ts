@@ -4,6 +4,7 @@ import { WebWorkerEmbedder } from "./engine/embedder";
 import { BACKGROUND_LAYOUT_SIZE } from "./engine/settleLayout";
 import { clearSemanticCache, loadSemanticCache, saveSemanticCache } from "./layoutStore";
 import { type SpaceSession, message } from "./spaceSession";
+import { queueCacheUpdate, waitForCache } from "./cacheQueue";
 
 const modelId = "Xenova/all-MiniLM-L6-v2";
 const worker = new WebWorkerEmbedder(modelId);
@@ -37,7 +38,7 @@ export function useSpaceIndex(session: SpaceSession) {
     const version = engine.cacheVersion;
     if (version === savedVersion.current) return;
     const snapshot = engine.snapshotCache();
-    cacheWrites.current = cacheWrites.current.then(async () => {
+    cacheWrites.current = queueCacheUpdate(session.folderIdentity ?? dir, async () => {
       if (version === savedVersion.current) return;
       try {
         await saveSemanticCache(dir, snapshot);
@@ -47,7 +48,7 @@ export function useSpaceIndex(session: SpaceSession) {
         setCacheError("The search cache couldn’t be saved. Your notes are safe.");
       }
     });
-  }, [dir, engine]);
+  }, [dir, engine, session]);
 
   // Let a large measured layout finish before serializing thousands of
   // vectors twice. A switch, close or long-running solve still flushes it.
@@ -60,7 +61,7 @@ export function useSpaceIndex(session: SpaceSession) {
 
   const flushCache = useCallback(async () => {
     if (timer.current) writeCache();
-    await cacheWrites.current;
+    await waitForCache(cacheWrites.current, 750);
   }, [writeCache]);
 
   useEffect(() => {
@@ -140,7 +141,7 @@ export function useSpaceIndex(session: SpaceSession) {
       else if (result?.notes.length) {
         clearTimeout(timer.current);
         timer.current = 0;
-        cacheWrites.current = cacheWrites.current.then(() => clearSemanticCache(dir)).catch(() => {});
+        cacheWrites.current = queueCacheUpdate(session.folderIdentity ?? dir, () => clearSemanticCache(dir));
         savedVersion.current = -1;
       }
     }).catch(reason => {
@@ -208,10 +209,10 @@ export function useSpaceIndex(session: SpaceSession) {
     clearTimeout(timer.current);
     timer.current = 0;
     try {
-      await cacheWrites.current;
       await session.erase();
       // Old index work can finish but can no longer publish or enqueue writes.
-      await clearSemanticCache(dir).catch(() => {});
+      const clear = queueCacheUpdate(session.folderIdentity ?? dir, () => clearSemanticCache(dir));
+      await waitForCache(clear, 750);
     } catch (reason) {
       suspended.current = false;
       setRevision(n => n + 1);

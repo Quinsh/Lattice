@@ -142,7 +142,7 @@ The derived cache retains file version 1 and records `modelRevision`, dimension 
 
 The loader rejects malformed rows, wrong dimensions, nonfinite components and invalid norms. Finite automatic positions may survive model changes and explicit rebuilds. The optional `settledLayout` fingerprint records the settlement recipe, model revision, threshold, context setting, nomination cap, input hashes, capture order, node spacing and authored pins at the last measured settlement. An interrupted model change, unfinished settlement or external pin change can invalidate it. These fingerprints detect stale entries. They provide no cryptographic integrity guarantee.
 
-Cache writes use a change counter and snapshots. The internal `snapshotCache()` shares immutable vector arrays while copying mutable entry fields. Callers that need to mutate or test an independent copy use `exportCache()`. Unchanged warm starts can skip a disk rewrite. Failed cache persistence leaves authored data accessible.
+Cache writes use a change counter and snapshots. The internal `snapshotCache()` shares immutable vector arrays while copying mutable entry fields. Callers that need to mutate or test an independent copy use `exportCache()`. Unchanged warm starts can skip a disk rewrite. Failed cache persistence leaves authored data accessible. [Cache updates](../src/cacheQueue.ts) are serialized by folder within a window. Only the latest pending complete snapshot is retained. The app gives a native cache read 1.8 seconds before rebuilding. A switch or close waits up to 750 ms for outstanding cache updates. Authored writes have no such timeout.
 
 ## Verification and next experiments
 

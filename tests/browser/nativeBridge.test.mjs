@@ -134,3 +134,30 @@ it("vetoes Quit during an authored write and preserves later edits", async t => 
   await page.evaluate(() => host.quit());
   assert.equal(await page.evaluate(() => host.closed), 1);
 });
+
+it("can switch Spaces while a derived cache write is stalled without weakening the Quit guard", async t => {
+  const { page, call, release, field } = await open(t, { gate: "write_semantic_cache" });
+  await call("write_semantic_cache");
+  await page.locator(".space-picker").click();
+  await page.locator(".space-result").filter({ hasText: "Other" }).click();
+  await page.locator(".glassnote").filter({ hasText: "Other Space" }).waitFor({ timeout: 3000 });
+  await page.keyboard.press("Meta+n");
+  await field.fill("Still composing");
+  await field.dispatchEvent("compositionstart", { data: "글" });
+  await page.evaluate(() => host.quit());
+  assert.equal(await page.evaluate(() => host.closed), 0);
+  await field.dispatchEvent("compositionend", { data: "글" });
+  await page.evaluate(() => host.quit());
+  assert.equal(await page.evaluate(() => host.closed), 1);
+  await release("write_semantic_cache");
+});
+
+it("recovers the map after a stalled desktop cache read and ignores the late response", async t => {
+  const { page, call, release, capture } = await open(t, { gate: "read_semantic_cache" });
+  await call("read_semantic_cache");
+  await capture.waitFor();
+  await page.locator(".glassnote").filter({ hasText: "Starter" }).waitFor({ timeout: 4000 });
+  await release("read_semantic_cache");
+  await call("write_semantic_cache");
+  assert.equal(await page.locator(".glassnote").count(), 1);
+});

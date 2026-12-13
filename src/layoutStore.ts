@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { parseAuthoredJson } from "./authoredJson.ts";
 import { browserFiles, hasLocalStorage } from "./browserFiles.ts";
+import { waitForCache } from "./cacheQueue.ts";
 import { usableCoordinate } from "./engine/coordinates.ts";
 import type {
   AtomicNote,
@@ -408,8 +409,8 @@ export async function loadSemanticCache(
   dir: string,
 ): Promise<SemanticCacheFile | null> {
   if (isTauri()) {
-    const raw = await invoke<string | null>("read_semantic_cache", { dir });
-    return parseSemanticCache(raw);
+    const raw = await waitForCache(invoke<string | null>("read_semantic_cache", { dir }), 1800);
+    return parseSemanticCache(raw ?? null);
   }
   const key = cacheStorageKey(dir);
   if (hasIndexedDb()) {
