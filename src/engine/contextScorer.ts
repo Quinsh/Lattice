@@ -7,12 +7,12 @@ export interface ContextAttractionResult {
   bypassTopK?: boolean;
 }
 
-const EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+const EMAIL_RE = /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,253}\.[A-Z]{2,63}\b/gi;
 const HANDLE_RE = /(?:^|\s)@([A-Za-z0-9_.-]{2,})/g;
 const URL_RE = /\bhttps?:\/\/([^\s/$.?#].[^\s]*)/gi;
 const STREET_ADDRESS_RE =
   /\b\d{1,5}\s+[A-Z][a-zA-Z]+(?:\s+[A-Za-z0-9.-]+){0,3}\s+(?:St|Street|Ave|Avenue|Rd|Road|Blvd|Boulevard|Ln|Lane|Dr|Drive|Way|Ct|Court|Pl|Place|Pkwy|Parkway)\b/g;
-const PHONE_RE = /(?:^|\s)(\+?\d[\d\s().-]{6,}\d)(?=\s|$)/g;
+const PHONE_RE = /(?:^|\s)(\+?\d[\d ().-]{5,30}\d)(?=\s|$)/g;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const WIKILINK_RE = /\[\[([^[\]|]+)(?:\|[^[\]]*)?\]\]/g;
 const TAG_RE = /(?:^|\s)#([\p{L}\p{M}\p{N}_-]+)/gu;
@@ -173,25 +173,10 @@ const CAPITALIZED_STOPWORDS = new Set([
 
 function noteRawText(note: AtomicNote): string {
   return (note.text || note.markdown || "")
-    .replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, "")
-    .replace(/^\s*\[[ xX]\]\s+/gm, "")
-    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/^[^\S\r\n]*[-*+]\s+\[[ xX]\]\s+/gm, "")
+    .replace(/^[^\S\r\n]*\[[ xX]\]\s+/gm, "")
+    .replace(/^[^\S\r\n]*[-*+]\s+/gm, "")
     .trim();
-}
-
-function extractPhoneMatches(text: string): string[] {
-  const matches: string[] = [];
-  PHONE_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = PHONE_RE.exec(text)) !== null) {
-    const candidate = m[1].trim();
-    if (ISO_DATE_RE.test(candidate)) continue;
-    const digits = candidate.replace(/\D/g, "");
-    if (digits.length >= 7 && digits.length <= 15) {
-      matches.push(candidate);
-    }
-  }
-  return matches;
 }
 
 function extractContactInfo(text: string): {
@@ -216,11 +201,13 @@ function extractContactInfo(text: string): {
     .replace(HANDLE_RE, " ")
     .replace(STREET_ADDRESS_RE, " ");
 
-  const phones = extractPhoneMatches(withoutStreets);
-  let remainder = withoutStreets;
-  for (const p of phones) {
-    remainder = remainder.replace(p, " ");
-  }
+  const phones: string[] = [];
+  const remainder = withoutStreets.replace(PHONE_RE, (match, candidate: string) => {
+    const digits = candidate.replace(/\D/g, "");
+    if (ISO_DATE_RE.test(candidate) || digits.length < 7 || digits.length > 15) return match;
+    phones.push(candidate);
+    return " ";
+  });
 
   const extraWords = remainder
     .replace(/[^\p{L}\p{N}\p{M}\s'-]/gu, " ")
@@ -412,7 +399,8 @@ export function createContextIndex(notes: readonly AtomicNote[]) {
     if (a.role === "account" && (b.role === "outreach" || b.role === "contact") ||
         b.role === "account" && (a.role === "outreach" || a.role === "contact")) return false;
     if (!a.cues || !b.cues) return true;
-    for (const cue of a.cues) if (b.cues.has(cue)) return true;
+    const [small, large] = a.cues.size < b.cues.size ? [a.cues, b.cues] : [b.cues, a.cues];
+    for (const cue of small) if (large.has(cue)) return true;
     return false;
   }
 

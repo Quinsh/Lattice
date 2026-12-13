@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { createContextIndex } from "../src/engine/contextScorer.ts";
+import { createContextIndex, isBareContactNote } from "../src/engine/contextScorer.ts";
 import { LatticeSemanticEngine, type AtomicNote } from "../src/engine/semanticEngine.ts";
 
 function note(id: string, text: string): AtomicNote {
   return { id, text, date: "2026-01-15", isTask: false, isCompleted: false };
 }
+
+it("recognizes bounded phone and mail contacts without joining dates, lists or long fragments", () => {
+  for (const text of ["212 555 1234", "+1 (212) 555-1234", "5551234", "team+test@sub.example.com"]) {
+    assert.ok(isBareContactNote(note("phone", text)), text);
+  }
+  for (const text of ["2026-01-11", "1234\n5678", "1. ".repeat(10000), "x.".repeat(10000)]) {
+    assert.ok(!isBareContactNote(note("other", text)), text.slice(0, 50));
+  }
+});
 
 it("shares only resolved explicit links, even with zero automatic nomination slots", async () => {
   const engine = new LatticeSemanticEngine({ maxNominationsPerNote: 0 });

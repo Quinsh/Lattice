@@ -42,9 +42,9 @@ export function prepareModelInput(note: AtomicNote): string {
 
 export function normalizeInput(raw: string): string {
   const cleaned = raw
-    .replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, "")
-    .replace(/^\s*\[[ xX]\]\s+/gm, "")
-    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/^[^\S\r\n]*[-*+]\s+\[[ xX]\]\s+/gm, "")
+    .replace(/^[^\S\r\n]*\[[ xX]\]\s+/gm, "")
+    .replace(/^[^\S\r\n]*[-*+]\s+/gm, "")
     .replace(/\s+/g, " ")
     .trim();
   return cleaned.slice(0, 2048);
@@ -729,7 +729,7 @@ function addConceptAnchor(
   }
 }
 
-const EMAIL_TOKEN_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+const EMAIL_TOKEN_RE = /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,253}\.[A-Z]{2,63}\b/gi;
 const HANDLE_TOKEN_RE = /(?:^|\s)@[A-Za-z0-9_.-]{2,}/g;
 
 /**
