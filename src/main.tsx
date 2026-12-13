@@ -249,7 +249,9 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
       move({ kind: "open", id: draft.id });
       setPop("editor");
     },
-    warn: () => notify("Draft recovery is unavailable on this device."),
+    warn: damaged => notify(damaged
+      ? "A recovery draft couldn’t be read. It remains stored on this device."
+      : "Draft recovery is unavailable on this device."),
   });
 
   useEffect(() => {

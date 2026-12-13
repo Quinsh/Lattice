@@ -11,29 +11,11 @@ type Draft = {
   updated: number;
 };
 type Recovery = { key: string; raw: string; draft: Draft; differentFolder: boolean; alternatePath: boolean };
-type DraftScan = { occupied?: ReadonlySet<string>; beforeRead?: ReadonlyMap<string, string>; folder?: string };
+type DraftScan = { occupied?: ReadonlySet<string>; folder?: string; damaged?: () => void };
 
 export const newNoteId = () => day() + "@" + crypto.randomUUID();
 const draftPrefix = "lattice-draft:v1:";
 const prefix = (dir: string) => draftPrefix + JSON.stringify(dir) + ":";
-
-// Snapshot only this path's raw recovery records before starting disk I/O.
-// A delayed folder response can already be obsolete when it reaches us.
-export function snapshotDrafts(dir: string) {
-  const records = new Map<string, string>();
-  const start = prefix(dir);
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (!key?.startsWith(start)) continue;
-      const raw = localStorage.getItem(key);
-      if (raw) records.set(key, raw);
-    }
-  } catch { /* A later scan can still recover drafts. Skip cleanup on error. */
-    records.clear();
-  }
-  return records;
-}
 
 // A recovery record belongs to an open editor until that editor goes away.
 // Browser-managed locks disappear after a crash and need no expiry timestamp.
@@ -191,42 +173,39 @@ export class DraftBackup {
 }
 
 export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: WorkspaceLayoutFile,
-                          { occupied, beforeRead, folder }: DraftScan = {}) {
+                          { occupied, folder, damaged }: DraftScan = {}) {
   const start = prefix(dir);
   let newest: Recovery | undefined;
   let priority = 3;
   let count = 0;
   let byId: Map<string, string | undefined> | undefined;
-  // Removing a completed write can reorder the browser's remaining keys.
+  // Discovery is read-only. Even a preexisting match can be an Undo while
+  // another editor is saving. A slow folder snapshot cannot prove durability.
   const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
   for (const key of keys) {
     if (!key?.startsWith(folder ? draftPrefix : start) || occupied?.has(key)) continue;
     const alternatePath = !key.startsWith(start);
     const raw = localStorage.getItem(key);
-    if (!raw) continue;
+    if (raw === null) continue;
     try {
       const draft = parseAuthoredJson(raw) as Draft;
       // A Mac folder selected by its absolute path can be the same default
       // Space previously addressed by "". Never cross paths on name alone.
       if (alternatePath && draft?.folder !== folder) continue;
-      if (!draft || typeof draft.text !== "string" || !draft.text.trim() ||
+      if (!draft || typeof draft.text !== "string" ||
           typeof draft.id !== "string" || !draft.id ||
           (draft.folder !== undefined && typeof draft.folder !== "string") ||
           !Number.isFinite(draft.updated) ||
-          (draft.baseHash !== null && typeof draft.baseHash !== "string")) continue;
+          (draft.baseHash !== null && typeof draft.baseHash !== "string")) {
+        if (!alternatePath) damaged?.();
+        continue;
+      }
+      if (!draft.text.trim()) continue;
       byId ??= new Map(notes.map(n => [n.id, n.markdown]));
       // Older backups have no native folder identity. Keep their existing
       // recovery path. A same-named replacement must never prune a scoped one.
       const differentFolder = draft.folder !== undefined && folder !== draft.folder;
-      if (!differentFolder && byId.get(draft.id) === draft.text) {
-        // A successful write may have reached disk just before a crash.
-        // Only prune an identical draft that predates this file read. A new
-        // draft can be an Undo in another window, matching our stale text.
-        if (!alternatePath && beforeRead?.get(key) === raw && localStorage.getItem(key) === raw) {
-          localStorage.removeItem(key);
-        }
-        continue;
-      }
+      if (!differentFolder && byId.get(draft.id) === draft.text) continue;
       ++count;
       const rank = differentFolder ? 2 : alternatePath ? 1 : 0;
       if (!newest || rank < priority || (rank === priority && draft.updated > newest.draft.updated)) {
@@ -234,7 +213,8 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
         priority = rank;
       }
     } catch {
-      // Preserve malformed records for manual recovery.
+      // Preserve malformed records and report only the selected path.
+      if (!alternatePath) damaged?.();
     }
   }
   if (!newest) return;

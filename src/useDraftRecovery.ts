@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { findDraft, occupiedDrafts, snapshotDrafts, type RecoveredDraft } from "./drafts";
+import { findDraft, occupiedDrafts, type RecoveredDraft } from "./drafts";
 import type { SpaceSession } from "./spaceSession";
 
 type Options = {
@@ -10,7 +10,7 @@ type Options = {
   switching: boolean;
   eraseStarted: RefObject<boolean>;
   review: (draft?: RecoveredDraft) => void;
-  warn: () => void;
+  warn: (damaged?: boolean) => void;
 };
 
 // Review one draft at a time. A slow folder read can outlive several other
@@ -18,9 +18,6 @@ type Options = {
 export function useDraftRecovery({
   session, loaded, afterErase, pop, switching, eraseStarted, review, warn,
 }: Options) {
-  // Workspace is keyed by opened Space. This initializer runs before its
-  // open effect. Release the snapshot once the first scan is complete.
-  const [beforeRead] = useState(() => snapshotDrafts(session.dir));
   const [checked, setChecked] = useState(false);
   const [draftCount, setDraftCount] = useState(0);
   const generation = useRef(0);
@@ -34,9 +31,11 @@ export function useDraftRecovery({
       const occupied = await occupiedDrafts(session.dir, session.folderIdentity);
       if (!current()) return;
       const { notes, layout } = session.snapshot();
+      let damaged = false;
       const next = findDraft(session.dir, notes, layout, {
-        occupied, beforeRead: launch ? beforeRead : undefined, folder: session.folderIdentity,
+        occupied, folder: session.folderIdentity, damaged: () => { damaged = true; },
       });
+      if (damaged && reason !== "count") warn(true);
       const automatic = launch && !next?.differentFolder && !next?.alternatePath && !afterErase && !pop && !switching;
       if (next && (automatic || reason === "review")) {
         const claimed = await next.backup.claim();
@@ -53,10 +52,7 @@ export function useDraftRecovery({
     } catch {
       if (current() && reason !== "count") warn();
     } finally {
-      if (launch && current()) {
-        beforeRead.clear();
-        setChecked(true);
-      }
+      if (launch && current()) setChecked(true);
     }
   }
 

@@ -1,6 +1,6 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { DraftBackup, findDraft, snapshotDrafts } from "../src/drafts.ts";
+import { DraftBackup, findDraft } from "../src/drafts.ts";
 import { parse } from "../src/storage.ts";
 
 const map = new Map<string, string>();
@@ -35,7 +35,9 @@ it("changed or missing originals recover as copies and never resurrect the old I
     assert.equal(recovery.changed, true);
     assert.equal(recovery.text, "edit");
   }
-  assert.equal(findDraft("test", parse({[id]:"edit"}), undefined, { beforeRead: snapshotDrafts("test") }), undefined);
+  assert.equal(findDraft("test", parse({[id]:"edit"})), undefined);
+  assert.equal(map.size, 1);
+  draft.clear();
   assert.equal(map.size, 0);
 });
 it("one editor cannot clear a newer draft held by a second window", () => {
@@ -70,7 +72,7 @@ it("rebases live typing against each successful snapshot without losing a pendin
   assert.equal(findDraft("typing", parse({[id]:"Two"})),undefined);
 });
 
-it("recovers an archived original as a copy even on a matching base and drops exact duplicates", () => {
+it("recovers an archived original as a copy even on a matching base and hides exact duplicates without erasing them", () => {
   const backup = new DraftBackup("archived",id,"Original");
   const original = parse({[id]:"Original"});
   const layout = {version:1 as const,nextCaptureOrder:2,notes:{[id]:{
@@ -81,7 +83,8 @@ it("recovers an archived original as a copy even on a matching base and drops ex
   assert.notEqual(recovered.id,id);
   assert.equal(recovered.changed,true);
   backup.store("Original");
-  assert.equal(findDraft("archived",original,layout,{ beforeRead: snapshotDrafts("archived") }),undefined);
+  assert.equal(findDraft("archived",original,layout),undefined);
+  backup.clear();
 });
 
 it("recovers older browser keys as new documents with a safe identifier", () => {
@@ -102,17 +105,18 @@ it("counts only available drafts and rechecks the original before each review", 
     map.set(key + updated, JSON.stringify({ id, text, updated, baseHash: null }));
   }
   const held = new Set([key + "4"]);
-  const first = findDraft("queue", original, undefined, { occupied: held, beforeRead: snapshotDrafts("queue") })!;
+  const first = findDraft("queue", original, undefined, { occupied: held })!;
   assert.equal(first.remaining, 1);
   assert.equal(first.text, "newest");
-  assert.equal(map.has(key + "3"), false);
+  assert.equal(map.has(key + "3"), true);
   assert.equal(map.has(key + "4"), true);
   assert.ok(first.backup.clear());
-  const next = findDraft("queue", original, undefined, { occupied: held, beforeRead: snapshotDrafts("queue") })!;
+  const next = findDraft("queue", original, undefined, { occupied: held })!;
   assert.equal(next.text, "older");
   assert.equal(next.remaining, 0);
   assert.ok(next.backup.clear());
   map.delete(key + "2");
+  map.delete(key + "3");
   map.delete(key + "4");
 });
 
@@ -203,13 +207,40 @@ it("cannot prune an Undo created or revised during a delayed Space read", () => 
     const dir = "slow" + existed;
     const d = new DraftBackup(dir, id, "Saved later");
     if (existed) d.store("Interim draft");
-    const beforeRead = snapshotDrafts(dir);
     const stale = parse({ [id]: "Undone" });
     d.store("Undone");
-    assert.equal(findDraft(dir, stale, undefined, { beforeRead }), undefined);
+    assert.equal(findDraft(dir, stale), undefined);
     const recovered = findDraft(dir, parse({ [id]: "Saved later" }))!;
     assert.equal(recovered.text, "Undone");
     assert.equal(recovered.changed, false);
     recovered.backup.clear();
   }
+});
+
+it("keeps an unchanged backup when an original is being replaced by a pending save", () => {
+  const d = new DraftBackup("delayed", id, "Original");
+  d.store("Original");
+  const before = [...map];
+  assert.equal(findDraft("delayed", parse({ [id]: "Original" })), undefined);
+  assert.deepEqual([...map], before);
+  const next = findDraft("delayed", parse({ [id]: "Replacement" }))!;
+  assert.equal(next.text, "Original");
+  assert.equal(next.changed, true);
+  next.backup.clear();
+});
+
+it("reports damaged drafts only at this path without changing valid or invalid bytes", () => {
+  const key = 'lattice-draft:v1:"bad":';
+  const entries = ["", "{", '{"text":"one","text":"two"}', '{"text":1}', JSON.stringify({id, text:" ", updated:0, baseHash:null})];
+  entries.forEach((raw, i) => map.set(key + i, raw));
+  let count = 0;
+  const options = { folder: "1:2", damaged() { count++; } };
+  assert.equal(findDraft("unrelated", [], undefined, options), undefined);
+  assert.equal(count, 0);
+  assert.equal(findDraft("bad", [], undefined, options), undefined);
+  assert.equal(count, 4);
+  entries.forEach((raw, i) => {
+    assert.equal(map.get(key + i), raw);
+    map.delete(key + i);
+  });
 });

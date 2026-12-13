@@ -216,3 +216,34 @@ it("distinguishes a pending archive from a failed one and confirms only a succes
   await card.waitFor();
   await status.filter({ hasText:"Note restored" }).waitFor();
 });
+
+it("preserves an Undo that already matched a delayed read when a newer save reached disk first", async t => {
+  const key = 'lattice-draft:v1:"":pending';
+  const id = "2026-12-12@abc";
+  const record = JSON.stringify({ id, baseHash: "older", text: "Starter", folder: "1:101", updated: 1 });
+  const { page, capture, release, call, field } = await open(t, { gate: "read_space", records: { [key]: record } });
+  await call("read_space");
+  // A second writer crashed after disk commit. This first snapshot still
+  // describes the original file. A second read sees the replacement.
+  await release("read_space");
+  await capture.waitFor();
+  assert.equal(await field.count(), 0);
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), key), record);
+  await page.reload();
+  await call("read_space");
+  await page.evaluate(id => { host.folders[""].files[id] = "Replacement on disk"; }, id);
+  await release("read_space");
+  await field.waitFor();
+  assert.equal(await field.inputValue(), "Starter");
+  await page.getByRole("button", { name:"Save as copy" }).waitFor();
+});
+
+it("warns about unreadable recovery data without pruning it or blocking capture", async t => {
+  const broken = 'lattice-draft:v1:"":broken';
+  const { page, capture } = await open(t, { records:{ [broken]: '{"text":' } });
+  await capture.waitFor();
+  await page.getByText(/recovery draft couldn’t be read/).waitFor();
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), broken), '{"text":');
+  await capture.click();
+  await page.getByRole("textbox", {name:"Markdown source"}).waitFor();
+});
