@@ -24,3 +24,9 @@ node benchmarks/navigation/run.mjs /path/to/dist prefix-dev
 ```
 
 Evaluate a title prefix only if incomplete destination searches leave room to improve. Prefer a rule that helps both engines without sacrificing full phrases or ordinary content queries. Compare ambiguous queries separately. Freeze the candidate before using `prefix-test` once per build and report all losses. Leave the original full-title study and model scores alone.
+
+## Development decision
+
+Comparison build 67da04b already has full-title lookup. In both engines “bal” and “Jingl” missed the desired first line in the first five. A unique first-line prefix alone would also send “ham”, “bus” and “dog” to Hammock, Business cards and Dogwood ahead of complete words. Instead consider only a prefix that ends inside a word with at least three letters or numbers in the query. Require one visible first line and no whole phrase elsewhere in the ranked text or Markdown. Retain native substring matching for CJK. The UI marks the row “Title”. This changes neither similarity scores nor quoted, offline text-only or recent searches.
+
+On development, titles first went from 15/17 to 17/17 with MiniLM and 13/17 to 17/17 on fallback. Ambiguous and other ranks did not change. Overall top one went 31 → 33/34 and 28 → 32/34, MRR@5 .922 → .980 and .868 → .963. Freeze this rule for the separate test Space.

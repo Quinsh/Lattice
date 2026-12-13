@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { parse } from "../src/storage.ts";
 import { emptyLayout, ensureCaptureOrders } from "../src/layoutStore.ts";
 import { createWikilinkIndex } from "../src/engine/wikilinks.ts";
+import { interruptedTitle } from "../src/engine/lexicalSearch.ts";
 import { excerptParts, prioritizeTitle, recentNotes, searchQuery, textMatches } from "../src/searchText.ts";
 
 const notes = parse({
@@ -44,6 +45,24 @@ it("moves only a unique visible title and leaves scores and duplicate titles alo
   assert.equal(hits[0].note, space[0]);
   assert.equal(hits[1].score, 0.8);
   assert.deepEqual(prioritizeTitle([], space[1]), []);
+});
+
+it("recognizes a single interrupted first line without promoting a prefix over a word", () => {
+  function lookup(query: string, ...texts: string[]) {
+    const docs = parse(Object.fromEntries(texts.map((text, i) => ["2026-12-02@" + (i + 1), text])));
+    return interruptedTitle(query, docs.map(note => ({ note })))?.markdown;
+  }
+  const sample = "## Héliotrope\n\nField notes";
+  assert.equal(lookup("HÉLI".normalize("NFD"), "Garden", sample), sample);
+  assert.equal(lookup("Ｈａｍ", "Hammock"), "Hammock");
+  assert.equal(lookup("ham", "Hammock", "Have ham today"), undefined);
+  assert.equal(lookup("ham", "Hammock", "[Menu](https://example.org/ham)"), undefined);
+  assert.equal(lookup("ham", "Hammock", "Hamlet"), undefined);
+  assert.equal(lookup("ham", "Hammock", "Hammock"), undefined);
+  assert.equal(lookup("ham", "Ham"), undefined);
+  assert.equal(lookup("ha", "Hammock"), undefined);
+  assert.equal(lookup("ham bur", "Ham\n\nBurger"), undefined);
+  assert.equal(lookup("明天去", "明天去台北"), undefined);
 });
 
 it("accepts straight and smart quotes for literal matches and bounds oversized pastes", () => {

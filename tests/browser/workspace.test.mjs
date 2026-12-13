@@ -915,6 +915,29 @@ it("opens a known title before a reference including when Enter precedes the deb
   assert.equal(await page.locator(".search-score").count(),0);
 });
 
+it("opens interrupted titles with Enter but leaves complete words and quotes alone", async t => {
+  const files = {
+    [first]: "# Packing\n\nBring the bud vase to the hotel in Budapest.",
+    [second]: "# Budapest\n\nLocal transit guide",
+  };
+  const {page, card, key, button} = await open(t, {files, fallback:true});
+  await card(first).waitFor();
+  await key("Meta+f");
+  const input = page.getByRole("combobox");
+  await input.fill("budapes");
+  await key("Enter");
+  await page.getByRole("heading", {name:"Budapest"}).waitFor();
+  await button("Back to results").click();
+  await page.getByRole("option").first().getByText("Title").waitFor();
+  await input.fill('"budapes"');
+  await page.getByText("Exact text").waitFor();
+  assert.equal(await page.getByRole("option").count(), 2);
+  assert.equal(await page.locator(".search-score").count(), 0);
+  await input.fill("bud");
+  await key("Enter");
+  await page.getByRole("heading", {name:"Packing"}).waitFor();
+});
+
 it("undoes Auto place without moving a hidden pin or overwriting later manual changes", async t => {
   const third = "2026-12-01@3";
   const files = {[first]:"Research",[second]:"Seminar",[third]:"- [ ] Book a room"};

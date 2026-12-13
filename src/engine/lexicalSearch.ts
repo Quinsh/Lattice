@@ -64,6 +64,26 @@ function hasPhrase(body: string, query: string) {
   return false;
 }
 
+/** For navigation only, after ranking. Never promote "ham" in "Hammock"
+ * over a complete word elsewhere. Keep ambiguous starts in relevance order. */
+export function interruptedTitle(query: string, hits: readonly { note: AtomicNote }[]) {
+  const key = searchText(query);
+  if (CJK.test(key) || !/[\p{L}\p{N}]$/u.test(key) ||
+    (key.match(/[\p{L}\p{N}]/gu)?.length ?? 0) < 3) return;
+  let candidate: AtomicNote | undefined;
+  for (const { note } of hits) {
+    const { body, markdown } = documentFor(note);
+    if (hasPhrase(body, key) || hasPhrase(markdown, key)) return;
+    if (!body.startsWith(key)) continue;
+    // Search text can span paragraphs or contain a hidden wikilink ID.
+    const title = searchText((note.previewText || note.text).split(/\r?\n/, 1)[0]);
+    if (!title.startsWith(key) || !/^[\p{L}\p{M}\p{N}]/u.test(title.slice(key.length))) continue;
+    if (candidate) return;
+    candidate = note;
+  }
+  return candidate;
+}
+
 /** BM25 signals are scoped to the requested notes. No query enters the cache. */
 function lexicalSignals(query: string, notes: readonly AtomicNote[]) {
   const text = searchText(query);

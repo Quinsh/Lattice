@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from "react-dom";
 import type { Reading } from "./readerHistory";
 import { Search, X } from "lucide-react";
+import { interruptedTitle } from "./engine/lexicalSearch";
 import type { AtomicNote, LatticeSemanticEngine, WorkspaceLayoutFile } from "./engine/semanticEngine";
 import { excerptParts, prioritizeTitle, recentNotes, searchQuery, textMatches, type SearchMatch } from "./searchText";
 
@@ -189,7 +190,7 @@ export default function SpaceSearch({ resume, resultTop, engine, notes, layout, 
         ranked => {
           window.clearTimeout(waiting);
           if (signal.aborted) return;
-          setResults(prioritizeTitle(ranked, target));
+          setResults(prioritizeTitle(ranked, target ?? interruptedTitle(text, ranked)));
         },
         () => { window.clearTimeout(waiting); if (!signal.aborted) setResults("text"); },
       );
