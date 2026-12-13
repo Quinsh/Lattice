@@ -1070,3 +1070,30 @@ it("forks an active draft after another window discards its copy without Web Loc
   await page.reload();
   assert.equal(await field.inputValue(),"A live revision");
 });
+
+it("allows leaving a Space when only automatic capture ordering failed", async t => {
+  const extra = {
+    "lattice-spaces:":JSON.stringify([["Other","other"]]),
+    "lattice-notes:other":JSON.stringify({[second]:"Other Space"}),
+  };
+  const {page, button, stored, card, key} = await open(t,{files:sample, extra, fallback:true,init:() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(k,v) {
+      if (k === "lattice-layout:") throw new Error("Read-only folder");
+      set.call(this,k,v);
+    };
+  }});
+  await card(first).waitFor();
+  await page.getByText(/Read-only folder/).waitFor();
+  await card(first).focus();
+  await key("p");
+  assert.equal(await page.locator(".pinned").count(),0);
+  await button("Reload").click();
+  await page.getByText(/Read-only folder/).waitFor();
+  assert.equal(await page.getByRole("dialog").count(),0);
+  await page.locator(".space-picker").click();
+  await page.locator(".space-result").filter({hasText:"Other"}).click();
+  await card(second).getByText("Other Space").waitFor();
+  assert.deepEqual(await stored(),sample);
+  assert.equal(await page.evaluate(()=>localStorage.getItem("lattice-layout:")),null);
+});

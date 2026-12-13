@@ -24,6 +24,7 @@ export class SpaceSession {
   readonly dir: string;
   private files: Files = {};
   private layoutRaw: string | null = null;
+  private manualLayoutPending = false;
   private pending = Promise.resolve();
   private listeners = new Set<() => void>();
   private state: SpaceData = {
@@ -97,6 +98,7 @@ export class SpaceSession {
 
   updateLayout(layout: WorkspaceLayoutFile) {
     if (!this.state.ready || this.state.readOnlyLayout || layout === this.state.layout) return;
+    this.manualLayoutPending = true;
     this.publish({ layout });
     this.persistLayout(layout);
   }
@@ -110,6 +112,7 @@ export class SpaceSession {
     if (hidden) updated.archivedAt = now;
     else delete updated.archivedAt;
     const next = { ...layout, notes: { ...layout.notes, [id]: updated } };
+    this.manualLayoutPending = true;
     this.publish({ notes, layout: next });
     this.persistLayout(next);
   }
@@ -124,9 +127,13 @@ export class SpaceSession {
       if (layout !== this.state.layout) return;
       try {
         this.layoutRaw = await saveLayout(this.dir, layout, this.layoutRaw);
+        if (layout === this.state.layout) this.manualLayoutPending = false;
         if (this.state.layoutError) this.publish({ layoutError: "" });
       } catch (reason) {
-        this.publish({ layoutError: message(reason) });
+        // Generating capture order can fail on first open of a read-only
+        // folder. Never trap the user here for automatic metadata alone.
+        // An intervening drag or archive still needs Retry or explicit Reload.
+        this.publish({ layoutError: message(reason), readOnlyLayout: !this.manualLayoutPending });
       }
     });
   }

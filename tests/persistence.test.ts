@@ -160,3 +160,35 @@ it("uses the same task markers as the reader and separates list items in search 
   assert.equal(task.isCompleted, true);
   assert.equal(task.text, "완료");
 });
+
+it("never vetoes close for automatic capture order alone, but protects manual pin failures", async () => {
+  const { SpaceSession } = await import("../src/spaceSession.ts");
+  const { CloseGuard } = await import("../src/closeGuard.ts");
+  const close = new CloseGuard();
+  const attach = (session: InstanceType<typeof SpaceSession>) => close.attach({
+    blocked: () => false, flushCache: async () => {}, flushWrites: () => session.flush(),
+  });
+  values.set(filesKey,JSON.stringify({[id]:"My note"}));
+  const inconsistent = () => { throw new Error("No access"); };
+  const write = localStorage.setItem;
+  localStorage.setItem = inconsistent;
+  const auto = new SpaceSession(dir);
+  await auto.open();
+  attach(auto);
+  assert.equal(await close.allowClose(),true);
+  assert.equal(auto.snapshot().readOnlyLayout,true);
+  assert.equal(auto.snapshot().layoutError,"No access");
+  localStorage.setItem = write;
+  const manual = new SpaceSession(dir);
+  await manual.open();
+  await manual.flush();
+  attach(manual);
+  localStorage.setItem = inconsistent;
+  manual.updateLayout(pinNote(manual.snapshot().layout,id,date,8,13));
+  assert.equal(await close.allowClose(),false);
+  assert.equal(manual.snapshot().readOnlyLayout,false);
+  localStorage.setItem = write;
+  manual.retryLayout();
+  assert.equal(await close.allowClose(),true);
+  assert.equal((await loadLayoutSnapshot(dir)).layout.notes[id].x,8);
+});
