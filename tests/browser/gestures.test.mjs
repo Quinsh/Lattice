@@ -207,3 +207,46 @@ it("keeps the arrow-focused card clear of the header on keyboard zoom and leaves
   await key("Meta+0");
   assert.deepEqual(await card(1).boundingBox(), initial);
 });
+
+it("keeps threads aligned through fit, pan, zoom, a direct drag and Escape", async t => {
+  const { page, card, key, button } = await open(t, ["West one", "West two"], [[-165, 35], [165, -35]]);
+  const mouse = page.mouse;
+  async function aligned() {
+    await page.locator(".threads line").first().waitFor({ state: "attached" });
+    const error = await page.evaluate(() => {
+      const line = document.querySelector(".threads line");
+      const screen = line.getScreenCTM();
+      const endpoints = [1, 2].map(i => new DOMPoint(
+        line["x" + i].baseVal.value, line["y" + i].baseVal.value,
+      ).matrixTransform(screen));
+      return Math.max(...Array.from(document.querySelectorAll(".glassnote"), c => {
+        const r = c.getBoundingClientRect();
+        return Math.min(...endpoints.map(p => Math.hypot(p.x - r.x - r.width / 2, p.y - r.y - r.height / 2)));
+      }));
+    });
+    assert(error < .1, "line endpoints missed the cards by " + error + " px");
+  }
+  await card(0).hover();
+  await aligned();
+  await mouse.move(425, 130);
+  await mouse.down();
+  await mouse.move(445, 142, { steps: 4 });
+  await mouse.up();
+  await mouse.wheel(0, 140);
+  await card(0).hover();
+  await aligned();
+  const a = await center(card(0)), b = await center(card(1));
+  await mouse.down();
+  await mouse.move(a.x + 85, a.y + 26, { steps: 5 });
+  await page.locator(".glassnote.dragging").waitFor();
+  await aligned();
+  assert.deepEqual(await center(card(1)), b);
+  await key("Escape");
+  await mouse.up();
+  await card(0).hover();
+  await aligned();
+  assert.deepEqual(await center(card(0)), a);
+  await button("Fit all notes").click();
+  await card(1).hover();
+  await aligned();
+});

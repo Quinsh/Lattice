@@ -810,7 +810,15 @@ header.space-header {
     linear-gradient(to bottom, #ffffff0a 1px, transparent 1px);
 }
 .threads {
-  overflow: visible;
+  overflow: hidden;
+}
+/* At overview scale, keep thin connections visible without repainting the
+   thousands of tiny cards above them whenever an endpoint moves. */
+.threads.distant {
+  z-index: 1;
+}
+.threads.distant line {
+  vector-effect: non-scaling-stroke;
 }
 .region-glow {
   position: absolute;
