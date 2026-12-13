@@ -45,7 +45,7 @@ export type MapControls = {
 
 type MapProps = {
   controls: React.Ref<MapControls>;
-  dir: string;
+  cameraId: string;
   clusters: TopicCluster[];
   notes: AtomicNote[]; // Visible cards, in DOM order
   allNotes: AtomicNote[]; // The active Space, including filtered-out cards
@@ -238,7 +238,7 @@ export default function SpaceMap(p: MapProps) {
   const [positions, setPositions] = useState<Record<string, PlanePos>>({});
   const livePositionsRef = useRef<Map<string, PlanePos>>(new Map());
   const { manual: chosen, setManual, restore: restoreCamera, flush: flushCamera } =
-    useSpaceCamera(p.dir, p.reset, size, livePositionsRef);
+    useSpaceCamera(p.cameraId, p.reset, size, livePositionsRef);
   // Lock the current framing during the gesture, including a search preview.
   // Only a committed drop may replace the user's view or leave Fit mode.
   const manual = held?.camera ?? chosen;

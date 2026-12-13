@@ -5,9 +5,9 @@ import type { Point } from "./engine/types";
 // The camera is a local viewing preference. Keep it out of portable pin
 // metadata and never persist the temporary camera used by search.
 export function useSpaceCamera(
-  dir: string, reset: number, size: Size, positions: RefObject<Map<string, Point>>,
+  cameraId: string, reset: number, size: Size, positions: RefObject<Map<string, Point>>,
 ) {
-  const key = "lattice-camera:v1:" + dir;
+  const key = "lattice-camera:v1:" + cameraId;
   const [manual, setManual] = useState<Camera | null>(null);
   const first = useRef(true);
   const pending = useRef(false);

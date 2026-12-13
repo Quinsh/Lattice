@@ -1901,3 +1901,25 @@ it("can recover the only scratchpad line while its numbered revision is missing"
   assert.equal(await card(id).innerText(),revision);
   assert.equal(await page.getByRole("alert").count(),0);
 });
+
+it("refreshes Spaces on open without switching to the last Space used in another tab", async t => {
+  const {page, button, card} = await open(t, {files:sample, fallback:true});
+  const other = await page.context().newPage();
+  await other.addInitScript(() => { window.Worker = undefined; });
+  await other.goto(origin);
+  await other.locator(".capture:enabled").waitFor();
+  await other.locator(".space-picker").click();
+  await other.getByLabel("New Space name").fill("Seminar");
+  await other.getByRole("button", {name:"Create", exact:true}).click();
+  await other.locator(".space-picker").filter({hasText:"Seminar"}).waitFor();
+  await other.close();
+  await page.locator(".space-picker").click();
+  await page.locator(".space-result").filter({hasText:"Seminar"}).waitFor();
+  assert.equal(await page.locator('.space-result[aria-current="true"]').textContent(), "Space");
+  await button("Close").click();
+  await card(first).waitFor();
+  await page.locator(".space-picker").click();
+  await page.locator(".space-result").filter({hasText:"Seminar"}).click();
+  await page.locator(".space-picker").filter({hasText:"Seminar"}).waitFor();
+  assert.equal(await card(first).count(), 0);
+});

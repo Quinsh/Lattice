@@ -31,9 +31,9 @@ function browserEntries(root: string): [string, string][] {
   return entries;
 }
 
-export async function listSpaces(root: string): Promise<Space[]> {
+export async function listSpaces(root: string, bootstrap = false): Promise<Space[]> {
   const entries: [string, string][] = isTauri()
-    ? await invoke("list_spaces", { dir: root })
+    ? await invoke("list_spaces", { dir: root, bootstrap })
     : browserEntries(root);
   return [
     { name: defaultName, dir: root },

@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { open } from "@tauri-apps/plugin-dialog";
+import { useFolderPicker } from "./useFolderPicker";
 import SpaceMapView, { type MapControls } from "./SpaceMap";
 import SpaceSearch, { type SearchFocus } from "./SpaceSearch";
 import { SpaceSession, message } from "./spaceSession";
@@ -49,7 +49,7 @@ function remember(key: string, value: string) {
 
 // Keep ordinary local opens quiet. A removable drive or volume can stall
 // discovery for much longer, before the Space picker is even available.
-function OpeningFolder({ choose }: { choose: () => void }) {
+function OpeningFolder({ choose, picking }: { choose: () => void; picking: boolean }) {
   const [stage, setStage] = useState<"initial" | "waiting" | "slow">("initial");
   useEffect(() => {
     const waiting = setTimeout(() => setStage("waiting"), 320);
@@ -62,7 +62,7 @@ function OpeningFolder({ choose }: { choose: () => void }) {
         {stage !== "initial" && <strong>Opening your notes folder…</strong>}
         {stage === "slow" && isTauri() && <>
           <span>If the folder is on another drive, check its connection.</span>
-          <button onClick={choose}>Choose notes folder…</button>
+          <button disabled={picking} onClick={choose}>Choose notes folder…</button>
         </>}
       </div>
     </main>
@@ -73,9 +73,9 @@ function App() {
   const [root, setRoot] = useState(() => preferred("lattice-dir") || "");
   const [revision, setRevision] = useState<{ key: number; erased?: string }>({ key: 0 });
   const [discovery, setDiscovery] = useState(0);
-  const [spaces, setSpaces] = useState<Space[]>([]);
   const [current, setCurrent] = useState<Space | null>(null);
   const [error, setError] = useState("");
+  const { picking, pick } = useFolderPicker(chooseRoot, setError);
   const lastSpace = "lattice-current-space:" + root;
 
   useLayoutEffect(() => {
@@ -91,18 +91,18 @@ function App() {
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (picking || error) return;
     let active = true;
-    listSpaces(root).then((items) => {
+    listSpaces(root, true).then((items) => {
       if (!active) return;
       const last = preferred(lastSpace);
-      setSpaces(items);
       setCurrent(items.find((s) => s.dir === last) ?? items[0]);
     }).catch((err) => {
       if (active) setError(String(err));
     });
     return () => { active = false; };
-  }, [root, lastSpace, discovery]);
+  }, [root, lastSpace, discovery, picking, error]);
 
   function chooseRoot(path: string) {
     if (root === path) setDiscovery(n => n + 1);
@@ -112,24 +112,17 @@ function App() {
     setRoot(path);
   }
 
-  async function selectFolder() {
-    try {
-      const path = await open({ directory: true });
-      if (path) chooseRoot(path);
-    } catch (reason) { setError(message(reason)); }
-  }
-
   if (error) return (
     <div className="overlay">
       <div className="modal panel">
         <h2>Couldn’t open your notes folder</h2>
         <p role="alert">{error}</p>
-        <button onClick={() => { setError(""); setDiscovery(n => n + 1); }}>Try again</button>
-        {isTauri() && <button onClick={selectFolder}>Choose notes folder…</button>}
+        <button disabled={picking} onClick={() => { setError(""); setDiscovery(n => n + 1); }}>Try again</button>
+        {isTauri() && <button disabled={picking} onClick={pick}>Choose notes folder…</button>}
       </div>
     </div>
   );
-  if (!current) return <OpeningFolder key={root} choose={selectFolder} />;
+  if (!current || picking) return <OpeningFolder key={root} choose={pick} picking={picking} />;
 
   return (
     <Workspace
@@ -138,25 +131,20 @@ function App() {
       reloadSpace={reason => setRevision(v => ({ key: v.key + 1, erased: reason === "erase" ? current.dir : undefined }))}
       root={root}
       space={current}
-      spaces={spaces}
       chooseRoot={chooseRoot}
       selectSpace={(next) => {
         remember(lastSpace, next.dir);
-        if (!spaces.some((s) => s.dir === next.dir)) {
-          setSpaces([...spaces, next]);
-        }
         setCurrent(next);
       }}
     />
   );
 }
 
-function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, afterErase }: {
+function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterErase }: {
   reloadSpace: (reason?: "erase") => void;
   afterErase: boolean;
   root: string;
   space: Space;
-  spaces: Space[];
   chooseRoot: (path: string) => void;
   selectSpace: (space: Space) => void;
 }) {
@@ -199,7 +187,12 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   const eraseStarted = useRef(false);
   const [erasing, setErasing] = useState(false);
   const [eraseError, setEraseError] = useState("");
-  const [switching, setSwitching] = useState(false);
+  const [changingSpace, setSwitching] = useState(false);
+  const { picking, pick: chooseFolder } = useFolderPicker(chooseRoot, notify, async () => {
+    cancelAutoPlace();
+    await flushWrites();
+  });
+  const switching = changingSpace || picking;
   const [feedback, setFeedback] = useState<Feedback>(),
     [grid, setGrid] = useState(() => preferred("lattice-grid") === "true"),
     [stars, setStars] = useState(() => preferred("lattice-stars") !== "false"),
@@ -496,19 +489,10 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     if (status?.placement) placement.undo(status.placement);
   }
 
-  async function folder() {
+  function folder() {
+    if (switching) return;
     if (!isTauri()) return setPop("folder");
-    try {
-      const path = await open({ directory: true });
-      if (path) {
-        cancelAutoPlace();
-        setSwitching(true);
-        await flushWrites();
-        setPop("");
-        chooseRoot(path);
-      }
-    } catch (err) { notify(message(err)); }
-    finally { setSwitching(false); }
+    void chooseFolder();
   }
 
   async function reload() {
@@ -635,7 +619,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
             <div className="maparea">
               <SpaceMap
                 controls={mapControls}
-                dir={dir}
+                cameraId={session.folderIdentity ? "folder:" + session.folderIdentity : dir}
                 clusters={graph.clusters}
                 notes={filtered}
                 emptySpace={ready && all.length === 0}
@@ -1005,7 +989,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
           }} />
       )}
       {["spaces", "folder"].includes(pop) && (
-        <SpaceDialog spaces={spaces} dir={dir} busy={switching} error={spaceError}
+        <SpaceDialog root={root} dir={dir} busy={switching} error={spaceError}
           folder={pop === "folder"} choose={switchSpace} close={() => setPop("")} />
       )}
     </main>

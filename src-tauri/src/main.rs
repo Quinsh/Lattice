@@ -66,8 +66,12 @@ fn valid_space_name(name: &str) -> bool {
 }
 
 #[tauri::command]
-async fn list_spaces(app: tauri::AppHandle, dir: String) -> Result<Vec<(String, String)>, String> {
-    on_disk(move || discover_spaces(notes_path(&app, &dir)?, dir.is_empty())).await
+async fn list_spaces(
+    app: tauri::AppHandle,
+    dir: String,
+    bootstrap: bool,
+) -> Result<Vec<(String, String)>, String> {
+    on_disk(move || discover_spaces(notes_path(&app, &dir)?, bootstrap && dir.is_empty())).await
 }
 
 fn discover_spaces(root: PathBuf, bootstrap: bool) -> Result<Vec<(String, String)>, String> {

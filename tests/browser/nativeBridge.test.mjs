@@ -46,7 +46,7 @@ function installHost({ gate }) {
           host.quit = () => callbacks[args.handler]({ event: "tauri://close-requested", id: 1 });
           return 1;
         case "plugin:window|destroy": host.closed++; return;
-        case "plugin:dialog|open": return "/temp/base";
+        case "plugin:dialog|open": return host.cancel ? null : "/temp/base";
         case "list_spaces": return [["Other", "/temp/other"]];
         case "read_space": return [{ ...f.files }, [], f.identity, f.layout, null];
         case "write_day":
@@ -492,10 +492,10 @@ it("flushes a just-adjusted view during native Quit before the delayed camera wr
   });
   await page.keyboard.press("Meta+-");
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
-  assert.equal(await page.evaluate(() => localStorage.getItem("lattice-camera:v1:")), null);
+  assert.equal(await page.evaluate(() => localStorage.getItem("lattice-camera:v1:folder:1:101")), null);
   await page.evaluate(() => host.quit());
   assert.equal(await page.evaluate(() => host.closed), 1);
-  assert.ok(await page.evaluate(() => localStorage.getItem("lattice-camera:v1:")));
+  assert.ok(await page.evaluate(() => localStorage.getItem("lattice-camera:v1:folder:1:101")));
 });
 
 for (const retry of ["button", "shortcut", "reopen"]) {
@@ -606,4 +606,64 @@ it("reviews a deliberately kept Undo even when the old in-memory text is identic
   const files = await page.evaluate(() => host.folders[""].files);
   assert.equal(files[id],"Changed elsewhere");
   assert.deepEqual(Object.values(files).sort(),["Changed elsewhere","Starter"]);
+});
+
+it("keeps a pending folder panel exclusive and restores focus on cancellation", async t => {
+  const panel = "plugin:dialog|open";
+  const {page, capture, button, call, field, release} = await open(t, {gate:panel});
+  await capture.waitFor();
+  await button("Workspace options").click();
+  const picker = button("Choose notes folder…");
+  await picker.click();
+  await call(panel);
+  await page.keyboard.press("Meta+n");
+  assert.equal(await field.count(), 0);
+  assert.equal(await page.locator(".shell").getAttribute("aria-busy"), "true");
+  await page.evaluate(() => { host.cancel = true; });
+  await release(panel);
+  await page.locator('.shell[aria-busy="false"]').waitFor();
+  await page.waitForFunction(() => document.activeElement?.textContent === "Choose notes folder…");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({state:"hidden"});
+  await page.keyboard.press("Meta+n");
+  await field.fill("Only after the panel closes");
+  assert.equal(await field.inputValue(), "Only after the panel closes");
+  assert.equal(await page.evaluate(() => localStorage.getItem("lattice-dir")), null);
+});
+
+it("keeps late discovery behind an open folder panel and retries on cancel", async t => {
+  const panel = "plugin:dialog|open";
+  const {page, call, button, release, capture, field} = await open(t, {gate:"list_spaces"});
+  await call("list_spaces");
+  await page.evaluate(name => { host.hold(name); host.cancel = true; }, panel);
+  await button("Choose notes folder…").click();
+  await call(panel);
+  await release("list_spaces");
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.keyboard.press("Meta+n");
+  assert.equal(await capture.count(), 0);
+  assert.equal(await field.count(), 0);
+  await release(panel);
+  await capture.waitFor();
+  await page.locator(".glassnote").getByText("Starter").waitFor();
+});
+
+it("restores the camera by Mac folder identity when the default path is selected explicitly", async t => {
+  const {page, button} = await open(t);
+  await page.locator(".glassnote").waitFor();
+  await page.keyboard.press("Meta+=");
+  await page.waitForFunction(() => localStorage.getItem("lattice-camera:v1:folder:1:101"));
+  const camera = () => page.locator(".space-content").evaluate(el => el.style.transform);
+  const before = await camera();
+  await button("Workspace options").click();
+  await button("Choose notes folder…").click();
+  await page.waitForFunction(() => host.calls.filter(name => name === "read_space").length === 2);
+  await page.locator(".glassnote").waitFor();
+  assert.equal(await camera(), before);
+  await page.evaluate(() => { host.folders[""].identity = "1:900"; });
+  await button("Workspace options").click();
+  await button("Reload from disk").click();
+  await page.waitForFunction(() => host.calls.filter(name => name === "read_space").length === 3);
+  await page.locator(".glassnote").waitFor();
+  assert.notEqual(await camera(), before);
 });

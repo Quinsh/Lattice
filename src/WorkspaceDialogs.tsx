@@ -1,7 +1,7 @@
 import { Check, Layers, Plus, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AtomicNote } from "./engine/types";
-import type { Space } from "./spaces";
+import { listSpaces, type Space } from "./spaces";
 
 function cycleEdges(event: KeyboardEvent<HTMLDialogElement>) {
   if (event.key !== "Tab" || event.nativeEvent.isComposing) return;
@@ -53,13 +53,27 @@ export function Popover({ name, className, close, children }: {
   );
 }
 
-export function SpaceDialog({ spaces, dir, busy, error, folder, choose, close }: {
-  spaces: readonly Space[]; dir: string; busy: boolean; error: string; folder: boolean;
+export function SpaceDialog({ root, dir, busy, error, folder, choose, close }: {
+  root: string; dir: string; busy: boolean; error: string; folder: boolean;
   choose: (name: string, target?: Space) => void; close: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
+  const [spaces, setSpaces] = useState<Space[]>();
+  const [failure, setFailure] = useState("");
+  // Other windows or Finder can change the list. A discovery reply belongs
+  // to this picker only and must never change the active Space.
+  useLayoutEffect(() => {
+    if (folder || busy) return;
+    let active = true;
+    listSpaces(root).then(items => {
+      if (active) { setSpaces(items); setFailure(""); }
+    }, error => {
+      if (active) { setSpaces([]); setFailure(String(error)); }
+    });
+    return () => { active = false; };
+  }, [root, folder, busy]);
   const composing = useRef(false);
   const backdrop = useRef(false);
   useLayoutEffect(() => {
@@ -106,8 +120,9 @@ export function SpaceDialog({ spaces, dir, busy, error, folder, choose, close }:
               <Plus size={14} /> Create
             </button>
           </form>
-          {error && <p role="alert">{error}</p>}
-          {spaces.map(item => (
+          {(error || failure) && <p role="alert">{error || failure}</p>}
+          {!spaces && !busy && <p role="status">Loading Spaces…</p>}
+          {spaces?.map(item => (
             <button className="result space-result" aria-current={item.dir === dir}
               key={item.dir} disabled={busy} onClick={() => choose("", item)}>
               <Layers size={15} />
