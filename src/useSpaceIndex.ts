@@ -22,7 +22,7 @@ export function useSpaceIndex(session: SpaceSession) {
   const [rebuilding, setRebuilding] = useState(false);
   const [revision, setRevision] = useState(0);
   const didLoadCache = useRef(false);
-  const requestedRebuild = useRef(false);
+  const requestedRebuild = useRef<symbol | undefined>(undefined);
   const jobs = useRef(Promise.resolve());
   const cacheWrites = useRef(Promise.resolve());
   const savedVersion = useRef(0);
@@ -125,11 +125,11 @@ export function useSpaceIndex(session: SpaceSession) {
         if (!neural) graph = await engine.processNotes(notes, session.snapshot().layout, signal);
       } else {
         graph = !notes.length ? emptyGraph : rebuild
-          ? await engine.rebuildCache(notes, latest, signal)
+          ? await engine.rebuildCache(notes, latest, signal, rebuild)
           : await engine.processNotes(notes, latest, signal);
       }
       if (stale()) return;
-      requestedRebuild.current = false;
+      requestedRebuild.current = undefined;
       setResult({ graph, notes });
       setProgress("");
       setRebuilding(false);
@@ -179,7 +179,7 @@ export function useSpaceIndex(session: SpaceSession) {
 
   function rebuild() {
     if (!ready || rebuilding || suspended.current) return;
-    requestedRebuild.current = true;
+    requestedRebuild.current = Symbol();
     setRebuilding(true);
     setRevision(n => n + 1);
   }
