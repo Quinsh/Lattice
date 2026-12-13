@@ -318,7 +318,8 @@ export default function Paper({
           aria-label="Markdown source"
           aria-keyshortcuts="Meta+s Control+s Shift+Enter Meta+Enter Control+Enter Meta+b Meta+i Control+b Control+i"
           placeholder="Start writing…"
-          spellCheck
+          autoCorrect="off" autoCapitalize="off"
+          spellCheck={false}
           readOnly={saving}
           aria-autocomplete="list"
           aria-controls={completion.popup ? "link-choices" : undefined}

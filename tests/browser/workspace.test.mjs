@@ -713,3 +713,19 @@ it("restores a manually adjusted view per Space without saving search previews o
   await card(first).waitFor();
   assert.deepEqual(center(await rect()), center(initial));
 });
+
+it("requests literal Markdown input and preserves intentional Unicode punctuation and ASCII", async t => {
+  const {field, key, stored} = await open(t, {fallback:true});
+  await key("Enter");
+  assert.equal(await field.evaluate(el => el.spellcheck), false);
+  assert.equal(await field.getAttribute("autocorrect"), "off");
+  assert.equal(await field.getAttribute("autocapitalize"), "off");
+  const source = 'draft -- "quoted"\n\n“意圖” — 서울\n\n| a | b |\n| --- | --- |\n| 1 | 2 |';
+  await field.fill(source);
+  await key("Meta+e");
+  await key("Meta+e");
+  assert.equal(await field.inputValue(),source);
+  await key("Shift+Enter");
+  await field.waitFor({state:"hidden"});
+  assert.deepEqual(Object.values(await stored()),[source]);
+});
