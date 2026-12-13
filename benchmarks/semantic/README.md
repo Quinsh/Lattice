@@ -23,3 +23,14 @@ Use `--split held-out --repeats 3` only on a frozen baseline and a locked candid
 - Index time includes initialization, embedding, graph, and headless settlement for the full Space. Warm time reloads a deserialized cache with the worker running. Edit time changes one note. Rebuild time regenerates all vectors with a warm worker. None includes Markdown parsing, Tauri disk access, or DOM rendering. The long note intentionally stresses variable-length batching.
 - Times are medians across independent runs, except query p50/p95 which pool timed calls. Sub-millisecond calls may register at timer resolution. Peak RSS is the largest benchmark renderer sample at roughly 100 ms intervals on macOS/Linux, including WASM and browser overhead. Main-thread JS heap growth is sampled via Chromium after GC, with the live engine retained. RSS is approximate and may miss short peaks.
 - Results record the SHA-256 of the judgments, quantized model, and WASM binary. The recorded baseline used `e02461b`, Node 25.9.0, Playwright 1.65.0, Chromium 153.0.8010.12, macOS 26.6.2, and an M5 Pro. Other development work was running, so small latency differences may be noise.
+
+## Results and scaling
+
+[Measured results and trade-offs](RESULTS.md) compare the original application with the frozen candidate. The harness uses the legacy fallback selector to invoke both versions through the same API. Check the returned `revision` field for the actual vector recipe. The WASM file is read from the installed ONNX Runtime distribution, matching the binary packaged for the app.
+
+These separate Node scripts need the installed dependencies and a Node version capable of running the project's TypeScript directly. The cold graph script accepts `--source /path/to/checkout`, `--sizes`, `--cases` and `--repeats`. Use its defaults for the original revision. The deferred replay script requires the updated engine.
+
+```sh
+node benchmarks/semantic/graph.mjs --sizes 50,100,250,500,1000,5000 --repeats 3
+node benchmarks/semantic/replay.mjs
+```
