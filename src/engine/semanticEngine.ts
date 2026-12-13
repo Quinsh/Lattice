@@ -12,12 +12,11 @@ import {
 } from "./embedder.ts";
 import { rankByRelevance } from "./lexicalSearch.ts";
 import { readIndex, restoreIndex, stageIndex, type EmbeddingIndex, type IncompleteIndex } from "./embeddingIndex.ts";
-import { settleSpace2D, type PhysicsCardNode } from "./physics2d.ts";
+import { resolvePinGravity, settleSpace2D, type PhysicsCardNode, type PinWinners } from "./physics2d.ts";
 import type {
   AtomicNote,
   CachedEmbeddingEntry,
   PhysicsSpacingSettings,
-  PinCandidates,
   Point,
   SemanticCacheFile,
   SemanticEdge,
@@ -162,6 +161,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
   private indexedNotes: readonly AtomicNote[] = [];
   private incomplete?: IncompleteIndex;
   private graphMemo?: GraphMemo;
+  private pinWinners?: PinWinners;
   onProgress?: (completed: number, total: number) => void;
   private spacing: PhysicsSpacingSettings = {
     nodeDistance: 1,
@@ -193,6 +193,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     this.generation++;
     this.incomplete = undefined;
     this.graphMemo = undefined;
+    this.pinWinners = undefined;
     this.indexedNotes = [];
     this.index = readIndex(cache, this.embedder.activeModelRevision);
   }
@@ -475,7 +476,14 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
     // The app lays out once with measured DOM sizes. Headless callers still
     // receive fully settled positions based on estimated card dimensions.
-    const positions = this.positionNotes(workingNotes, layout, edges, pinCandidates, index, activeIdsHint);
+    // As in SpaceMap, an edit can change the strongest pin for a distant
+    // follower even when neither card has a visible edge to the edited note.
+    const gravity = this.config.deferLayout ? undefined
+      : resolvePinGravity(workingNotes, edges, pinCandidates, this.pinWinners ?? new Map());
+    if (activeIdsHint && gravity) {
+      for (const id of gravity.changedFollowers) activeIdsHint.add(id);
+    }
+    const positions = this.positionNotes(workingNotes, layout, edges, gravity?.winners, index, activeIdsHint);
     const finalNodes: AtomicNote[] = workingNotes.map((note) => ({
       ...note,
       clusterId: clusterIdByNote.get(note.id),
@@ -526,6 +534,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       if (rebuild || removed || edited.size || moved || this.index.revision !== index.revision) this.version++;
       this.index = index;
       this.graphMemo = memo;
+      this.pinWinners = gravity?.winners;
       this.indexedNotes = workingNotes;
       this.incomplete = undefined;
     }
@@ -543,7 +552,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     workingNotes: AtomicNote[],
     layout: WorkspaceLayoutFile | undefined,
     edges: SemanticEdge[],
-    pinCandidates: PinCandidates,
+    pinWinners: PinWinners | undefined,
     index: EmbeddingIndex,
     activeIdsHint?: Set<string>,
   ): Map<string, Point> {
@@ -643,7 +652,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     });
 
     const settled = settleSpace2D(physicsNodes, edges, {
-      pinCandidates,
+      pinWinners,
       nodeDistanceScale: this.spacing.nodeDistance,
       ...(activeIdsHint && activeIdsHint.size > 0
         ? { activeIds: activeIdsHint }
