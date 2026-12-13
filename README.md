@@ -36,7 +36,7 @@ Press **?** on the canvas to open the shortcut guide. Choose the current Space a
 | Save and keep writing | **⌘S** saves the current text. You can continue typing while it saves. |
 | Save and return to the map | **⇧Return** or **⌘Return**. Escape asks before discarding unsaved text. |
 | Read or edit | Click a card. Use **⌘E** to switch between Markdown and Preview. **⌘B** and **⌘I** wrap selected text. Return continues a list. Return again on an empty item ends it. |
-| Link notes | Type **[[** and part of a title. Use the arrows and Tab or Return. Preview shows clickable links and backlinks. Titles with a competing match get a stable ID with a readable alias. Archived links become plain text until restored. |
+| Link notes | Type **[[** and part of a title. Use the arrows and Tab or Return. Preview shows clickable links and backlinks. Accepted choices use the document ID and a readable alias so later title changes cannot redirect them. Handwritten title links still work. Archived links become plain text until restored. |
 | Follow a reading path | **⌘[** and **⌘]** move back and forward in Preview. **Results** returns to the last search. |
 | Find in a note | **⌘F** finds rendered text in Preview or literal Markdown while editing. Return and ⇧Return cycle through matches. Escape returns to the note. |
 | Search a Space | **⌘F** on the canvas or **⌘K** anywhere in a note opens recent captures. Type a query, move with ↑ and ↓, then press Return. Use straight or curly double quotes for literal text. A unique full title or unfinished title word can come first. Escape returns to the canvas or the saved note you searched from, including its caret and history. Choosing a result opens it in Preview. |
@@ -72,6 +72,6 @@ npm run test:browser
 (cd src-tauri && cargo test --locked && cargo check --locked && cargo fmt --check)
 ```
 
-Set `CHROMIUM_PATH` to reuse an existing compatible headless Chromium executable. The browser suite uses synthetic, isolated profiles on loopback. For a manual browser preview run `npm run dev`. That preview stores authored data in the browser’s local storage and caches vectors in IndexedDB. Saving in the browser requires Web Locks or IndexedDB to coordinate tabs. If neither is available, the editor keeps your text open.
+Set `CHROMIUM_PATH` to reuse an existing compatible headless Chromium executable. The browser suite uses synthetic, isolated profiles on loopback. For a manual browser preview run `npm run dev`. That preview stores authored data in the browser’s local storage and caches vectors in IndexedDB. Saving in the browser requires Web Locks or IndexedDB to coordinate tabs. If neither is available, the editor keeps your text open. Without IndexedDB the derived index stays in memory for the last Space only.
 
 See the [semantic engine and layout guide](docs/SEMANTIC_ENGINE.md), [retrieval evaluation](benchmarks/semantic/RESULTS.md), [title navigation study](benchmarks/navigation/README.md), [spatial benchmark](benchmarks/spatial/README.md) and [interaction measurements](benchmarks/performance/README.md).

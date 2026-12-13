@@ -685,7 +685,7 @@ it("inserts title links by click as a single undoable edit and skips code", asyn
   assert.equal(await list.count(),0);
   await field.fill("Look at [[Res");
   await list.getByRole("option").first().click();
-  assert.equal(await field.inputValue(),"Look at [[Research notes]]");
+  assert.equal(await field.inputValue(),"Look at [[" + first + "|Research notes]]");
   await key(process.platform === "darwin" ? "Meta+z" : "Control+z");
   assert.equal(await field.inputValue(),"Look at [[Res");
 });
@@ -703,7 +703,7 @@ it("keeps the link picker inside a short scrolled editor", async t => {
   assert.ok(rect && rect.y >= source.y && rect.y + rect.height <= source.y + source.height);
   await page.keyboard.type("Res");
   await key("Tab");
-  assert.match(await field.inputValue(), /\[\[Research notes\]\]$/);
+  assert.match(await field.inputValue(), /\[\[2026-12-01@1\|Research notes\]\]$/);
 });
 
 it("shows the first saved notes immediately while inference starts, preserving a pin", async t => {
@@ -1950,4 +1950,50 @@ it("keeps derived vectors out of the draft quota when IndexedDB is missing", asy
   await page.reload();
   await page.locator(".glassnote").first().waitFor();
   assert.equal(await page.evaluate(k => localStorage.getItem(k),cacheKey), null);
+});
+
+it("keeps a selected link after saving a draft with the very same title", async t => {
+  const {page, field, key, button, stored} = await open(t,{files:{[first]:"# Weekly notes\n\nOriginal session"},fallback:true});
+  await key("Meta+n");
+  await field.fill("# Weekly notes\n\nSee [[Week");
+  await key("Tab");
+  assert.equal(await field.inputValue(),"# Weekly notes\n\nSee [[" + first + "|Weekly notes]]");
+  await key("Meta+e");
+  const link = button("Weekly notes");
+  await link.waitFor();
+  await key("Meta+s");
+  await page.getByText("Saved locally",{exact:true}).waitFor();
+  assert.equal(Object.keys(await stored()).length,2);
+  await link.click();
+  await page.getByText("Original session",{exact:true}).waitFor();
+  await page.getByLabel("Backlinks").getByRole("button",{name:"Weekly notes"}).waitFor();
+});
+
+it("keeps a generated alias and its neighbor in separate GFM cells through edit, save and reload", async t => {
+  const destination = "2026-12-12@11111111-0000-4000-aaaa-111122223333";
+  const files = {[destination]:"# Use ~~strikethrough~~\n\nRead the original."};
+  const {page, field, key, button, stored,card} = await open(t,{files,fallback:true});
+  const prefix = "| Document | Owner |\n|---|---|\n| ";
+  await key("Meta+n");
+  await field.fill(prefix+"[[Use");
+  await key("Tab");
+  const link = "[["+destination+"\\|Use strikethrough]]";
+  assert.equal(await field.inputValue(),prefix+link);
+  await page.keyboard.insertText(" | Anna |");
+  await key("Meta+e");
+  const verify = async () => {
+    assert.deepEqual(await page.getByRole("cell").allTextContents(),["Use strikethrough","Anna"]);
+    await button("Use strikethrough").waitFor();
+  };
+  await verify();
+  await key("Shift+Enter");
+  await field.waitFor({state:"detached"});
+  const all = await stored(), saved = Object.keys(all).find(k=>k!==destination);
+  assert.equal(all[saved],prefix+link+" | Anna |");
+  await page.reload();
+  await card(saved).click();
+  await verify();
+  await button("Use strikethrough").click();
+  await page.getByText("Read the original.",{exact:true}).waitFor();
+  assert.deepEqual(await stored(),all);
 });

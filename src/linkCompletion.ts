@@ -1,9 +1,8 @@
-import { parseWikilinks, type WikilinkIndex } from "./engine/wikilinks.ts";
+import { parseWikilinks } from "./engine/wikilinks.ts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
 import type { TextEdit } from "./writing.ts";
 
-export type LinkIndex = WikilinkIndex;
-export type LinkRange = { from: number; to: number; caret: number; query: string };
+export type LinkRange = { from: number; to: number; caret: number; query: string; cell?: true };
 
 function openAt(probe: string, from: number) {
   return parseWikilinks(probe).some(link => link.start === from);
@@ -22,6 +21,20 @@ export function linkProbe() {
   };
 }
 
+function tableAbove(value: string, line: number) {
+  // First cells need not have a leading pipe. Walk back to the delimiter
+  // row, stopping at a blank line. Keep this scan linear on long documents.
+  if (!line || value.lastIndexOf("|", line - 1) < 0) return false;
+  while (line > 0) {
+    const end = line - 1;
+    line = end ? value.lastIndexOf("\n", end - 1) + 1 : 0;
+    const row = value.slice(line, end).trim();
+    if (!row) break;
+    if (row.includes("|") && row.includes("-") && /^[\t >|:-]+$/.test(row)) return true;
+  }
+  return false;
+}
+
 export function openLinkRange(value: string, start: number, end: number, check = openAt): LinkRange | undefined {
   if (start !== end || start < 2 || value.length > 128 * 1024) return;
   const before = value.slice(Math.max(0, start - 98), start);
@@ -30,12 +43,23 @@ export function openLinkRange(value: string, start: number, end: number, check =
   const from = start - match[0].length;
   const closed = value.startsWith("]]", start);
   const to = closed ? start + 2 : start;
-  // Never consume an existing title or an alias to the right of the caret.
-  if (!closed && /^[^\[\]\n]*(?:\]\]|\|)/.test(value.slice(start))) return;
+  // Pipes delimit GFM cells, including when the user has not finished
+  // the current row. Protect an alias in this row or under a table header.
+  const line = value.lastIndexOf("\n", from - 1) + 1;
+  const next = value.indexOf("\n", start);
+  const rest = value.slice(start, next < 0 ? undefined : next);
+  const cell = value.slice(line, from).replace(/\[\[[^\[\]\n]*\]\]/g, "").includes("|") ||
+    tableAbove(value, line);
+  // Never consume an existing title or alias to the right of the caret.
+  if (!closed) {
+    const tail = rest.split("[", 1)[0];
+    if (tail.includes("]]")) return;
+    if (tail.includes("|") && !(cell && /^[ \t]*\|/.test(tail))) return;
+  }
   // Reuse the reader's parser to skip escaped examples, code and link text.
   const probe = value.slice(0, from) + "[[Target]]" + value.slice(to);
   if (!check(probe, from)) return;
-  return { from, to, caret: start, query: match[1] };
+  return { from, to, caret: start, query: match[1], ...(cell || /^[ \t]*\|/.test(rest) ? { cell: true } : {}) };
 }
 
 const fold = (text: string) => text.normalize("NFKC").trim().toLowerCase();
@@ -63,14 +87,12 @@ export function matchingTitles(
 
 export type LinkChoice = ReturnType<typeof matchingTitles>[number];
 
-export function completeLink(range: LinkRange, choice: LinkChoice, links: LinkIndex): TextEdit {
+export function completeLink(range: LinkRange, choice: LinkChoice): TextEdit {
   const { title, id } = choice;
-  // Prefer human-readable Markdown. If titles collide, target the unique
-  // document ID so the resulting link can never pick a different sibling.
-  const simple = title.length <= 96 && links.stableTitle(title, id) &&
-    parseWikilinks("[[" + title + "]]")[0]?.target === title;
+  // A new draft or later rename can introduce a title collision at any
+  // time. Autocomplete represents an explicit choice of a particular note.
   const alias = Array.from(title.slice(0, 144)).slice(0, 72).join("").replace(/[\[\]|*_~`<>\\]/g, "").trim();
-  const target = simple ? title : id + (alias ? "|" + alias : "");
+  const target = id + (alias ? (range.cell ? "\\|" : "|") + alias : "");
   const insert = "[[" + target + "]]";
   const caret = range.from + insert.length;
   return { from: range.from, to: range.to, insert, selection: [caret, caret] };

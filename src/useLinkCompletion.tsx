@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { FileText } from "lucide-react";
-import { linkProbe, completeLink, matchingTitles, openLinkRange, type LinkChoice, type LinkIndex, type LinkRange } from "./linkCompletion";
+import { linkProbe, completeLink, matchingTitles, openLinkRange, type LinkChoice, type LinkRange } from "./linkCompletion";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types";
 import { textMirror } from "./noteMatches";
 import { applyEdit } from "./writing";
@@ -32,7 +32,7 @@ function place(input: HTMLTextAreaElement, menu: HTMLElement) {
 
 export function useLinkCompletion(
   field: RefObject<HTMLTextAreaElement | null>, notes: readonly AtomicNote[],
-  layout: WorkspaceLayoutFile, ownId: string, links: LinkIndex,
+  layout: WorkspaceLayoutFile, ownId: string,
 ) {
   const [menu, setMenu] = useState<Menu>();
   const [check] = useState(linkProbe);
@@ -53,7 +53,7 @@ export function useLinkCompletion(
     if (!el || !menu || el.selectionStart !== menu.range.caret) return;
     const range = openLinkRange(el.value, el.selectionStart, el.selectionEnd, check);
     if (!range || range.query !== menu.range.query || range.from !== menu.range.from) return;
-    applyEdit(el, completeLink(range, choice, links));
+    applyEdit(el, completeLink(range, choice));
   }
 
   function key(event: KeyboardEvent): boolean {

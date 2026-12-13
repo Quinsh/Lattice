@@ -49,13 +49,45 @@ it("prioritizes exact and recent titles and excludes self and archive", () => {
     [notes[3].id,notes[2].id,notes[1].id]);
 });
 
-it("inserts readable links and uses a unique ID with alias for duplicate titles", () => {
+it("anchors all selected notes by ID with a readable alias, including unique titles", () => {
   const range = openLinkRange("Go [[",5,5)!;
   for (const choice of matchingTitles(notes, layout, "", "")) {
-    const change = completeLink(range, choice, links);
+    const change = completeLink(range, choice);
     const [parsed] = parseWikilinks(change.insert);
     assert.equal(links.resolve(parsed.target)?.id, choice.id);
-    if (choice.title === "서울") assert.equal(parsed.alias, "서울");
-    else assert.equal(change.insert, `[[${choice.title}]]`);
+    assert.equal(parsed.target, choice.id);
+    assert.equal(parsed.alias, choice.title);
   }
+});
+
+it("reserves absent IDs and keeps new links on the chosen destination after a rename", () => {
+  const original = parse({ "2026-12-01@abc":"# Budget" });
+  const [choice] = matchingTitles(original, emptyLayout(), "", "Bud");
+  const link = completeLink(openLinkRange("[[Bud",5,5)!,choice).insert;
+  const next = parse({
+    "2026-12-01@abc":"# Grant budget",
+    "2026-12-01@def":"# Budget cuts",
+    "2026-12-01@fed":"# Agenda\n\nSee " + link,
+  });
+  const index = createWikilinkIndex(next);
+  assert.deepEqual(index.outgoing("2026-12-01@fed").map(n => n.id), [choice.id]);
+  const collision = parse({"2026-12-01@bbb":"# " + choice.id});
+  assert.equal(createWikilinkIndex(collision).resolve(choice.id), undefined);
+});
+
+it("protects table cells without escaping each following link in ordinary text", () => {
+  const [choice] = matchingTitles(notes, layout, "", "臺北");
+  for (const before of ["| [[臺", "Document | Author\n---|---\n[[臺", "| Doc | Person |\r\n|---|---|\r\n| a | b |\r\n[[臺"]) {
+    const range = openLinkRange(before, before.length, before.length)!;
+    const {insert} = completeLink(range,choice);
+    assert.ok(insert.includes("\\|"));
+    const [link] = parseWikilinks(insert);
+    assert.equal(link.target, choice.id);
+    assert.equal(link.alias, choice.title);
+  }
+  const prose = "See [[2026-11-12@1|First]] and [[臺";
+  const range = openLinkRange(prose, prose.length, prose.length)!;
+  assert.ok(!completeLink(range,choice).insert.includes("\\|"));
+  const closed = "| [[Title|existing alias]] |";
+  assert.equal(openLinkRange(closed,9,9), undefined);
 });

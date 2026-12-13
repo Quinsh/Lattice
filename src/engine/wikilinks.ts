@@ -3,6 +3,8 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import type { Nodes, Text } from "mdast";
 import type { AtomicNote } from "./types.ts";
 
+// Same document stem as the desktop reader, including numbered revisions.
+export const documentTarget = /^\d{4}-\d\d-\d\d@[a-f\d-]{1,36}$/i;
 export type Wikilink = { target: string; alias?: string; start: number; end: number };
 
 // micromark drops a leading BOM before reporting every node position.
@@ -28,7 +30,9 @@ export function parseWikilinks(markdown: string, parsed?: Nodes): Wikilink[] {
     const end = sourceOffset(markdown, node.position.end.offset ?? markdown.length);
     const source = markdown.slice(start, end);
     for (const match of source.matchAll(/\[\[([^\[\]|\r\n]+)(?:\|([^\[\]\r\n]*))?\]\]/g)) {
-      const target = match[1].trim();
+      // GFM table cells escape the alias separator. Resolve the same
+      // destination before and after the Markdown renderer decodes it.
+      const target = (match[2] === undefined ? match[1] : match[1].replace(/\\$/, "")).trim();
       const at = start + match.index!;
       let backslashes = 0;
       while (markdown[at - 1 - backslashes] === "\\") backslashes++;
@@ -125,20 +129,14 @@ function destinations(notes: readonly AtomicNote[]) {
 
   function find(key: string): AtomicNote | undefined {
     if (ids.has(key)) return ids.get(key) ?? undefined;
+    // A missing document ID must not silently become a title or prefix.
+    if (documentTarget.test(key)) return;
     if (titles.has(key)) return titles.get(key) ?? undefined;
     if (fullText.has(key)) return fullText.get(key) ?? undefined;
     return shorthand(key);
   }
 
-  // Renaming the selected title must not hand its link to a sibling
-  // that could also claim the old wording as a body or word prefix.
-  function stableTitle(value: string, id: string) {
-    const key = normalize(value);
-    return find(key)?.id === id && (!fullText.has(key) || fullText.get(key)?.id === id) &&
-      (key.length < 3 || shorthand(key)?.id === id);
-  }
-
-  return { find, stableTitle, titles };
+  return { find, titles };
 }
 
 export type WikilinkIndex = ReturnType<typeof createWikilinkIndex>;
@@ -156,14 +154,17 @@ export function createWikilinkIndex(notes: readonly AtomicNote[], archived: read
   const incoming = new Map<string, AtomicNote[]>();
   const outgoing = new Map<string, Map<string, { note: AtomicNote; target: string }>>();
   const suppressed = new Map<string, string[]>();
-  let bomLinks = false;
+  let bomLinks = false, escapedAliases = false, missingIds = false;
   for (const note of notes) {
     const source = note.markdown ?? note.text;
     const parsed = parseWikilinks(source);
     if (parsed.length && source.startsWith("\uFEFF")) bomLinks = true;
+    if (parsed.length && source.includes("\\|")) escapedAliases = true;
     for (const { target } of parsed) {
       const key = normalize(target);
-      const destination = active(all().find(key));
+      const resolved = all().find(key);
+      if (!resolved && documentTarget.test(key)) missingIds = true;
+      const destination = active(resolved);
       if (!destination && archived.length) {
         // Existing saved layouts used active-only lookup. Invalidate only
         // layouts where that rule actually contributed a spurious edge.
@@ -188,9 +189,10 @@ export function createWikilinkIndex(notes: readonly AtomicNote[], archived: read
   // Older readers could miss a link at the end of a BOM-prefixed paragraph.
   // Refresh only affected layouts, keeping all reusable embeddings.
   if (bomLinks) layoutChanges.push(["bom-links"]);
+  if (escapedAliases) layoutChanges.push(["escaped-aliases"]);
+  if (missingIds) layoutChanges.push(["missing-ids"]);
   return {
     resolve: (target: string) => active(all().find(normalize(target))),
-    stableTitle: (value: string, id: string) => !hidden.has(id) && all().stableTitle(value, id),
     isArchived: (target: string) => {
       const note = all().find(normalize(target));
       return !!note && hidden.has(note.id);

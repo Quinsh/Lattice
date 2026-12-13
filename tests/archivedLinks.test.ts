@@ -34,19 +34,19 @@ it("reserves archived IDs, titles, flattened text and shorthand without exposing
   assert.deepEqual(createWikilinkIndex([hidden, sibling, source]).incoming(budget), [source]);
 });
 
-it("anchors hazardous completions through renames and preserves ordinary readable titles", () => {
-  function insert(notes: AtomicNote[], id: string, archived: AtomicNote[] = []) {
+it("anchors explicit completions through new competitors, renames and archives", () => {
+  function insert(notes: AtomicNote[], id: string) {
     const choice = matchingTitles(notes, emptyLayout(), meeting, "").find(note => note.id === id)!;
-    return completeLink(openLinkRange("[[", 2, 2)!, choice, createWikilinkIndex(notes, archived)).insert;
+    return completeLink(openLinkRange("[[", 2, 2)!, choice).insert;
   }
   const notes = corpus();
   assert.equal(insert(notes, budget), "[[" + budget + "|Budget]]");
-  assert.equal(insert(notes, cuts), "[[Budget cuts]]");
-  assert.equal(insert(corpus("Budget", "Budgeting"), budget), "[[Budget]]");
+  assert.equal(insert(notes, cuts), "[[" + cuts + "|Budget cuts]]");
+  assert.equal(insert(corpus("Budget", "Budgeting"), budget), "[[" + budget + "|Budget]]");
   assert.equal(insert(corpus("Budget", "Ｂｕｄｇｅｔ—draft"), budget), "[[" + budget + "|Budget]]");
   const [hidden, active] = corpus("Budget", "Budget");
   assert.equal(createWikilinkIndex([active], [hidden]).title("Budget"), active);
-  assert.equal(insert([active], cuts, [hidden]), "[[" + cuts + "|Budget]]");
+  assert.equal(insert([active], cuts), "[[" + cuts + "|Budget]]");
   const renamed = corpus("Forecast", "Budget cuts", budget + "|Budget");
   assert.deepEqual(createWikilinkIndex(renamed).outgoing(meeting), [renamed[0]]);
 });

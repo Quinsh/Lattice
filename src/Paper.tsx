@@ -5,7 +5,7 @@ import type { Reading } from "./readerHistory";
 import { searchQuery } from "./searchText";
 import { DraftBackup, newNoteId, type RecoveredDraft } from "./drafts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types";
-import type { LinkIndex } from "./linkCompletion";
+import type { WikilinkIndex } from "./engine/wikilinks";
 import { useLinkCompletion } from "./useLinkCompletion";
 import { authoredText, editorText } from "./lineEndings";
 import { centerSelection, readingCaret, revealReading, revealSourceMatch, sourceMatch } from "./readingPosition";
@@ -30,7 +30,7 @@ type Props = {
   dir: string;
   folderIdentity?: string;
   recovery?: RecoveredDraft;
-  links: LinkIndex;
+  links: WikilinkIndex;
   notes: readonly AtomicNote[];
   layout: WorkspaceLayoutFile;
   reading: Reading;
@@ -84,7 +84,7 @@ export default function Paper({
   const staleBackup = useRef<HTMLDialogElement>(null);
   const leave = useRef<Action>(() => close(""));
   const field = useRef<HTMLTextAreaElement>(null);
-  const completion = useLinkCompletion(field, notes, layout, noteId, links);
+  const completion = useLinkCompletion(field, notes, layout, noteId);
   const caret = useRef<number | undefined>(undefined);
   const selection = useRef<Selection | null>(null);
   const previewChecks = useRef<{ at: number; insert: string }[]>([]);
