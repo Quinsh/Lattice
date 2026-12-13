@@ -143,3 +143,40 @@ it("maps only the authored link when escaped text decodes to the identical synta
   assert.equal(buttons[0].properties["data-source-block"], source.lastIndexOf("Trip"));
   assert.equal(buttons[0], paragraph.children.at(-1));
 });
+
+it("reuses unchanged sources while resolving renamed, archived and ambiguous titles afresh", () => {
+  const a = "2026-12-01@1", b = "2026-12-01@2", c = "2026-12-01@3";
+  const files = { [a]: "Read [[Weekly plan|today]]", [b]: "# Weekly plan", [c]: "# Old" };
+  const before = parse(files);
+  assert.deepEqual(createWikilinkIndex(before).outgoing(a), [before[1]]);
+  const duplicate = parse({ ...files, [c]: "# Weekly plan" }, before);
+  assert.equal(duplicate[0], before[0]);
+  assert.deepEqual(createWikilinkIndex(duplicate).outgoing(a), []);
+  assert.deepEqual(createWikilinkIndex(duplicate.slice(0,2), [duplicate[2]]).outgoing(a), []);
+  const revised = parse({ ...files, [b]: "# Archive", [c]: "# Weekly plan" }, duplicate);
+  const after = createWikilinkIndex(revised);
+  assert.deepEqual(after.outgoing(a), [revised[2]]);
+  assert.deepEqual(after.incoming(c), [revised[0]]);
+  const hidden = createWikilinkIndex(revised.slice(0,2), [revised[2]]);
+  assert.equal(hidden.isArchived("Weekly plan"),true);
+  assert.deepEqual(hidden.outgoing(a), []);
+  // Independently constructed or mutable notes need the source check too.
+  revised[0].markdown = "Read [[Archive]] and `[[Weekly plan]]`";
+  assert.deepEqual(createWikilinkIndex(revised).outgoing(a), [revised[1]]);
+});
+
+it("limits shorthand to unique token boundaries across sorted Unicode titles", () => {
+  const titles = ["0th", "Cat09", "Category", "Cats", "Cat_in", "Cat—care", "Caterpillar",
+    "實驗室：計畫", "實驗室課程", "서울역 남쪽", "서울역에", "🏔️ pass", "Cafe\u0301 weekly",
+    "Nested 1", "Nested 2", "Year end", "Year end"];
+  const notes = parse(Object.fromEntries(titles.map((text,i) => ["2026-11-14@" + i, text])));
+  const index = createWikilinkIndex(notes);
+  for (const [prefix, n] of [["Cat",5],["實驗室",7],["서울역",9],["🏔️",11],["Café",12]] as const) {
+    assert.equal(index.resolve(prefix),notes[n]);
+  }
+  for (const query of ["", "Catego", "Nested", "Year", "0thx", "🫠 nowhere", "實驗室課", "Caf", "서울역에요"]) {
+    assert.equal(index.resolve(query),undefined);
+  }
+  assert.equal(index.resolve("Year end"),undefined);
+  assert.equal(index.resolve("Cat09"),notes[1]);
+});

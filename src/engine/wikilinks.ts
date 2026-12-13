@@ -15,6 +15,15 @@ export function journalTarget(target: string) {
 }
 export type Wikilink = { target: string; alias?: string; start: number; end: number };
 
+// The storage parser reuses unchanged notes. Cache just their raw targets,
+// never an AST or a destination that could change on rename or archive.
+const targetsByNote = new WeakMap<AtomicNote, { source: string; targets: string[] }>();
+export function rememberLinkTargets(note: AtomicNote, links: readonly Wikilink[]) {
+  const targets = links.map(link => link.target);
+  targetsByNote.set(note, { source: note.markdown ?? note.text, targets });
+  return targets;
+}
+
 // micromark drops a leading BOM before reporting every node position.
 // Keep offsets in the original source for editing, links and highlights.
 export function sourceOffset(source: string, offset: number) {
@@ -136,6 +145,7 @@ function destinations(notes: readonly AtomicNote[]) {
   const titles: Lookup = new Map();
   const fullText: Lookup = new Map();
   const prefixes: Lookup = new Map();
+  let sortedTitles: string[] | undefined;
 
   for (const note of notes) {
     const id = targetKey(note.id);
@@ -152,8 +162,19 @@ function destinations(notes: readonly AtomicNote[]) {
     if (key.length < 3) return;
     if (!prefixes.has(key)) {
       let found: AtomicNote | null = null;
-      for (const [title, note] of titles) {
-        if (!title.startsWith(key) || /^[\p{L}\p{M}\p{N}_]/u.test(title.slice(key.length))) continue;
+      // Missing links are common during incremental import. Select only
+      // the matching prefix range using the same UTF-16 order as sort().
+      const sorted = sortedTitles ??= [...titles.keys()].sort();
+      let low = 0, high = sorted.length;
+      while (low < high) {
+        const mid = (low + high) >>> 1;
+        if (sorted[mid] < key) low = mid + 1;
+        else high = mid;
+      }
+      for (let i = low; i < sorted.length && sorted[i].startsWith(key); i++) {
+        const title = sorted[i];
+        if (/^[\p{L}\p{M}\p{N}_]/u.test(title.slice(key.length))) continue;
+        const note = titles.get(title);
         if (!note || found) {
           found = null;
           break;
@@ -206,10 +227,12 @@ export function createWikilinkIndex(notes: readonly AtomicNote[], archived: read
   let bomLinks = false, escapedAliases = false, missingIds = false, caseLinks = false;
   for (const note of notes) {
     const source = note.markdown ?? note.text;
-    const parsed = parseWikilinks(source);
+    if (!source.includes("[[")) continue;
+    const cached = targetsByNote.get(note);
+    const parsed = cached?.source === source ? cached.targets : rememberLinkTargets(note, parseWikilinks(source));
     if (parsed.length && source.startsWith("\uFEFF")) bomLinks = true;
     if (parsed.length && source.includes("\\|")) escapedAliases = true;
-    for (const { target } of parsed) {
+    for (const target of parsed) {
       const key = targetKey(target);
       const resolved = all().find(key);
       // Retire positions from the old folded-ID resolver only where an

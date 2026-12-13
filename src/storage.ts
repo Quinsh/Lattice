@@ -1,7 +1,7 @@
 import { writeBrowserSpace, type SpaceIdentity } from "./spaces.ts";
 import { checklistState } from "./markdownTasks.ts";
 import { needsPlainText } from "./markdownSafety.ts";
-import { isDocumentTarget, linkedText, parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
+import { isDocumentTarget, linkedText, parseWikilinks, rememberLinkTargets, type Wikilink } from "./engine/wikilinks.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { toString } from "mdast-util-to-string";
 import type { Nodes } from "mdast";
@@ -57,17 +57,20 @@ function documentNote(id: string, markdown: string): AtomicNote {
   try {
     const tree = fromMarkdown(markdown);
     const task = checklistState(markdown, tree);
-    return { ...source, isTask: !!task, isCompleted: task?.completed ?? false,
+    const links = parseWikilinks(markdown, tree);
+    const note = { ...source, isTask: !!task, isCompleted: task?.completed ?? false,
       ...(task && task.total > 1 && { checklist: {
         checked: task.checked, total: task.total, firstChecked: task.firstChecked,
       } }),
-      ...documentText(markdown, !!task, tree) };
+      ...documentText(markdown, !!task, tree, links) };
+    if (markdown.includes("[[")) rememberLinkTargets(note, links);
+    return note;
   } catch {
     return fallbackNote();
   }
 }
 
-function documentText(markdown: string, isTask: boolean, tree: Nodes) {
+function documentText(markdown: string, isTask: boolean, tree: Nodes, parsed: Wikilink[]) {
   // Preserve word boundaries across list items and paragraph breaks. Flattening
   // a list with toString(list) concatenates the end of one item with the next.
   const clean = (text: string) => isTask
@@ -78,8 +81,8 @@ function documentText(markdown: string, isTask: boolean, tree: Nodes) {
   let documentAliases: TextView["aliases"];
   // Stable ID targets belong in the Markdown and index. A card, title or
   // backlink can show the same readable alias as the reader.
-  if (markdown.includes("[[") && markdown.includes("|")) {
-    const links = parseWikilinks(markdown, tree).filter(l => l.alias);
+  if (parsed.length && markdown.includes("|")) {
+    const links = parsed.filter(l => l.alias);
     const aliases = (items: Wikilink[]) => ({ source: markdown, links: new Map(items.map(l => [l.start, l])) });
     const all = aliases(links);
     if (links.length) preview = clean(multilineText(tree, { aliases: all }));
