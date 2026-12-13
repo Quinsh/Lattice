@@ -15,10 +15,19 @@ function notesKey(dir: string) {
   return dir ? "lattice-notes:" + dir : "lattice-days";
 }
 
+// The editor clears a recovery draft after an acknowledged save. A storage
+// adapter that silently drops a write must not count as an acknowledgement.
+export function writeVerified(key: string, value: string | null, label: string) {
+  if (value === null) localStorage.removeItem(key);
+  else localStorage.setItem(key, value);
+  if (localStorage.getItem(key) !== value) {
+    throw new Error("Couldn’t verify " + label + " in browser storage. Check available space and try again.");
+  }
+}
+
 export function writeBrowserFiles(dir: string, serialized: string | null) {
   if (hasLocalStorage()) {
-    if (serialized === null) localStorage.removeItem(notesKey(dir));
-    else localStorage.setItem(notesKey(dir), serialized);
+    writeVerified(notesKey(dir), serialized, "the notes");
   } else if (serialized === null) memoryFiles.delete(dir);
   else memoryFiles.set(dir, serialized);
 }

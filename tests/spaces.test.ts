@@ -77,3 +77,44 @@ it("preserves concurrent creations and rejects aliased browser Space directories
     Reflect.deleteProperty(globalThis, "localStorage");
   }
 });
+
+it("does not acknowledge ignored browser writes or erase the layout after a failed removal", async () => {
+  const storage = new Map<string,string>();
+  let blocked = "";
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => { if (key !== blocked) storage.set(key, value); },
+      removeItem: (key: string) => { if (key !== blocked) storage.delete(key); },
+    },
+  });
+  try {
+    blocked = "lattice-spaces:";
+    await assert.rejects(createSpace("", "Testing"), /verify/);
+    assert.equal((await listSpaces("")).length, 1);
+    const id = "2026-12-12@abd";
+    const s = new SpaceSession("");
+    await s.open();
+    blocked = "lattice-days";
+    await assert.rejects(s.write(id, "Draft"), /verify/);
+    assert.equal(s.snapshot().notes.length, 0);
+    blocked = "";
+    await s.write(id, "Draft");
+    await s.flush();
+    blocked = "lattice-layout:";
+    s.updateLayout(pinNote(s.snapshot().layout, id, id.slice(0,10), 32, 64));
+    await assert.rejects(s.flush(), /Unsaved layout/);
+    assert.equal(s.hasUnsavedLayout, true);
+    blocked = "";
+    s.retryLayout();
+    await s.flush();
+    const original = new Map(storage);
+    for (blocked of ["lattice-layout:", "lattice-days"]) {
+      await assert.rejects(s.erase(), /verify/);
+      assert.deepEqual(storage, original);
+    }
+  } finally {
+    Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});

@@ -1637,3 +1637,25 @@ it("isolates both spacing controls and settled positions, keeping the previous g
   await visit("Space",first);
   await read("0.75","1.15");
 });
+
+it("leaves the editor and local backup intact if browser storage silently ignores a note save", async t => {
+  const {page, field, key, button, stored, backups} = await open(t, {fallback:true, init: () => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "lattice-days" && !window.retry) return;
+      return set.call(this, key, value);
+    };
+  }});
+  await key("Meta+n");
+  await field.fill("Saved only after retry");
+  await key("Shift+Enter");
+  await button("Retry save").waitFor({timeout:1500});
+  assert.deepEqual(await stored(), {});
+  assert.equal(await field.inputValue(), "Saved only after retry");
+  assert.equal(await backups(), 1);
+  await page.evaluate(() => { window.retry = true; });
+  await button("Retry save").click();
+  await field.waitFor({state:"hidden"});
+  assert.deepEqual(Object.values(await stored()), ["Saved only after retry"]);
+  assert.equal(await backups(), 0);
+});

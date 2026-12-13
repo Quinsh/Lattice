@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { withBrowserWriteLock } from "./layoutStore.ts";
+import { writeVerified } from "./browserFiles.ts";
 
 export type Space = { name: string; dir: string };
 const defaultName = "Space";
@@ -58,7 +59,7 @@ export async function createSpace(root: string, input: string): Promise<Space> {
   await withBrowserWriteLock(root, () => {
     const entries = browserEntries(root);
     check([defaultName, ...entries.map(([n]) => n)]);
-    localStorage.setItem(listKey(root), JSON.stringify([...entries, [name, dir]]));
+    writeVerified(listKey(root), JSON.stringify([...entries, [name, dir]]), "the list of Spaces");
   });
   return { name, dir };
 }

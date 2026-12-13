@@ -1,6 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { parseAuthoredJson } from "./authoredJson.ts";
-import { browserFiles, hasLocalStorage } from "./browserFiles.ts";
+import { browserFiles, hasLocalStorage, writeVerified } from "./browserFiles.ts";
 import { waitForCache } from "./cacheQueue.ts";
 import { unverifiedLine } from "./legacy.ts";
 import { usableCoordinate } from "./engine/coordinates.ts";
@@ -112,8 +112,7 @@ function readBrowserLayout(dir: string): string | null {
 function writeBrowserLayout(dir: string, raw: string | null) {
   const key = layoutStorageKey(dir);
   if (hasLocalStorage()) {
-    if (raw === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, raw);
+    writeVerified(key, raw, "the layout");
   } else if (raw === null) {
     memoryLayouts.delete(key);
   } else {
