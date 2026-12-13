@@ -190,6 +190,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   const [reader, move] = useReducer(readerHistory, openReader(""));
   const selected = reader.current.id;
   const [resumeSearch, setResumeSearch] = useState<Reading>();
+  const resultTop = useRef(0);
   const searchOpener = useRef<HTMLElement | null>(null);
   const recoveryChecked = useRef(false);
   const [spaceError, setSpaceError] = useState("");
@@ -679,6 +680,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
           {pop === "search" ? (
             <SpaceSearch
               resume={resumeSearch}
+              resultTop={resultTop}
               preview={setSearchFocus}
               engine={engine}
               findTitle={links.title}

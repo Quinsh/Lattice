@@ -15,27 +15,100 @@ type Props = {
   indexing: boolean;
   offline: boolean;
   resume?: Reading;
+  resultTop: React.RefObject<number>;
   pick: (note: AtomicNote, query: string) => void;
   close: () => void;
 };
 
-const pageSize = 40;
+// Short lists keep their natural one- or two-line rows. A long list uses a
+// known two-line height so the scrollbar and keyboard can jump straight to
+// any match without laying out every result ahead of it.
+const rowHeight = 52;
+const blockSize = 12;
+function ResultList({ matches, text, active, select, open, resultTop, restore }: {
+  resultTop: Props["resultTop"];
+  restore: React.RefObject<{ id: string; top: number } | undefined>;
+  matches: SearchMatch[];
+  text: string;
+  active: number;
+  select: (id: string) => void;
+  open: (note: AtomicNote) => void;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const current = useRef<HTMLButtonElement>(null);
+  const virtual = matches.length > 80;
+  const [block, setBlock] = useState(() => Math.floor(active / blockSize));
+  const [rows, setRows] = useState(() => Math.ceil(window.innerHeight / rowHeight));
+  const track = useCallback(() => {
+    resultTop.current = list.current!.scrollTop;
+    if (virtual) setBlock(Math.floor(resultTop.current / (rowHeight * blockSize)));
+  }, [resultTop, virtual]);
+
+  useLayoutEffect(() => {
+    if (!virtual) return;
+    const el = list.current!;
+    const observer = new ResizeObserver(() => setRows(Math.ceil(el.clientHeight / rowHeight)));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [virtual]);
+
+  useLayoutEffect(() => {
+    // A temporary text result may precede the selected note. Restore once,
+    // then let any later rank change bring the same note back into view.
+    if (restore.current?.id === matches[active].note.id) {
+      list.current!.scrollTop = restore.current.top;
+      restore.current = undefined;
+    }
+    current.current?.scrollIntoView({ block: "nearest" });
+    track();
+  }, [active, matches, restore, track]);
+
+  // Leave a block on either side for wheel scrolling. The active descendant
+  // stays mounted even when the user scrolls it out of view.
+  const start = virtual ? Math.max(0, (block - 1) * blockSize) : 0;
+  const end = virtual ? Math.min(matches.length, (block + 2) * blockSize + rows) : matches.length;
+  const extra = active < start || active >= end ? active : -1;
+  const visible = useMemo(() => {
+    const indices = Array.from({ length: end - start }, (_, i) => start + i);
+    if (extra >= 0) indices.splice(extra < start ? 0 : indices.length, 0, extra);
+    return indices.map(i => ({ ...matches[i], i, parts: excerptParts(matches[i].note, text) }));
+  }, [matches, text, start, end, extra]);
+
+  return (
+    <div id="semantic-results" role="listbox" aria-label={text ? "Matching notes" : "Recent captures"}
+      ref={list} onScroll={track}
+      style={virtual ? { position: "relative", overflowAnchor: "none" } : undefined}>
+      {virtual && <div aria-hidden="true" style={{ height: matches.length * rowHeight }} />}
+      {visible.map(({ note, score, direct, parts, i }) => (
+        <button type="button" role="option" aria-selected={i === active}
+          aria-posinset={i + 1} aria-setsize={matches.length} id={`match-${i}`}
+          ref={i === active ? current : undefined} key={note.id} tabIndex={-1}
+          style={virtual ? { position: "absolute", top: i * rowHeight, left: 0, height: rowHeight, paddingBlock: 8 } : undefined}
+          onPointerMove={() => select(note.id)}
+          onMouseDown={event => event.preventDefault()} onClick={() => open(note)}>
+          <span>{parts.before}{parts.match && <mark>{parts.match}</mark>}{parts.after}</span>
+          {direct && <span className="search-score">Title</span>}
+          {score !== undefined && <span className="search-score">{score.toFixed(3)}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 // Query text, navigation and results live only for one search session. Recent
 // captures are derived from the current layout, never from a search history.
-export default function SpaceSearch({ resume, engine, notes, layout, findTitle, indexing, offline, pick, close, preview }: Props) {
+export default function SpaceSearch({ resume, resultTop, engine, notes, layout, findTitle, indexing, offline, pick, close, preview }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLElement>(null);
-  const list = useRef<HTMLDivElement>(null);
   const runNow = useRef<(() => void) | null>(null);
   const [{ query, selected }, setSearch] = useState({ query: resume?.query ?? "", selected: resume?.id });
   const [results, setResults] = useState<SearchMatch[] | "text" | null>(null);
-  const [limit, setLimit] = useState(pageSize);
   const [composing, setComposing] = useState(false);
   const { text, exact } = searchQuery(query);
   const literal = exact || results === "text" || offline || indexing;
   const submitted = useRef(false);
+  const restore = useRef(resume && { id: resume.id, top: resultTop.current });
   const target = !exact && text ? findTitle(text) : undefined;
   const matches = useMemo<SearchMatch[] | null>(() => {
     if (composing) return null;
@@ -48,8 +121,8 @@ export default function SpaceSearch({ resume, engine, notes, layout, findTitle, 
   // relevance replaces text order. Otherwise keep the best match at the top.
   const active = selected && matches ? Math.max(0, matches.findIndex(hit => hit.note.id === selected)) : 0;
   const activeId = matches?.[active]?.note.id;
-  const shown = Math.max(limit, active + 1);
   const select = useCallback((id: string) => {
+    restore.current = undefined;
     setSearch(current => current.query === query && current.selected !== id
       ? { query, selected: id } : current);
   }, [query]);
@@ -125,11 +198,6 @@ export default function SpaceSearch({ resume, engine, notes, layout, findTitle, 
   }, [matches, active, activeId, selected, literal, pick, query]);
 
   useLayoutEffect(() => {
-    setLimit(n => Math.max(n, active + 1));
-    list.current?.children[active]?.scrollIntoView({ block: "nearest" });
-  }, [active, matches]);
-
-  useLayoutEffect(() => {
     const el = panel.current;
     if (!text || !activeId || !el) {
       preview(null);
@@ -150,9 +218,6 @@ export default function SpaceSearch({ resume, engine, notes, layout, findTitle, 
     : !matches ? "Searching…"
     : !matches.length ? (indexing && !exact ? "Indexing notes…" : "No text matches")
     : `${matches.length} ${matches.length === 1 ? "note" : "notes"}`;
-  const visible = useMemo(() => matches?.slice(0, shown).map(hit => ({
-    ...hit, parts: excerptParts(hit.note, text),
-  })), [matches, shown, text]);
 
   return (
     <div className="space-search" ref={root} role="search" onKeyDown={event => {
@@ -175,10 +240,9 @@ export default function SpaceSearch({ resume, engine, notes, layout, findTitle, 
           maxLength={2048}
           onChange={event => {
             if (query === event.target.value) return;
+            restore.current = undefined;
             setSearch({ query: event.target.value, selected: undefined });
             setResults(null);
-            setLimit(pageSize);
-            if (list.current) list.current.scrollTop = 0;
           }}
           onBlur={() => { submitted.current = false; }}
           onCompositionStart={() => setComposing(true)}
@@ -219,27 +283,10 @@ export default function SpaceSearch({ resume, engine, notes, layout, findTitle, 
               ? <span>{exact ? "Exact text" : literal ? (indexing ? "Text · indexing" : "Text only") : "Relevance"}</span>
               : <span>Use “quotes” for exact text</span>}
           </div>
-          {!!visible?.length && (
+          {!!matches?.length && (
             <>
-              <div id="semantic-results" role="listbox" aria-label={text ? "Matching notes" : "Recent captures"}
-                ref={list} onScroll={event => {
-                  const el = event.currentTarget;
-                  if (el.scrollHeight - el.scrollTop - el.clientHeight < 100 && limit < matches!.length) {
-                    setLimit(n => n + pageSize);
-                  }
-                }}>
-                {visible.map(({ note, score, direct, parts }, i) => (
-                  <button type="button" role="option" aria-selected={i === active}
-                    aria-posinset={i + 1} aria-setsize={matches!.length} id={`match-${i}`}
-                    key={note.id} tabIndex={-1}
-                    onPointerMove={() => { if (selected !== note.id) select(note.id); }}
-                    onMouseDown={event => event.preventDefault()} onClick={() => pick(note, query)}>
-                    <span>{parts.before}{parts.match && <mark>{parts.match}</mark>}{parts.after}</span>
-                    {direct && <span className="search-score">Title</span>}
-                    {score !== undefined && <span className="search-score">{score.toFixed(3)}</span>}
-                  </button>
-                ))}
-              </div>
+              <ResultList key={query} matches={matches} active={active} text={text}
+                select={select} open={note => pick(note, query)} resultTop={resultTop} restore={restore} />
               <div className="search-help">
                 <span>↑ ↓ Navigate</span><span>↵ Open</span><span>Esc Close</span>
               </div>
