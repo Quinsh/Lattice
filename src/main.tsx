@@ -692,6 +692,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                 emptySpace={ready && all.length === 0}
                 allNotes={graph.nodes}
                 layoutReadOnly={readOnlyLayout || !ready}
+                onDragStart={pop === "search" ? () => setPop("") : undefined}
                 onAutoPlaceCancelled={cancelAutoPlace}
                 edges={graph.edges}
                 pinCandidates={graph.pinCandidates}
@@ -703,7 +704,9 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                 grid={grid}
                 stars={stars}
                 reset={reset}
-                pick={pick}
+                pick={pop === "search" && searchFocus
+                  ? note => pick(note, searchFocus.id === note.id ? searchFocus.query : undefined)
+                  : pick}
                 onPinNote={handlePinNote}
                 onUnpinNote={handleUnpinNote}
                 onPositionsSettled={index.settled}

@@ -42,6 +42,7 @@ type MapProps = {
   notes: AtomicNote[]; // Visible cards, in DOM order
   allNotes: AtomicNote[]; // The active Space, including filtered-out cards
   layoutReadOnly: boolean;
+  onDragStart?: () => void;
   onAutoPlaceCancelled: () => void;
   emptySpace: boolean;
   edges: SemanticEdge[];
@@ -1012,6 +1013,7 @@ export default function SpaceMap(p: MapProps) {
                     cancelAnimationFrame(simFrameRef.current);
                     setManual(cameraRef.current);
                     setDraggingId(n.id);
+                    p.onDragStart?.();
                     if (!reducedMotion()) {
                       drag.sim = new SpaceSimulation(
                         liveNodes(n.id, drag.lastX, drag.lastY),
