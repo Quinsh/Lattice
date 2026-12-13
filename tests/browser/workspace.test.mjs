@@ -730,6 +730,29 @@ it("keeps the link picker inside a short scrolled editor", async t => {
   assert.match(await field.inputValue(), /\[\[2026-12-01@1\|Research notes\]\]$/);
 });
 
+it("keeps the caret visible when an accepted alias wraps below the last line", async t => {
+  const id = "2026-12-01@3c0f246b-e960-4eb1-a3d3-f1d4e849480d";
+  const files = { [id]: "# Transportation and logistics weekly report with additional notes in transit" };
+  const { page, key, field } = await open(t, { files, fallback: true });
+  await key("Meta+n");
+  await field.fill("One sentence.\n".repeat(90) + "Return to this report for details. See ");
+  await page.keyboard.type("[[Tra");
+  const before = await field.inputValue();
+  await key("Tab");
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const { distance, line, last } = await field.evaluate(el => {
+    const style = getComputedStyle(el);
+    return {
+      distance: el.scrollHeight - el.scrollTop - el.clientHeight - parseFloat(style.paddingBottom),
+      line: parseFloat(style.lineHeight), last: el.selectionStart === el.value.length,
+    };
+  });
+  assert.ok((await field.inputValue()).includes("[[" + id + "|"));
+  assert.ok(last && distance < line / 2, "the final line must be visible before typing again");
+  await key(process.platform === "darwin" ? "Meta+z" : "Control+z");
+  assert.equal(await field.inputValue(), before);
+});
+
 it("shows the first saved notes immediately while inference starts, preserving a pin", async t => {
   const {page, key, field, stored, card} = await open(t, {init: () => {
     window.Worker = class {

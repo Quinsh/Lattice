@@ -9,7 +9,7 @@ type Menu = { range: LinkRange; matches: LinkChoice[]; active: number };
 
 // A textarea does not expose caret geometry. Mirror just the leading text
 // while a link is being completed and remove it immediately after measurement.
-function place(input: HTMLTextAreaElement, menu: HTMLElement) {
+function caretPosition(input: HTMLTextAreaElement) {
   const metric = textMirror(input);
   const marker = document.createElement("span");
   const style = getComputedStyle(input);
@@ -20,7 +20,11 @@ function place(input: HTMLTextAreaElement, menu: HTMLElement) {
   const x = marker.offsetLeft - input.scrollLeft;
   const y = marker.offsetTop - input.scrollTop;
   metric.remove();
-  const line = parseFloat(style.lineHeight) || 24;
+  return { x, y, line: parseFloat(style.lineHeight) || 24 };
+}
+
+function place(input: HTMLTextAreaElement, menu: HTMLElement) {
+  const { x, y, line } = caretPosition(input);
   if (y < -line || y > input.clientHeight) return false;
   const below = input.clientHeight - y - line;
   const above = y > below && below < 200;
@@ -53,7 +57,13 @@ export function useLinkCompletion(
     if (!el || !menu || el.selectionStart !== menu.range.caret) return;
     const range = openLinkRange(el.value, el.selectionStart, el.selectionEnd, check);
     if (!range || range.query !== menu.range.query || range.from !== menu.range.from) return;
-    applyEdit(el, completeLink(range, choice));
+    if (applyEdit(el, completeLink(range, choice)) && el.scrollHeight > el.clientHeight) {
+      // A stable ID and alias can wrap onto two new lines. Nudge the
+      // viewport just enough to show the caret, leaving other views alone.
+      const { y, line } = caretPosition(el);
+      if (y < 0) el.scrollTop += y;
+      else if (y + line > el.clientHeight) el.scrollTop += y + line - el.clientHeight;
+    }
   }
 
   function key(event: KeyboardEvent): boolean {
