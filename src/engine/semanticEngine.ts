@@ -8,6 +8,7 @@ import {
   normalizeInput,
   WebWorkerEmbedder,
 } from "./embedder.ts";
+import { rankByRelevance } from "./lexicalSearch.ts";
 import { readIndex, stageIndex, type EmbeddingIndex } from "./embeddingIndex.ts";
 import { settleSpace2D, type PhysicsCardNode } from "./physics2d.ts";
 import type {
@@ -230,8 +231,8 @@ export class LatticeSemanticEngine implements SemanticEngine {
     notes: readonly AtomicNote[],
     signal?: AbortSignal,
   ): Promise<Array<{ note: AtomicNote; score: number }>> {
-    const text = normalizeInput(query);
-    if (!text || !notes.length || signal?.aborted) return [];
+    if (!query.trim() || !notes.length || signal?.aborted) return [];
+    const text = normalizeInput(query) || query.trim().slice(0, 2048);
     const index = this.index;
     let vector: number[];
     try {
@@ -244,11 +245,11 @@ export class LatticeSemanticEngine implements SemanticEngine {
     if (this.index !== index || index.revision !== this.embedder.activeModelRevision) {
       throw new Error("Note index is not ready");
     }
-    return notes.map((note) => {
+    return rankByRelevance(query, notes, (note) => {
       const entry = index.entries.get(note.id);
       if (!entry) throw new Error("Note index is not ready");
-      return { note, score: cosineSimilarity(vector, entry.vector) };
-    }).sort((a, b) => b.score - a.score || a.note.id.localeCompare(b.note.id));
+      return cosineSimilarity(vector, entry.vector);
+    });
   }
 
   async processNotes(

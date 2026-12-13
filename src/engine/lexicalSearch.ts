@@ -1,0 +1,119 @@
+import type { AtomicNote } from "./types.ts";
+
+const COMMON_WORDS = new Set(
+  "a an the and or of to as on in for at from is was are were my our be with how do does what did when can i".split(" "),
+);
+const CJK = /[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
+function searchText(value: string) {
+  return value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function tokens(text: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  const add = (term: string) => counts.set(term, (counts.get(term) ?? 0) + 1);
+  for (const [word] of text.matchAll(/[\p{L}\p{N}\p{M}]+/gu)) {
+    if (COMMON_WORDS.has(word)) continue;
+    if (CJK.test(word)) {
+      // A phrase inside unspaced Chinese or a Korean word with a particle
+      // should share terms with a shorter query. Never split a surrogate pair.
+      const chars = Array.from(word);
+      if (chars.length === 1) add(word);
+      for (let i = 1; i < chars.length; i++) add(chars[i - 1] + chars[i]);
+    } else {
+      add(word);
+    }
+  }
+  return counts;
+}
+
+function prepare(note: AtomicNote) {
+  const body = searchText(note.text);
+  const markdown = note.markdown && note.markdown !== note.text ? searchText(note.markdown) : "";
+  const terms = tokens(body);
+  const length = [...terms.values()].reduce((n, count) => n + count, 0);
+  return { source: note.text, raw: note.markdown, body, markdown, terms, length };
+}
+
+type SearchDocument = ReturnType<typeof prepare>;
+
+// In-memory text features belong only to a live note. Storage replaces edited
+// note objects, so an edit invalidates its own entry without rescanning others.
+const documents = new WeakMap<AtomicNote, SearchDocument>();
+
+function documentFor(note: AtomicNote) {
+  let doc = documents.get(note);
+  if (!doc || doc.source !== note.text || doc.raw !== note.markdown) {
+    doc = prepare(note);
+    documents.set(note, doc);
+  }
+  return doc;
+}
+
+function hasPhrase(body: string, query: string) {
+  let index = body.indexOf(query);
+  if (index < 0) return false;
+  if (CJK.test(query)) return true;
+  const word = /[\p{L}\p{N}]/u;
+  while (index >= 0) {
+    const start = index === 0 || !word.test(query[0]) || !word.test(body[index - 1]);
+    const end = index + query.length;
+    if (start && (end === body.length || !word.test(query.at(-1)!) || !word.test(body[end]))) return true;
+    index = body.indexOf(query, index + 1);
+  }
+  return false;
+}
+
+/** BM25 signals are scoped to the requested notes. No query enters the cache. */
+function lexicalSignals(query: string, notes: readonly AtomicNote[]) {
+  const text = searchText(query);
+  const docs = notes.map(documentFor);
+  const length = docs.reduce((sum, doc) => sum + doc.length, 0);
+  const avg = length / docs.length || 1;
+  const terms = [...tokens(text.slice(0, 2048)).keys()].map((term) => {
+    const df = docs.reduce((count, doc) => count + Number(doc.terms.has(term)), 0);
+    return { term, weight: Math.log(1 + (docs.length - df + 0.5) / (df + 0.5)) };
+  });
+  const max = terms.reduce((sum, term) => sum + term.weight, 0) || 1;
+  return docs.map(({ body, markdown, terms: counts, length }) => {
+    const lengthPenalty = 1.2 * (0.65 + 0.35 * length / avg);
+    let score = 0, coverage = 0;
+    for (const { term, weight } of terms) {
+      const frequency = counts.get(term) ?? 0;
+      if (!frequency) continue;
+      score += weight * (2.2 * frequency / (frequency + lengthPenalty));
+      coverage += weight;
+    }
+    const exact = body === text || markdown === text;
+    const phrase = exact || hasPhrase(body, text) || hasPhrase(markdown, text);
+    return { exact, phrase, bm25: score / max, coverage: coverage / max };
+  });
+}
+
+// A direct phrase outranks an accidental near-identical embedding (particularly
+// for scripts the English tokenizer cannot distinguish). Otherwise blend a
+// modest lexical contribution into cosine, preserving pure paraphrase results
+// when no content terms match. Relevance is query-relative, not a probability.
+export function rankByRelevance(
+  query: string,
+  notes: readonly AtomicNote[],
+  cosine: (note: AtomicNote) => number,
+) {
+  if (!query.trim() || !notes.length) return [];
+  const signals = lexicalSignals(query, notes);
+  const hasLiteral = signals.some((match) => match.phrase);
+  return notes.map((note, i) => {
+    const { exact, phrase, bm25, coverage } = signals[i];
+    const raw = cosine(note);
+    const boost = 0.25 * coverage + 0.15 * bm25;
+    const blended = raw + (1 - raw) * boost;
+    const score = exact ? 1
+      : phrase ? 0.8 + 0.2 * Math.max(0, raw)
+      : hasLiteral ? 0.8 * blended
+      : blended;
+    return { note, score, exact, phrase };
+  }).sort((a, b) =>
+    b.score - a.score || Number(b.exact) - Number(a.exact) ||
+    Number(b.phrase) - Number(a.phrase) || a.note.id.localeCompare(b.note.id),
+  ).map(({ note, score }) => ({ note, score }));
+}

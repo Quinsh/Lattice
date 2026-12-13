@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { rankByRelevance } from "../src/engine/lexicalSearch.ts";
+import { LatticeSemanticEngine, type AtomicNote } from "../src/engine/semanticEngine.ts";
+
+function doc(id: string, text: string, markdown?: string): AtomicNote {
+  return { id, text, markdown, date: "2026-01-15", isTask: false, isCompleted: false };
+}
+
+it("retrieves full-document identifiers, URLs and query terms beyond the embedding cap", async () => {
+  const engine = new LatticeSemanticEngine();
+  const intro = "This is a long report about an unrelated topic. ".repeat(100);
+  const notes = [
+    doc("a", intro + "Word puzzle archive"),
+    doc("b", intro + "Sketchbook product QH-9433. A foldable gray cover."),
+    doc("c", "Reference", "[Reference](https://project.example/builds/r13)"),
+  ];
+  const graph = await engine.processNotes(notes);
+  const before = structuredClone({ graph, notes, cache: engine.exportCache() });
+  for (const query of ["QH-9433", "foldable sketchbook cover", "gray cover"]) {
+    assert.equal((await engine.searchNotes(query, notes))[0].note.id, "b");
+  }
+  assert.equal((await engine.searchNotes("project.example/builds/r13", notes))[0].note.id, "c");
+  assert.deepEqual({ graph, notes, cache: engine.exportCache() }, before);
+});
+
+it("prefers literal words and phrases to accidental cosine ties without matching inside longer words", () => {
+  const notes = [doc("a", "Caterpillar"), doc("b", "New cat food"), doc("c", "Cat")];
+  const scores = rankByRelevance("CAT", notes, (n) => n.id === "a" ? 1 : 0);
+  assert.deepEqual(scores.map(({ note }) => note.id), ["c", "b", "a"]);
+  assert.ok(scores.every((hit, i) => hit.score <= (scores[i - 1]?.score ?? 1)));
+  const decision = [doc("a", "Enable caching"), doc("b", "Please do not enable caching")];
+  assert.equal(rankByRelevance("do not enable caching", decision, () => 0.8)[0].note.id, "b");
+});
+
+it("finds Korean, Traditional Chinese, combining characters and emoji without relying on the model vocabulary", async () => {
+  const engine = new LatticeSemanticEngine();
+  const notes = [
+    doc("a", "友善"), doc("b", "台中車站旁的咖啡店"), doc("c", "서울역에서 출발합니다"),
+    doc("d", "Café supplies"), doc("e", "🌃 night photography"), doc("f", "예약하기"),
+  ];
+  await engine.processNotes(notes);
+  for (const [query, id] of [["咖啡店", "b"], ["서울역", "c"], ["café", "d"], ["🌃", "e"], ["예약", "f"]]) {
+    const matches = await engine.searchNotes(query, notes);
+    assert.equal(matches[0].note.id, id);
+  }
+});
+
+it("recomputes in-memory text features on edits even when model input is unchanged", async () => {
+  const engine = new LatticeSemanticEngine();
+  const intro = "General background. ".repeat(200);
+  const notes = [doc("a", intro), doc("b", intro + "fiddle")];
+  await engine.processNotes(notes);
+  assert.equal((await engine.searchNotes("fiddle", notes))[0].note.id, "b");
+  notes[0].text += "fiddle";
+  notes[1].text = intro;
+  await engine.processNotes(notes);
+  assert.equal((await engine.searchNotes("fiddle", notes))[0].note.id, "a");
+});
