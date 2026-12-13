@@ -158,3 +158,17 @@ The large warm timings and memory samples need more investigation. The third 5,0
 | 5,000 distinct missing targets | 299.80 → 113.47 | 181.78 → 7.30 |
 
 The storage parser retains each note’s raw target strings in a weak map. The resolver checks source equality and resolves every target again against current Space membership. A sorted title range limits the work for each unresolved prefix. This preserves ambiguity after a rename, archive or original row change.
+
+[End-to-end trial with MiniLM](linked-space.json) uses the same longer documents, eight formatted list paragraphs and one stable-ID link per note. Run `node benchmarks/performance/run.mjs dist 3 1000 linked` against `1926c13` and `177f279`. The only app change between these builds is link indexing. Each trial starts fresh, waits for a complete neural cache, reloads, searches for Fieldwork 7 and captures one additional short note. The browser simulates a Space with localStorage. It excludes native filesystem time.
+
+| 1,000 linked notes, median of three trials | Before | After |
+| --- | ---: | ---: |
+| Fresh capture enabled | 504.3 ms | 320.3 ms |
+| Fresh card elements | 66.39 s | 66.18 s |
+| Warm card elements | 890.1 ms | 685.7 ms |
+| Save to editor closed | 250.0 ms | 54.8 ms |
+| Save to added card element | 234.7 ms | 41.8 ms |
+| Search to initial options | 168.0 ms | 168.2 ms |
+| Warm JS heap sample | 65.2 MiB | 71.4 MiB |
+
+The edit improvement survives the full app path. First indexing remains dominated by the longer model inputs. All three control trials preceded the three candidate trials. The machine also ran development tasks during these long trials, so small differences are inconclusive.
