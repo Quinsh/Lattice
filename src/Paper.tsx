@@ -83,6 +83,7 @@ export default function Paper({
   const external = useRef<HTMLDialogElement>(null);
   const staleBackup = useRef<HTMLDialogElement>(null);
   const leave = useRef<Action>(() => close(""));
+  const [searchPrompt, setSearchPrompt] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const completion = useLinkCompletion(field, notes, layout, noteId);
   const caret = useRef<number | undefined>(undefined);
@@ -174,11 +175,8 @@ export default function Paper({
     const el = field.current!;
     el.focus({ preventScroll: true });
     if (hit) centerSelection(el, hit.start, hit.end);
-    else if (selection.current) {
-      const { start, end, direction, top } = selection.current;
-      el.setSelectionRange(start, end, direction);
-      el.scrollTop = top;
-    } else revealReading(el, caret.current, highlight, matchFrom.current);
+    else if (selection.current) restoreSelection(el, selection.current);
+    else revealReading(el, caret.current, highlight, matchFrom.current);
   }, [write, browsing]);
 
   // Disabling a focused action during a write, or removing Let float, can
@@ -233,6 +231,11 @@ export default function Paper({
     (write ? field.current : preview.current)?.focus({ preventScroll: true });
   }
 
+  function restoreSelection(el: HTMLTextAreaElement, { start, end, direction, top }: Selection) {
+    el.setSelectionRange(start, end, direction);
+    el.scrollTop = top;
+  }
+
   function rememberSelection() {
     const el = field.current!;
     selection.current = {
@@ -241,17 +244,21 @@ export default function Paper({
     };
   }
 
+  function suspendForSearch() {
+    setFinding(undefined);
+    completion.dismiss();
+    browse();
+  }
+
   function searchSpace() {
-    // Discard and Save must actually leave the draft. Only suspend a
-    // clean note, keeping the native undo stack on the mounted textarea.
-    if (dirty) return requestLeave(() => close("search"));
-    requestLeave(() => {
-      setFinding(undefined);
-      completion.dismiss();
-      if (write) rememberSelection();
-      else previewScroll.current = currentScroll();
-      browse();
-    });
+    if (busy.current || composing.current || dialogOpen()) return;
+    // Record the selection before the nested confirmation moves focus.
+    if (write) rememberSelection();
+    else previewScroll.current = currentScroll();
+    // A successful same-document save can stay mounted just like ⌘S.
+    // Discarding or redirecting a failed write really leaves this draft.
+    if (dirty) return requestLeave(() => close("search"), true);
+    requestLeave(suspendForSearch);
   }
 
   function toggleMode() {
@@ -273,10 +280,12 @@ export default function Paper({
     setWrite(!write);
   }
 
-  function requestLeave(next: Action = () => close("")) {
+  function requestLeave(next: Action = () => close(""), forSearch = false) {
     if (busy.current || composing.current || dialogOpen()) return;
     if (dirty) {
+      if (write && !forSearch) rememberSelection();
       leave.current = next;
+      setSearchPrompt(forSearch);
       discard.current?.showModal();
     } else finish(next);
   }
@@ -299,8 +308,11 @@ export default function Paper({
 
   function keepWriting() {
     discard.current?.close();
-    if (write) field.current?.focus();
-    else preview.current?.focus({ preventScroll: true });
+    if (write) {
+      const el = field.current!;
+      el.focus({ preventScroll: true });
+      if (selection.current) restoreSelection(el, selection.current);
+    } else preview.current?.focus({ preventScroll: true });
   }
 
   function keepDraft() {
@@ -644,7 +656,8 @@ export default function Paper({
         role="alertdialog" aria-labelledby="discard-question"
         onCancel={e => { e.preventDefault(); keepWriting(); }}
       >
-        <h2 id="discard-question">{isNew ? "Discard this note?" : "Discard your changes?"}</h2>
+        <h2 id="discard-question">{searchPrompt && !blank && !error
+          ? "Save before searching?" : isNew ? "Discard this note?" : "Discard your changes?"}</h2>
         <div>
           <button onClick={keepWriting}>Keep writing</button>
           {error && !blank && !backupFailed ? (
@@ -652,8 +665,8 @@ export default function Paper({
           ) : !blank && (
             <button onClick={() => {
               keepWriting();
-              void persist(draft, leave.current);
-            }}>{saveLabel}</button>
+              void persist(draft, searchPrompt && !copyTarget ? suspendForSearch : leave.current);
+            }}>{searchPrompt && !error ? separate ? "Save copy and search" : "Save and search" : saveLabel}</button>
           )}
           <button onClick={() => {
             discard.current?.close();

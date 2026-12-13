@@ -628,3 +628,31 @@ it("takes Space search to a visible label instead of a matching target or URL", 
   assert.deepEqual(await field.evaluate(el => [el.selectionStart, el.value.slice(el.selectionStart, el.selectionEnd)]),
     [source.lastIndexOf("Blue"), "Blue"]);
 });
+
+for (const fresh of [false,true]) it("resumes the " + (fresh ? "new" : "existing") + " editor after Save and search", async t => {
+  const { page, field, card, button, key } = await open(t, { [first]:"# Research" });
+  if (fresh) await key("Meta+n");
+  else { await card.click(); await key("Meta+e"); }
+  await field.fill("Read this paper");
+  await page.keyboard.insertText(" tomorrow");
+  await field.evaluate(el => { window.sourceBefore = el; el.setSelectionRange(5,9,"backward"); });
+  await key("Meta+k");
+  await page.getByRole("alertdialog", {name:"Save before searching?"}).waitFor();
+  await button("Save and search").click();
+  await page.getByRole("combobox").waitFor();
+  await key("Escape");
+  await field.waitFor();
+  assert.deepEqual(await field.evaluate(el => [
+    window.sourceBefore === el, document.activeElement === el, el.selectionStart, el.selectionEnd, el.selectionDirection,
+  ]), [true,true,5,9,"backward"]);
+  const files = await page.evaluate(() => JSON.parse(localStorage.getItem("lattice-days")));
+  assert.ok(Object.values(files).includes("Read this paper tomorrow"));
+  assert.equal(Object.keys(files).length,fresh ? 2 : 1);
+  await key(process.platform === "darwin" ? "Meta+z" : "Control+z");
+  assert.equal(await field.inputValue(), "Read this paper");
+  await key("Escape");
+  await page.getByRole("alertdialog",{name:"Discard your changes?"}).waitFor();
+  await button("Discard").click();
+  await field.waitFor({state:"detached"});
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("lattice-days"))),files);
+});
