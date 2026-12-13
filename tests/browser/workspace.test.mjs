@@ -1227,6 +1227,36 @@ it("keeps typing during a slow in-place save and recovers later edits on the sam
   assert.equal(await backups(),0);
 });
 
+it("guards a reverted edit until a successful browser write is acknowledged", async t => {
+  const { page, key, field, card, stored, backups } = await open(t, { files: { [first]: "Before" }, fallback: true });
+  await card(first).click();
+  await key("Meta+e");
+  await page.evaluate(() => {
+    const request = navigator.locks.request.bind(navigator.locks);
+    navigator.locks.request = async (name, ...args) => {
+      const result = await request(name, ...args);
+      // localStorage has committed the document. Delay only the reply.
+      if (name === "lattice-space:") await new Promise(resolve => { window.acknowledge = resolve; });
+      return result;
+    };
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (!key.startsWith("lattice-draft:")) write.call(this, key, value);
+    };
+  });
+  await field.fill("After");
+  await key("Meta+s");
+  await page.waitForFunction(() => !!window.acknowledge);
+  await field.fill("Before");
+  assert.equal((await stored())[first], "After");
+  assert.equal(await backups(), 0);
+  assert.equal(await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))), false);
+  await page.getByText(/Draft recovery is unavailable/).waitFor();
+  await page.evaluate(() => window.acknowledge());
+  await page.getByText("Unsaved changes", { exact: true }).waitFor();
+  assert.equal(await field.inputValue(), "Before");
+});
+
 it("honors a second explicit save but leaves later typing unsaved", async t => {
   const files = {[first]:"One"};
   const {page, field, key, stored, card} = await open(t,{files,fallback:true});

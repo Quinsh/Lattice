@@ -109,7 +109,7 @@ export default function Paper({
   // still on disk. Undo can return to those exact bytes before or after the
   // failure. Keep protecting them until a checked save or explicit discard.
   const cleared = blank && !!recoverable.current.trim();
-  const dirty = !!error || cleared || (isNew ? !blank : draft !== markdown);
+  const dirty = saving || !!error || cleared || (isNew ? !blank : draft !== markdown);
   const task = useMemo(() => footerTask(draft, write), [draft, write]);
   const status = saving ? "Saving…"
     : dirty && blank ? recovery || isNew ? "An empty note can’t replace your draft" : "An empty note can’t replace your saved text"
