@@ -1,0 +1,129 @@
+import { loadSpace, parse, save, eraseSpaceNotes, type Files } from "./storage.ts";
+import { emptyLayout, ensureCaptureOrders, loadLayoutSnapshot, saveLayout } from "./layoutStore.ts";
+import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
+
+export function message(reason: unknown) {
+  return reason instanceof Error ? reason.message : String(reason);
+}
+
+type SpaceData = {
+  notes: AtomicNote[];
+  layout: WorkspaceLayoutFile;
+  warnings: string[];
+  readOnlyLayout: boolean;
+  layoutError: string;
+  ready: boolean;
+  loadError: string;
+};
+
+// One instance per opened Space. Authored writes run in order, independently
+// of indexing. Only a successful write advances the corresponding disk snapshot.
+export class SpaceSession {
+  readonly dir: string;
+  private files: Files = {};
+  private layoutRaw: string | null = null;
+  private pending = Promise.resolve();
+  private listeners = new Set<() => void>();
+  private state: SpaceData = {
+    notes: [], layout: emptyLayout(), warnings: [], readOnlyLayout: false,
+    layoutError: "", ready: false, loadError: "",
+  };
+
+  constructor(dir: string) {
+    this.dir = dir;
+  }
+
+  snapshot = () => this.state;
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  private publish(next: Partial<SpaceData>) {
+    this.state = { ...this.state, ...next };
+    for (const listener of this.listeners) listener();
+  }
+
+  async open(signal?: AbortSignal) {
+    try {
+      const [data, snapshot] = await Promise.all([
+        loadSpace(this.dir),
+        loadLayoutSnapshot(this.dir).catch(reason => ({ error: message(reason) })),
+      ]);
+      if (signal?.aborted) return;
+      const notes = parse(data.files);
+      const readOnlyLayout = "error" in snapshot;
+      const ordered = ensureCaptureOrders(notes, readOnlyLayout ? emptyLayout() : snapshot.layout);
+      this.layoutRaw = readOnlyLayout ? null : snapshot.raw;
+      this.files = data.files;
+      this.publish({
+        notes, layout: ordered.layout, warnings: data.warnings, readOnlyLayout,
+        layoutError: readOnlyLayout ? snapshot.error : "", ready: true,
+      });
+      if (!readOnlyLayout && ordered.dirty) this.persistLayout(ordered.layout);
+    } catch (reason) {
+      this.publish({ loadError: message(reason) });
+    }
+  }
+
+  write(id: string, value: string) {
+    const snapshot = this.files;
+    const writing = this.pending.then(async () => {
+      if (!this.state.ready) throw new Error("This Space is unavailable.");
+      const files = { ...this.files, [id]: value };
+      const notes = parse(files, this.state.notes);
+      await save(this.dir, id, value, snapshot);
+      // A pin may have moved while the native write was in progress.
+      const ordered = ensureCaptureOrders(notes, this.state.layout);
+      this.files = files;
+      this.publish({ notes, layout: ordered.layout });
+      if (ordered.dirty && !this.state.readOnlyLayout) this.persistLayout(ordered.layout);
+    });
+    // Paper presents any error and keeps its draft open for retry.
+    this.pending = writing.catch(() => {});
+    return writing;
+  }
+
+  updateLayout(layout: WorkspaceLayoutFile) {
+    if (!this.state.ready || this.state.readOnlyLayout || layout === this.state.layout) return;
+    this.publish({ layout });
+    this.persistLayout(layout);
+  }
+
+  retryLayout = () => {
+    if (!this.state.readOnlyLayout && this.state.layoutError) this.persistLayout(this.state.layout);
+  };
+
+  private persistLayout(layout: WorkspaceLayoutFile) {
+    this.pending = this.pending.then(async () => {
+      // A complete newer snapshot includes all changes in this one.
+      if (layout !== this.state.layout) return;
+      try {
+        this.layoutRaw = await saveLayout(this.dir, layout, this.layoutRaw);
+        if (this.state.layoutError) this.publish({ layoutError: "" });
+      } catch (reason) {
+        this.publish({ layoutError: message(reason) });
+      }
+    });
+  }
+
+  async flush() {
+    // A note write may enqueue the capture-order write before it resolves.
+    let last;
+    do {
+      last = this.pending;
+      await last;
+    } while (last !== this.pending);
+    if (this.state.layoutError && !this.state.readOnlyLayout) {
+      throw new Error("Unsaved layout. Retry saving or reload this Space before switching.");
+    }
+  }
+
+  async erase() {
+    await this.flush();
+    if (!this.state.ready || this.state.warnings.length || this.state.readOnlyLayout) {
+      throw new Error("Reload the complete Space before erasing.");
+    }
+    await eraseSpaceNotes(this.dir, this.files, this.layoutRaw);
+  }
+}

@@ -1,0 +1,59 @@
+import { it } from "node:test";
+import assert from "node:assert/strict";
+import { SpaceSession } from "../src/spaceSession.ts";
+import { load, save } from "../src/storage.ts";
+import { loadLayout, loadLayoutSnapshot, pinNote, saveLayout } from "../src/layoutStore.ts";
+
+const id = "2026-12-10@abc", date = id.slice(0, 10);
+it("flush includes nested writes and preserves pins during concurrent capture", async () => {
+  const session = new SpaceSession("concurrent");
+  await session.open();
+  await session.write(id, "One");
+  const a = session.snapshot().notes[0];
+  const writing = session.write("2026-12-11@abc", "Two");
+  session.updateLayout(pinNote(session.snapshot().layout, id, date, 7, 8));
+  session.updateLayout(pinNote(session.snapshot().layout, id, date, 9, 10));
+  await session.flush();
+  await writing;
+  const layout = await loadLayout(session.dir);
+  assert.equal(layout.notes[id].x, 9);
+  assert.equal(layout.notes["2026-12-11@abc"].captureOrder, 2);
+  assert.equal(session.snapshot().notes[0], a);
+});
+
+it("a stale editor cannot overwrite another writer, but can save a copy", async () => {
+  const session = new SpaceSession("conflict");
+  await session.open();
+  await session.write(id, "Initial");
+  await save(session.dir, id, "Changed elsewhere");
+  await assert.rejects(session.write(id, "Local edit"));
+  await session.write("2026-12-10@def", "Local edit");
+  await session.flush();
+  assert.deepEqual(await load(session.dir), { [id]: "Changed elsewhere", "2026-12-10@def": "Local edit" });
+});
+
+it("external pin changes block stale layout writes and erase without blocking Markdown", async () => {
+  const session = new SpaceSession("pin-conflict");
+  await session.open();
+  await session.write(id, "Initial");
+  await session.flush();
+  const { layout, raw } = await loadLayoutSnapshot(session.dir);
+  await saveLayout(session.dir, pinNote(layout, id, date, 10, 10), raw);
+  session.updateLayout(pinNote(layout, id, date, 50, 50));
+  await assert.rejects(session.flush());
+  await session.write(id, "Revised");
+  await assert.rejects(session.erase());
+  assert.equal((await loadLayout(session.dir)).notes[id].x, 10);
+  assert.equal((await load(session.dir))[id], "Revised");
+});
+
+it("cancels a discarded Space load before it can create capture metadata", async () => {
+  const session = new SpaceSession("aborted");
+  await save(session.dir, id, "Existing");
+  const controller = new AbortController();
+  const opening = session.open(controller.signal);
+  controller.abort();
+  await opening;
+  assert.equal(session.snapshot().ready, false);
+  assert.equal((await loadLayoutSnapshot(session.dir)).raw, null);
+});
