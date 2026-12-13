@@ -43,7 +43,7 @@ test("Pages renders on a phone even when only the HTML response arrives", async 
         .map(animation => animation.animationName).filter(Boolean));
       if (mode === "animated") assert.ok(animations.includes("orbit"));
       else assert.deepEqual(animations, []);
-      assert.ok(await page.locator(".creek .pinned").isVisible());
+      assert.ok(await page.locator(".diary .pinned").isVisible());
       if (mode === "animated") {
         // Finish the introductory animations without waiting through their delays.
         await scene.evaluate(el => {
@@ -52,11 +52,22 @@ test("Pages renders on a phone even when only the HTML response arrives", async 
           }
         });
       }
-      assert.equal(await page.locator(".note").evaluateAll(notes => notes.filter(note => {
-        const rect = note.getBoundingClientRect();
-        const style = getComputedStyle(note);
-        return style.visibility === "visible" && style.opacity === "1" && rect.left >= 0 && rect.right <= innerWidth;
-      }).length), 5);
+      assert.equal(await scene.locator(".pinned").count(), 2);
+      assert.equal(await scene.locator(".thread").count(), 4);
+      const visible = await scene.locator(".note").evaluateAll(notes => notes
+        .filter(note => {
+          const style = getComputedStyle(note);
+          return style.visibility === "visible" && style.opacity === "1";
+        })
+        .map(note => note.getBoundingClientRect().toJSON()));
+      assert.equal(visible.length, 6);
+      for (const [index, card] of visible.entries()) {
+        assert.ok(card.left >= 0 && card.right <= page.viewportSize().width);
+        for (const other of visible.slice(0, index)) {
+          assert.ok(card.left >= other.right || card.right <= other.left ||
+            card.top >= other.bottom || card.bottom <= other.top, "Notes must stay separate");
+        }
+      }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       assert.deepEqual(errors, []);
     });
