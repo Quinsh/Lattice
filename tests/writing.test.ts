@@ -20,6 +20,16 @@ it("continues lists, nesting, numbered checklists and quoted items without inher
   }
 });
 
+it("continues a list after a byte order mark and retains it on an empty first item", () => {
+  for (const left of ["\uFEFF- [x] Read", "\uFEFF# 選択\n\n- [x] Read"]) {
+    assert.equal(apply(left, listReturn(left, left.length, left.length)), left + "\n- [ ] ");
+  }
+  const empty = "\uFEFF- ";
+  const edit = listReturn(empty, empty.length, empty.length);
+  assert.equal(apply(empty, edit), "\uFEFF");
+  assert.deepEqual(edit?.selection, [1, 1]);
+});
+
 it("leaves ordinary Enter, selection, code examples and long source to the native editor", () => {
   for (const left of ["line", "----", "\n", "999999999. End", "    - example",
     "```md\n- [ ] fenced", "~~~\n1. fenced", ">".repeat(300) + " - a", "x".repeat(150000) + "\n\n- end"]) {

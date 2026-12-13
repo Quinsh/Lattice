@@ -33,16 +33,19 @@ function actualItem(source: string, offset: number) {
 /** Continue a real list item only at its end. A second Return ends the list. */
 export function listReturn(value: string, start: number, end: number): TextEdit | undefined {
   if (start !== end || (start < value.length && value[start] !== "\n")) return;
-  const lineStart = start ? value.lastIndexOf("\n", start - 1) + 1 : 0;
+  // The Markdown parser ignores a leading byte order mark. Keep the
+  // editor's offsets in the original value, even for an empty first item.
+  const bom = value.startsWith("\uFEFF") ? 1 : 0;
+  const lineStart = Math.max(bom, start ? value.lastIndexOf("\n", start - 1) + 1 : 0);
   const line = value.slice(lineStart, start);
   const match = /^((?: {0,3}>[ \t]?)*)([ \t]*)([-+*]|(\d{1,9})[.)])([ \t]+)(?:\[[ xX]\]([ \t]+|$))?(.*)$/.exec(line);
   if (!match) return;
   const [, quote, indent, marker, number, gap, checkbox, body] = match;
   const itemStart = lineStart + quote.length + indent.length;
-  if (!actualItem(value.slice(0, start) + (body.trim() ? "" : "item"), itemStart)) return;
+  if (!actualItem(value.slice(bom, start) + (body.trim() ? "" : "item"), itemStart - bom)) return;
   if (!body.trim()) {
     // Preserve prior lines and the quote. Only remove this empty marker.
-    const insert = quote || (lineStart ? "\n" : "");
+    const insert = quote || (lineStart > bom ? "\n" : "");
     const cursor = lineStart + insert.length;
     return { from: lineStart, to: start, insert, selection: [cursor, cursor] };
   }
