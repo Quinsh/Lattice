@@ -1,4 +1,5 @@
 import { createContextIndex, type ContextAttractionResult } from "./contextScorer.ts";
+import type { WikilinkIndex } from "./wikilinks.ts";
 import { EMBEDDING_DIMENSION } from "./embedder.ts";
 import type { EmbeddingIndex } from "./embeddingIndex.ts";
 import type {
@@ -80,6 +81,7 @@ function pairScorer(
   enableContext: boolean,
   scope?: readonly AtomicNote[],
   prior?: GraphMemo["facts"],
+  links?: WikilinkIndex,
 ) {
   const vectors = notes.map((note) => index.entries.get(note.id)!.vector);
   const squared = vectors.map(squaredNorm);
@@ -91,7 +93,7 @@ function pairScorer(
     const ids = new Set(notes.map(n => n.id));
     contextNotes = [...notes, ...scope.filter(n => !ids.has(n.id))];
   }
-  const context = enableContext ? createContextIndex(contextNotes, prior) : undefined;
+  const context = enableContext ? createContextIndex(contextNotes, prior, links) : undefined;
 
   // Precompute both norms once per note. Keep double precision, including
   // accumulation order, so sub-decimal differences still choose the same pin.
@@ -321,11 +323,12 @@ export async function scoreGraph(
   index: EmbeddingIndex,
   threshold: number,
   config: SemanticEngineConfig,
-  { includePins, signal, previous, scope }: {
+  { includePins, signal, previous, scope, links }: {
     includePins: boolean;
     signal?: AbortSignal;
     previous?: GraphMemo;
     scope?: readonly AtomicNote[];
+    links?: WikilinkIndex;
   },
 ): Promise<{ edges: SemanticEdge[]; pinCandidates: PinCandidates; memo?: GraphMemo }> {
   const n = notes.length;
@@ -339,7 +342,7 @@ export async function scoreGraph(
   // scoring inputs stable, including for later live pin lookups.
   if (remember) notes = notes.map(note => ({ ...note }));
   const { score, vectors, context } = pairScorer(
-    notes, index, threshold, config.enableContextRules, scope, previous?.facts,
+    notes, index, threshold, config.enableContextRules, scope, previous?.facts, links,
   );
   const reuseKey = context?.reuseKey ?? "";
   const reuse = remember && previous?.reuseKey === reuseKey && previous.threshold === threshold &&

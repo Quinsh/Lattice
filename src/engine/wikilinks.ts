@@ -84,14 +84,11 @@ function register(index: Lookup, value: string, note: AtomicNote) {
   else if (index.get(key)?.id !== note.id) index.set(key, null);
 }
 
-/** One resolver for graph evidence, navigation and backlinks within one Space. */
-export function createWikilinkIndex(notes: readonly AtomicNote[]) {
+function destinations(notes: readonly AtomicNote[]) {
   const ids: Lookup = new Map();
   const titles: Lookup = new Map();
   const fullText: Lookup = new Map();
   const prefixes: Lookup = new Map();
-  const incoming = new Map<string, AtomicNote[]>();
-  const outgoing = new Map<string, Map<string, { note: AtomicNote; target: string }>>();
 
   for (const note of notes) {
     register(ids, note.id, note);
@@ -100,11 +97,7 @@ export function createWikilinkIndex(notes: readonly AtomicNote[]) {
     if (note.text !== firstLine) register(fullText, clean(note.text), note);
   }
 
-  function resolve(target: string): AtomicNote | undefined {
-    const key = normalize(target);
-    if (ids.has(key)) return ids.get(key) ?? undefined;
-    if (titles.has(key)) return titles.get(key) ?? undefined;
-    if (fullText.has(key)) return fullText.get(key) ?? undefined;
+  function shorthand(key: string) {
     // Keep unambiguous shorthand used by older notes. [[Cat]] cannot force
     // links to “Category” or “Catch”, nor to two different “Cat …” notes.
     if (key.length < 3) return;
@@ -123,9 +116,52 @@ export function createWikilinkIndex(notes: readonly AtomicNote[]) {
     return prefixes.get(key) ?? undefined;
   }
 
+  function find(key: string): AtomicNote | undefined {
+    if (ids.has(key)) return ids.get(key) ?? undefined;
+    if (titles.has(key)) return titles.get(key) ?? undefined;
+    if (fullText.has(key)) return fullText.get(key) ?? undefined;
+    return shorthand(key);
+  }
+
+  // Renaming the selected title must not hand its link to a sibling
+  // that could also claim the old wording as a body or word prefix.
+  function stableTitle(value: string, id: string) {
+    const key = normalize(value);
+    return find(key)?.id === id && (!fullText.has(key) || fullText.get(key)?.id === id) &&
+      (key.length < 3 || shorthand(key)?.id === id);
+  }
+
+  return { find, stableTitle, titles };
+}
+
+export type WikilinkIndex = ReturnType<typeof createWikilinkIndex>;
+
+/** Archived names still take part in disambiguation, but only active notes
+ * can be destinations, backlink sources or graph endpoints. */
+export function createWikilinkIndex(notes: readonly AtomicNote[], archived: readonly AtomicNote[] = []) {
+  // A Space with no wikilinks should not need to scan its archive on save.
+  let visible = archived.length ? undefined : destinations(notes);
+  let combined = visible;
+  const activeOnly = () => visible ??= destinations(notes);
+  const all = () => combined ??= destinations([...notes, ...archived]);
+  const hidden = new Set(archived.map(n => n.id));
+  const active = (note?: AtomicNote | null) => note && !hidden.has(note.id) ? note : undefined;
+  const incoming = new Map<string, AtomicNote[]>();
+  const outgoing = new Map<string, Map<string, { note: AtomicNote; target: string }>>();
+  const suppressed = new Map<string, string[]>();
   for (const note of notes) {
     for (const { target } of parseWikilinks(note.markdown ?? note.text)) {
-      const destination = resolve(target);
+      const key = normalize(target);
+      const destination = active(all().find(key));
+      if (!destination && archived.length) {
+        // Existing saved layouts used active-only lookup. Invalidate only
+        // layouts where that rule actually contributed a spurious edge.
+        const prior = activeOnly().find(key);
+        if (prior && prior.id !== note.id) {
+          const pair = [note.id, prior.id].sort();
+          suppressed.set(JSON.stringify(pair), pair);
+        }
+      }
       if (!destination || destination.id === note.id) continue;
       const links = outgoing.get(note.id) ?? new Map();
       if (links.has(destination.id)) continue;
@@ -137,11 +173,17 @@ export function createWikilinkIndex(notes: readonly AtomicNote[]) {
     }
   }
 
+  const removed = [...suppressed.values()].filter(([a, b]) => !outgoing.get(a)?.has(b) && !outgoing.get(b)?.has(a));
   return {
-    resolve,
-    // A title lookup must never use ID, body or prefix matches. Two notes
-    // with the same title deliberately have no single navigation target.
-    title: (value: string) => titles.get(normalize(value)) ?? undefined,
+    resolve: (target: string) => active(all().find(normalize(target))),
+    stableTitle: (value: string, id: string) => !hidden.has(id) && all().stableTitle(value, id),
+    isArchived: (target: string) => {
+      const note = all().find(normalize(target));
+      return !!note && hidden.has(note.id);
+    },
+    layoutKey: removed.length ? removed.sort() : undefined,
+    // Search still prioritizes a unique visible title, without ID or prefix matches.
+    title: (value: string) => activeOnly().titles.get(normalize(value)) ?? undefined,
     incoming: (id: string): readonly AtomicNote[] => incoming.get(id) ?? [],
     outgoing: (id: string): readonly AtomicNote[] =>
       Array.from(outgoing.get(id)?.values() ?? [], (link) => link.note),

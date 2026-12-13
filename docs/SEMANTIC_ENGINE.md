@@ -84,14 +84,14 @@ Single English capitalized words need at least one standalone or independent mid
 
 ### Link resolution
 
-The Markdown walker ignores ordinary link nodes, code, escaped openers and pathological inputs that require plain-text fallback. It resolves the target against the active Space in this order.
+The Markdown walker ignores ordinary link nodes, code, escaped openers and pathological inputs that require plain-text fallback. It resolves the target within the Space in this order. Archived names and IDs participate in disambiguation. Only active notes can be link destinations, sources of backlinks or graph endpoints.
 
 1. An exact normalized ID.
 2. A unique cleaned first line, including a plain Markdown heading.
 3. Unique full text.
 4. A unique title prefix of at least three characters ending at a word boundary.
 
-For example, `[[Car]]` cannot force an edge to “Cargo”. Two notes titled “Car” leave the target ambiguous. The editor can insert the exact ID with an alias in that case. Cards, excerpts and backlinks display the alias. Source Markdown and the flattened text used for embedding retain the target. Repeated links to the same destination become one outgoing reference, and self-links add no graph edge.
+For example, `[[Car]]` cannot force an edge to “Cargo”. Two notes titled “Car” leave the target ambiguous. The editor inserts the exact ID with an alias in that case, and when a similarly named sibling could claim the title after a rename. With “Budget” archived, a handwritten `[[Budget]]` cannot silently switch to “Budget cuts”. The reader, graph and Auto place share this index. Archived targets appear as text with an explanatory tooltip. A legacy title link does not guarantee identity across arbitrary future renames or external file deletion. Use an ID and alias to keep the target stable. Cards, excerpts and backlinks display the alias. Source Markdown and the flattened text used for embedding retain the target. Repeated links to the same destination become one outgoing reference, and self-links add no graph edge.
 
 ### Sparse edges and exact pin scores
 
@@ -142,7 +142,7 @@ Back up both Markdown and layout. Layout version 1 preserves capture order, pin 
 
 The derived cache retains file version 1 and records `modelRevision`, dimension 384 and per-note `contentHash`, optional `contextHash`, vector, optional automatic position and timestamp. The input hash has a recipe prefix (`3-`) and a 64-bit FNV-1a hash of normalized model text. App builds include the first 96 bits of a SHA-256 fingerprint over the actual model asset names and digests between those fields. This invalidates stale vectors when local weights or tokenizers change. Standalone engines without a build fingerprint use the specified model revision. Previous recipes are recomputed once to avoid trusting mixed models or browser-cached weights. A separate fingerprint of full source and any distinct reference prose catches changes to links or formatting beyond the model window. Unchanged inputs can retain their vectors.
 
-The loader rejects malformed rows, wrong dimensions, nonfinite components and invalid norms. Finite automatic positions may survive model changes and explicit rebuilds. The optional `settledLayout` fingerprint records the settlement recipe, model revision, threshold, context setting, nomination cap, input hashes, capture order, node spacing and authored pins at the last measured settlement. An interrupted model change, unfinished settlement or external pin change can invalidate it. These fingerprints detect stale entries. They provide no cryptographic integrity guarantee.
+The loader rejects malformed rows, wrong dimensions, nonfinite components and invalid norms. Finite automatic positions may survive model changes and explicit rebuilds. The optional `settledLayout` fingerprint records the settlement recipe, model revision, threshold, context setting, nomination cap, input hashes, capture order, node spacing, authored pins and any formerly active-only links suppressed due to the archive at the last measured settlement. An interrupted model change, unfinished settlement or external pin change can invalidate it. These fingerprints detect stale entries. They provide no cryptographic integrity guarantee.
 
 Cache writes use a change counter and snapshots. The internal `snapshotCache()` shares immutable vector arrays while copying mutable entry fields. Callers that need to mutate or test an independent copy use `exportCache()`. Unchanged warm starts can skip a disk rewrite. Failed cache persistence leaves authored data accessible. [Cache updates](../src/cacheQueue.ts) are serialized by folder within a window. Only the latest pending complete snapshot is retained. The app gives a native cache read 1.8 seconds before rebuilding. A switch or close waits up to 750 ms for outstanding cache updates. Authored writes have no such timeout.
 

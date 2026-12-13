@@ -1,4 +1,4 @@
-import { createWikilinkIndex } from "./wikilinks.ts";
+import { createWikilinkIndex, type WikilinkIndex } from "./wikilinks.ts";
 import type { AtomicNote, LinkEvidence } from "./types.ts";
 
 export interface ContextAttractionResult {
@@ -401,7 +401,7 @@ function match(
 
 /** Reuse only text-derived facts. Targets, counts and capture orders can
  * change independently of the prose and always come from this snapshot. */
-export function createContextIndex(notes: readonly AtomicNote[], prior?: readonly Description[]) {
+export function createContextIndex(notes: readonly AtomicNote[], prior?: readonly Description[], spaceLinks?: WikilinkIndex) {
   const facts = notes.map((note, i) => {
     const text = noteRawText(note);
     const previous = prior?.[i];
@@ -409,7 +409,7 @@ export function createContextIndex(notes: readonly AtomicNote[], prior?: readonl
       ? previous : describe(text, note.previewText, note.contextText);
   });
   const links = notes.some((n) => (n.markdown ?? n.text).includes("[["))
-    ? createWikilinkIndex(notes) : undefined;
+    ? spaceLinks ?? createWikilinkIndex(notes) : undefined;
   const outreachCount = facts.filter((f) => f.role === "outreach").length;
   const tagCounts = new Map<string, number>();
   for (const { tags } of facts) {
@@ -464,8 +464,8 @@ export function createContextIndex(notes: readonly AtomicNote[], prior?: readonl
     const indices = new Map(notes.map((note, i) => [note.id, i]));
     notes.forEach(({ id }, i) => {
       for (const target of links.outgoing(id)) {
-        const j = indices.get(target.id)!;
-        if (i < j || !links.reference(target.id, id)) explicit.push([Math.min(i, j), Math.max(i, j)]);
+        const j = indices.get(target.id);
+        if (j !== undefined && (i < j || !links.reference(target.id, id))) explicit.push([Math.min(i, j), Math.max(i, j)]);
       }
     });
   }

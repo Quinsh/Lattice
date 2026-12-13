@@ -2,12 +2,12 @@ import { Component, createContext, memo, useContext, type RefObject } from "reac
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowUpRight, ImageOff } from "lucide-react";
-import type { createWikilinkIndex } from "./engine/wikilinks";
+import type { WikilinkIndex } from "./engine/wikilinks";
 import { needsPlainText } from "./markdownSafety";
 import { enhancePreview, externalDestination, previewWikilinks } from "./editorMarkdown";
 
 type Actions = {
-  links: ReturnType<typeof createWikilinkIndex>;
+  links: WikilinkIndex;
   noteId: string;
   saving: boolean;
   toggle: (at: number) => void;
@@ -37,6 +37,7 @@ const components: Components = {
     const { links, noteId, follow, saving } = useContext(ActionsContext)!;
     const target = String(node?.properties["data-target"]);
     const note = links.resolve(target);
+    if (!note && links.isArchived(target)) return <span title="Linked note is archived">{children}</span>;
     if (!note || note.id === noteId) {
       return <span title={note ? "This note" : "No unique match in this Space"}>
         {String(node?.properties["data-original"])}

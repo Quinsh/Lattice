@@ -635,6 +635,48 @@ it("completes explicit local links, handles duplicate titles and keeps Escape an
   await page.getByRole("option").locator("mark").filter({hasText:"2026-12-01@2"}).waitFor();
 });
 
+it("does not send a completed or legacy link to a sibling after archive, reload or restore", async t => {
+  const legacy = "2026-12-01@3";
+  const files = { [first]: "# Budget", [second]: "# Budget cuts", [legacy]: "# Earlier\n\n[[Budget]]" };
+  const {page, field, button, card, key, stored} = await open(t, {files, fallback:true});
+  await key("Meta+n");
+  await field.fill("# Meeting notes\n\nSee [[Budget");
+  await page.getByRole("listbox", {name:"Link to a note"}).waitFor();
+  await key("Enter");
+  assert.equal(await field.inputValue(), "# Meeting notes\n\nSee [[" + first + "|Budget]]");
+  await key("Shift+Enter");
+  await field.waitFor({state:"hidden"});
+  const saved = await stored();
+  const id = Object.keys(saved).find(key => !(key in files));
+  const backlinks = page.locator(".paper-backlinks button");
+  const explicit = page.locator(".threads > g > line:not(.king-thread)");
+  await card(id).click();
+  await page.locator(".paper-text .paper-link").click();
+  await page.getByRole("heading", {name:"Budget", exact:true}).waitFor();
+  assert.deepEqual((await backlinks.allTextContents()).sort(), ["Earlier", "Meeting notes"]);
+  await button("Archive note").click();
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].archivedAt, first);
+  for (const source of [id, legacy]) {
+    if (source === legacy) await page.reload();
+    await card(source).click();
+    assert.equal(await page.locator(".paper-text .paper-link").count(), 0);
+    assert.equal(await page.locator(".paper-text span[title='Linked note is archived']").textContent(), "Budget");
+    assert.equal(await explicit.count(), 0);
+    await key("Escape");
+  }
+  await card(second).click();
+  assert.equal(await backlinks.count(), 0);
+  await key("Escape");
+  await button("Workspace options").click();
+  await button("Archived notes (1)").click();
+  await button("Restore").click();
+  await card(id).click();
+  await explicit.waitFor({state:"attached"});
+  await page.locator(".paper-text .paper-link").click();
+  assert.deepEqual((await backlinks.allTextContents()).sort(), ["Earlier", "Meeting notes"]);
+  assert.deepEqual(await stored(), saved);
+});
+
 it("inserts title links by click as a single undoable edit and skips code", async t => {
   const {page, key, field} = await open(t,{files:sample, fallback:true});
   await key("Meta+n");

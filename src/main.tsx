@@ -18,7 +18,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import SpaceMapView, { type MapControls } from "./SpaceMap";
 import SpaceSearch, { type SearchFocus } from "./SpaceSearch";
-import { createWikilinkIndex } from "./engine/wikilinks";
 import { SpaceSession, message } from "./spaceSession";
 import { useSpaceIndex } from "./useSpaceIndex";
 import { createSpace, listSpaces, type Space } from "./spaces";
@@ -241,7 +240,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   const undoButton = useRef<HTMLButtonElement>(null);
   const status = feedback?.placement && !placementCurrent(layout, feedback.placement) ? undefined : feedback;
   const activeNote = all.find((n) => n.id === selected);
-  const links = useMemo(() => createWikilinkIndex(all), [all]);
+  const links = index.links;
 
   const { ready, draftCount, reviewDraft, keptDraft } = useDraftRecovery({
     session, loaded, afterErase, pop, switching, eraseStarted,

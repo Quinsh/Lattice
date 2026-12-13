@@ -1,6 +1,7 @@
 import { cardText, estimateCardDimensions } from "../cards.ts";
 import { usableCoordinate } from "./coordinates.ts";
 import { scoreGraph, type GraphMemo } from "./graphScorer.ts";
+import type { WikilinkIndex } from "./wikilinks.ts";
 import {
   cosineSimilarity,
   EMBEDDING_DIMENSION,
@@ -160,6 +161,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
   private pendingCount = 0;
   private indexedNotes: readonly AtomicNote[] = [];
+  private indexedLinks?: WikilinkIndex;
   private incomplete?: IncompleteIndex;
   private graphMemo?: GraphMemo;
   private pinWinners?: PinWinners;
@@ -196,6 +198,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     this.graphMemo = undefined;
     this.pinWinners = undefined;
     this.indexedNotes = [];
+    this.indexedLinks = undefined;
     this.index = readIndex(cache, this.embedder.activeModelRevision);
   }
 
@@ -269,8 +272,9 @@ export class LatticeSemanticEngine implements SemanticEngine {
     notes: AtomicNote[],
     layout?: WorkspaceLayoutFile,
     signal?: AbortSignal,
+    links?: WikilinkIndex,
   ): Promise<SemanticGraphResult> {
-    return this.processWithOptions(notes, layout, undefined, undefined, signal);
+    return this.processWithOptions(notes, layout, undefined, undefined, signal, links);
   }
 
   // Return synchronously on a miss. The caller can present this exact graph
@@ -279,11 +283,12 @@ export class LatticeSemanticEngine implements SemanticEngine {
     notes: AtomicNote[],
     layout?: WorkspaceLayoutFile,
     signal?: AbortSignal,
+    links?: WikilinkIndex,
   ): Promise<SemanticGraphResult> | undefined {
     const requested = isLocalModel(this.config.modelId) ? LOCAL_REVISION : this.config.modelId;
     const restored = restoreIndex(notes, this.index, requested);
     if (!restored) return;
-    return this.processWithOptions(notes, layout, undefined, undefined, signal, restored);
+    return this.processWithOptions(notes, layout, undefined, undefined, signal, links, restored);
   }
 
   async onNoteAdded(
@@ -322,7 +327,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     }
   }
 
-  private layoutSignature(layout?: WorkspaceLayoutFile): string {
+  private layoutSignature(layout?: WorkspaceLayoutFile, links?: WikilinkIndex): string {
     const rows = [...this.index.entries.keys()].sort().map((id) => {
       const rec = layout?.notes[id];
       const { contentHash, contextHash } = this.index.entries.get(id)!;
@@ -336,6 +341,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       3, this.index.revision, this.getThreshold(this.index.revision),
       this.config.enableContextRules, this.config.maxNominationsPerNote,
       this.spacing.nodeDistance, rows,
+      ...(this.config.enableContextRules && links?.layoutKey ? [links.layoutKey] : []),
     ]));
   }
 
@@ -350,7 +356,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       }
     }
     if (this.config.deferLayout && layout) {
-      const settled = this.layoutSignature(layout);
+      const settled = this.layoutSignature(layout, this.indexedLinks);
       if (this.index.settledLayout !== settled) {
         this.index.settledLayout = settled;
         changed = true;
@@ -364,9 +370,10 @@ export class LatticeSemanticEngine implements SemanticEngine {
     // Only the visible pins nominate one another. Title ambiguity, contacts and
     // tag frequencies must still describe the complete, currently indexed Space.
     const scope = this.indexedNotes;
+    const links = this.indexedLinks;
     const { index } = await stageIndex(kingNotes, this.index, this.embedder);
     const graph = await scoreGraph(
-      kingNotes, index, this.getThreshold(index.revision), this.config, { includePins: false, scope },
+      kingNotes, index, this.getThreshold(index.revision), this.config, { includePins: false, scope, links },
     );
     return graph.edges;
   }
@@ -377,8 +384,9 @@ export class LatticeSemanticEngine implements SemanticEngine {
     signal?: AbortSignal,
     // Only retries of the same explicit rebuild share a token.
     request = Symbol(),
+    links?: WikilinkIndex,
   ): Promise<SemanticGraphResult> {
-    return this.processWithOptions(notes, layout, undefined, request, signal);
+    return this.processWithOptions(notes, layout, undefined, request, signal, links);
   }
 
   private async processWithOptions(
@@ -387,11 +395,12 @@ export class LatticeSemanticEngine implements SemanticEngine {
     activeIdsHint?: Set<string>,
     rebuild?: symbol,
     signal?: AbortSignal,
+    links?: WikilinkIndex,
     restored?: ReturnType<typeof restoreIndex>,
   ): Promise<SemanticGraphResult> {
     const generation = ++this.generation;
     const priorSettled = this.config.deferLayout && this.index.settledLayout !== undefined &&
-      this.index.settledLayout === this.layoutSignature(layout);
+      this.index.settledLayout === this.layoutSignature(layout, links);
     if (!restored) this.pendingCount += notes.length;
     const { index, edited, removed } = restored ?? await stageIndex(
       notes, this.index, this.embedder, rebuild, signal, {
@@ -424,7 +433,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     // Each engine instance owns exactly one Space, regardless of capture dates.
     const { edges, pinCandidates, memo } = await scoreGraph(
       workingNotes, index, this.getThreshold(index.revision), this.config,
-      { includePins: true, signal, previous: this.graphMemo },
+      { includePins: true, signal, previous: this.graphMemo, links },
     );
     signal?.throwIfAborted();
 
@@ -544,6 +553,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       this.graphMemo = memo;
       this.pinWinners = gravity?.winners;
       this.indexedNotes = workingNotes;
+      this.indexedLinks = links;
       this.incomplete = undefined;
     }
     return {

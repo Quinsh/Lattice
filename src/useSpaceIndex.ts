@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LatticeSemanticEngine, type AtomicNote, type Point, type SemanticGraphResult } from "./engine/semanticEngine";
 import { WebWorkerEmbedder } from "./engine/embedder";
+import { createWikilinkIndex } from "./engine/wikilinks";
 import { BACKGROUND_LAYOUT_SIZE } from "./engine/settleLayout";
 import { clearSemanticCache, loadSemanticCache, saveSemanticCache } from "./layoutStore";
 import { type SpaceSession, message } from "./spaceSession";
@@ -15,7 +16,8 @@ const emptyGraph: Graph = { nodes: [], edges: [], clusters: [] };
 // inference worker is shared, so switching Spaces never mixes note indexes.
 export function useSpaceIndex(session: SpaceSession) {
   const { dir } = session;
-  const { active: notes, layout, ready } = session.snapshot();
+  const { active: notes, archived, layout, ready } = session.snapshot();
+  const links = useMemo(() => createWikilinkIndex(notes, archived), [notes, archived]);
   const [engine] = useState(() => new LatticeSemanticEngine({ modelId, deferLayout: true }, null, worker));
   const [result, setResult] = useState<{ graph: Graph; notes: AtomicNote[]; warming?: boolean }>();
   const [progress, setProgress] = useState("");
@@ -117,7 +119,7 @@ export function useSpaceIndex(session: SpaceSession) {
       // ready. Search remains literal during warm-up. Failed startup restages
       // the entire index on the fallback, never mixing vector spaces.
       const restore = opening && !rebuild && notes.length
-        ? engine.restoreNotes(notes, latest, signal) : undefined;
+        ? engine.restoreNotes(notes, latest, signal, links) : undefined;
       let graph: Graph;
       if (restore) {
         const started = worker.ensureInitialized();
@@ -126,11 +128,11 @@ export function useSpaceIndex(session: SpaceSession) {
         setResult({ graph, notes, warming: true });
         const neural = await started;
         if (stale()) return;
-        if (!neural) graph = await engine.processNotes(notes, session.snapshot().layout, signal);
+        if (!neural) graph = await engine.processNotes(notes, session.snapshot().layout, signal, links);
       } else {
         graph = !notes.length ? emptyGraph : rebuild
-          ? await engine.rebuildCache(notes, latest, signal, rebuild)
-          : await engine.processNotes(notes, latest, signal);
+          ? await engine.rebuildCache(notes, latest, signal, rebuild, links)
+          : await engine.processNotes(notes, latest, signal, links);
       }
       if (stale()) return;
       requestedRebuild.current = undefined;
@@ -155,7 +157,7 @@ export function useSpaceIndex(session: SpaceSession) {
       controller.abort();
       engine.onProgress = undefined;
     };
-  }, [ready, notes, revision, session, dir, engine, scheduleCache]);
+  }, [ready, notes, links, revision, session, dir, engine, scheduleCache]);
 
   // Let the first graph hydrate a saved Space. Once open, never make a save
   // wait on inference to change the cards, task filters or active membership.
@@ -177,7 +179,10 @@ export function useSpaceIndex(session: SpaceSession) {
           captureOrder: layout.notes[note.id]?.captureOrder, embeddingPending: true,
         };
       });
-      edges = edges.filter(e => current.has(e.source) && current.has(e.target));
+      // A third note can make an old link ambiguous while both endpoints
+      // remain unchanged. Drop stale explicit threads during inference too.
+      edges = edges.filter(e => current.has(e.source) && current.has(e.target) &&
+        (e.evidence?.kind !== "wikilink" || links.reference(e.source, e.target) || links.reference(e.target, e.source)));
     }
     // An earlier index job may finish after a drag or unpin. Read final pin
     // state from the authored layout, never from an asynchronous result.
@@ -189,7 +194,7 @@ export function useSpaceIndex(session: SpaceSession) {
         return note.pinned ? { ...note, pinned: false } : note;
       }),
     };
-  }, [source, layout, pending]);
+  }, [source, layout, pending, links]);
 
   const settled = useCallback((positions: Record<string, Point>) => {
     if (suspended.current || error || result?.notes !== session.snapshot().active) return;
@@ -222,5 +227,5 @@ export function useSpaceIndex(session: SpaceSession) {
 
   const warming = result?.notes === notes && !!result.warming;
   const indexing = ready && (result?.notes !== notes || rebuilding || warming);
-  return { graph, engine, settled, flushCache, indexing, progress, warming, rebuilding, rebuild, error, cacheError, erase };
+  return { graph, links, engine, settled, flushCache, indexing, progress, warming, rebuilding, rebuild, error, cacheError, erase };
 }

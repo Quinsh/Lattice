@@ -1,8 +1,8 @@
-import { parseWikilinks, type createWikilinkIndex } from "./engine/wikilinks.ts";
+import { parseWikilinks, type WikilinkIndex } from "./engine/wikilinks.ts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
 import type { TextEdit } from "./writing.ts";
 
-export type LinkIndex = ReturnType<typeof createWikilinkIndex>;
+export type LinkIndex = WikilinkIndex;
 export type LinkRange = { from: number; to: number; caret: number; query: string };
 
 function openAt(probe: string, from: number) {
@@ -67,7 +67,7 @@ export function completeLink(range: LinkRange, choice: LinkChoice, links: LinkIn
   const { title, id } = choice;
   // Prefer human-readable Markdown. If titles collide, target the unique
   // document ID so the resulting link can never pick a different sibling.
-  const simple = title.length <= 96 && links.resolve(title)?.id === id &&
+  const simple = title.length <= 96 && links.stableTitle(title, id) &&
     parseWikilinks("[[" + title + "]]")[0]?.target === title;
   const alias = Array.from(title.slice(0, 144)).slice(0, 72).join("").replace(/[\[\]|*_~`<>\\]/g, "").trim();
   const target = simple ? title : id + (alias ? "|" + alias : "");
