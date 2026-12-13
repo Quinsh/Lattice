@@ -842,3 +842,45 @@ for(const gate of ["read_semantic_cache","read_space"]) it("isolates the last se
   assert.deepEqual(await page.evaluate(()=>Object.values(host.folders["/temp/other"].files)),["Other Space","Pending in Other"]);
   assert.equal(await page.locator(".glassnote").count(),1);
 });
+
+it("keeps Space creation unavailable during stalled or failed discovery and retries in place", async t => {
+  const { page, button, capture, release } = await open(t);
+  await capture.waitFor();
+  await page.evaluate(() => host.hold("list_spaces"));
+  await page.locator(".space-picker").click();
+  const name = page.getByRole("textbox", { name: "New Space name" });
+  await name.fill("Seminar");
+  await page.getByText("Loading Spaces…").waitFor();
+  assert.ok(await button("Create").isDisabled());
+  await name.press("Enter");
+  assert.equal(await page.evaluate(() => host.calls.filter(cmd => cmd === "list_spaces").length), 2);
+  await page.evaluate(() => { host.failure = "list_spaces"; });
+  await release("list_spaces");
+  await page.getByText(/Read-only file system/).waitFor();
+  assert.ok(await button("Create").isDisabled());
+  await page.evaluate(() => { host.failure = null; });
+  await button("Try again").click();
+  await button("Other").waitFor();
+  assert.equal(await name.inputValue(), "Seminar");
+  await button("Create").click();
+  await page.locator(".space-picker").getByText("Seminar").waitFor();
+  assert.equal(await page.evaluate(() => host.calls.filter(cmd => cmd === "create_space").length), 1);
+});
+
+it("a stalled name check cannot keep the app inert or create a Space after timeout", async t => {
+  const { page, button, capture, release, field } = await open(t);
+  await capture.waitFor();
+  await page.locator(".space-picker").click();
+  await button("Other").waitFor();
+  await page.getByLabel("New Space name").fill("Stale");
+  await page.evaluate(() => host.hold("list_spaces"));
+  await button("Create").click();
+  await page.getByText(/check existing Space names/).waitFor({timeout:6500});
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Meta+n");
+  await field.fill("Continue here");
+  await release("list_spaces");
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await page.evaluate(() => host.calls.includes("create_space")), false);
+  assert.equal(await field.inputValue(), "Continue here");
+});

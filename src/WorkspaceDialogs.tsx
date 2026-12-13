@@ -76,18 +76,23 @@ export function SpaceDialog({ root, dir, busy, error, folder, choose, close }: {
   const [name, setName] = useState("");
   const [spaces, setSpaces] = useState<Space[]>();
   const [failure, setFailure] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const canCreate = !busy && !!spaces?.length && !!name.trim();
   // Other windows or Finder can change the list. A discovery reply belongs
   // to this picker only and must never change the active Space.
   useLayoutEffect(() => {
     if (folder || busy) return;
     let active = true;
+    setSpaces(undefined);
+    setFailure("");
+    input.current?.focus();
     listSpaces(root).then(items => {
       if (active) { setSpaces(items); setFailure(""); }
     }, error => {
       if (active) { setSpaces([]); setFailure(String(error)); }
     });
     return () => { active = false; };
-  }, [root, folder, busy]);
+  }, [root, folder, busy, attempt]);
   const composing = useRef(false);
   const backdrop = useRef(false);
   useLayoutEffect(() => {
@@ -123,18 +128,21 @@ export function SpaceDialog({ root, dir, busy, error, folder, choose, close }: {
         <>
           <form className="new-space" onSubmit={event => {
             event.preventDefault();
-            if (!composing.current && !busy && name.trim()) choose(name);
+            if (!composing.current && canCreate) choose(name);
           }}>
             <input ref={input} aria-label="New Space name" placeholder="New Space name"
               maxLength={64} value={name} disabled={busy}
               onCompositionStart={() => { composing.current = true; }}
               onCompositionEnd={() => { composing.current = false; }}
               onChange={e => setName(e.target.value)} />
-            <button disabled={busy || !name.trim()} type="submit">
+            <button disabled={!canCreate} type="submit">
               <Plus size={14} /> Create
             </button>
           </form>
-          {(error || failure) && <p role="alert">{error || failure}</p>}
+          {(error || failure) && <p role="alert">{error || failure}
+            {failure && !busy && <button onClick={() => setAttempt(n => n + 1)}>Try again</button>}
+          </p>}
+          {busy && <p role="status">Opening Space…</p>}
           {!spaces && !busy && <p role="status">Loading Spaces…</p>}
           {spaces && <SpaceRows spaces={spaces} dir={dir} busy={busy} choose={item => choose("", item)} />}
         </>

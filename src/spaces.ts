@@ -54,6 +54,23 @@ export async function listSpaces(root: string, bootstrap = false): Promise<Space
   ];
 }
 
+// Only the last read-only name check has a deadline. An actual creation
+// must settle before the picker can be dismissed or another write started.
+async function existingNames(root: string): Promise<string[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const spaces = await Promise.race([
+      listSpaces(root),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Couldn’t check existing Space names. Check the folder connection and retry.")), 4000);
+      }),
+    ]);
+    return spaces.map(s => s.name);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function createSpace(
   root: string, input: string, active?: { dir: string; opened?: string },
 ): Promise<Space> {
@@ -66,7 +83,7 @@ export async function createSpace(
   };
   if (isTauri()) {
     if (!active?.opened) throw new Error("Reopen the notes folder before creating another Space.");
-    check((await listSpaces(root)).map(s => s.name));
+    check(await existingNames(root));
     const dir = await invoke<string>("create_space", {
       dir: root, name, activeDir: active.dir, opened: active.opened,
     });
