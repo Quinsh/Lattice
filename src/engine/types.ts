@@ -21,6 +21,8 @@ export interface AtomicNote {
   id: string;
   text: string;
   previewText?: string;
+  /** Only set when reference prose differs from the displayed Markdown. Empty means no prose. */
+  contextText?: string;
   markdown?: string;
   date: string;
   isTask: boolean;

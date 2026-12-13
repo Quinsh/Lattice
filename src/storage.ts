@@ -23,9 +23,14 @@ export function day() {
   ].join("-");
 }
 export type Files = Record<string, string>;
-type AliasContext = { source: string; links: Map<number, Wikilink> };
-function multilineText(node: Nodes, aliases?: AliasContext): string {
+type TextView = {
+  aliases?: { source: string; links: Map<number, Wikilink> };
+  proseOnly?: boolean;
+};
+function multilineText(node: Nodes, view: TextView = {}): string {
   if (node.type === "break") return "\n";
+  if (view.proseOnly && (node.type === "code" || node.type === "inlineCode" || node.type === "html")) return " ";
+  const { aliases } = view;
   if (node.type === "text" && aliases) {
     const parts = linkedText(node, aliases.source, aliases.links,
       link => link?.alias ? { value: link.alias } : undefined);
@@ -38,7 +43,7 @@ function multilineText(node: Nodes, aliases?: AliasContext): string {
       const gap = previous && child.position
         ? Math.max(0, child.position.start.line - previous.end.line)
         : 0;
-      return "\n".repeat(gap) + multilineText(child, aliases);
+      return "\n".repeat(gap) + multilineText(child, view);
     })
     .join("");
 }
@@ -73,14 +78,20 @@ function documentText(markdown: string, isTask: boolean, tree: Nodes) {
   // backlink can show the same readable alias as the reader.
   if (markdown.includes("[[") && markdown.includes("|")) {
     const links = new Map(parseWikilinks(markdown, tree).filter(l => l.alias).map(l => [l.start, l]));
-    if (links.size) preview = clean(multilineText(tree, { source: markdown, links }));
+    if (links.size) preview = clean(multilineText(tree, { aliases: { source: markdown, links } }));
   }
+  // Only the reference scorer needs prose without example addresses,
+  // handles or tags. Retain the original link syntax and paragraph breaks.
+  // Most notes have neither raw HTML nor a code delimiter or indentation.
+  const prose = /[`<\t]|~~~| {4}/.test(markdown)
+    ? clean(multilineText(tree, { proseOnly: true })) : text;
   const fallback = isTask
     ? markdown.replace(/^\s*(?:[-*+]|\d+[.)])\s+\[[ \txX]\](?:\s+|$)/, "").trim()
     : markdown.trim();
   return {
     text: text.replace(/\s+/g, " ") || fallback || "Untitled note",
     previewText: preview || undefined,
+    ...(prose !== preview && { contextText: prose }),
   };
 }
 

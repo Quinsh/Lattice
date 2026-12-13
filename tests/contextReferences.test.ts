@@ -1,6 +1,7 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { computeContextAttraction, createContextIndex } from "../src/engine/contextScorer.ts";
+import { computeContextAttraction, createContextIndex, isBareContactNote } from "../src/engine/contextScorer.ts";
+import { rankByRelevance } from "../src/engine/lexicalSearch.ts";
 import { parse } from "../src/storage.ts";
 
 function context(first: string, second: string) {
@@ -45,4 +46,64 @@ it("updates reused facts for a paragraph break even when flattened content is id
   assert.equal(after.pair(0,1).score,0);
   assert.equal(after.facts[1],before.facts[1]);
   assert.deepEqual(after.pair(0,1),createContextIndex(next).pair(0,1));
+});
+
+it("keeps paragraph boundaries for inference even when a visible alias replaces the target", () => {
+  const first = "# Errands\n\n[[Atlas|map]]\n\nReserve a seat";
+  const second = "- [ ] Clean the house\n- [ ] Reserve a parking spot";
+  assert.equal(context(first, second).score, 0);
+  assert.equal(context(first, "Atlas").evidence?.kind, "wikilink");
+  assert.equal(context(first, "A call from Atlas").score, 0);
+  assert.equal(context(first, "A call from Map").score, 0);
+});
+
+it("keeps code searchable without inferring contacts, addresses, names or tags from examples", () => {
+  for (const [markdown, query] of [
+    ["`help@example.org`", "help@example.org"],
+    ["Notes\n\n~~~ts\n#sponsor\n~~~", "#sponsor"],
+    ["Notes\n\n    @admissions", "@admissions"],
+    ["Notes\n\n<!-- @admissions -->", "@admissions"],
+    ["Try `https://inventory.test/units`", "https://inventory.test/units"],
+    ["Example `Alice King`", "Alice King"],
+  ]) {
+    const notes = parse({"2026-12-13@a": markdown, "2026-12-13@b": "Oranges"});
+    assert.equal(context(markdown, query).score, 0, markdown);
+    assert.equal(isBareContactNote(notes[0]), false, markdown);
+    const result = rankByRelevance(query, notes, () => 0);
+    assert.equal(result[0].note.id, notes[0].id);
+    assert.ok(result[0].score >= .8);
+  }
+  const real = "Ask Lucy Chen about `@sample` #release";
+  assert.equal(context(real, "Meet Lucy Chen").evidence?.kind, "shared-reference");
+  assert.equal(context(real, "Ship #release").evidence?.kind, "tag");
+});
+
+it("revokes an inferred reference when the same text becomes code", () => {
+  const files = {"2026-12-13@a": "library@example.org", "2026-12-13@b": "Ask library@example.org"};
+  const first = parse(files);
+  const before = createContextIndex(first);
+  assert.equal(isBareContactNote(first[0]), true);
+  assert.equal(before.pair(0,1).evidence?.kind, "shared-reference");
+  const next = parse({...files, "2026-12-13@a": "`library@example.org`"}, first);
+  assert.equal(first[0].text, next[0].text);
+  assert.equal(first[0].previewText, next[0].previewText);
+  const after = createContextIndex(next, before.facts);
+  assert.equal(after.pair(0,1).score, 0);
+  assert.equal(after.facts[1], before.facts[1]);
+  assert.deepEqual(after.pair(0,1), createContextIndex(next).pair(0,1));
+});
+
+it("uses complete compound and accented names for matching and explanations", () => {
+  for (const person of [
+    "Jean-Pierre Castro", "Yun-Jin", "García Márquez", "D’Angelo", "Gareth O’Brien", "Park Min-Jae",
+  ]) {
+    const alternate = person.normalize("NFD").replaceAll("’", "'");
+    const result = context("Rehearsal with " + person, "A call for " + alternate);
+    assert.equal(result.evidence?.label, "Shared reference: " + person);
+  }
+  for (const [a,b] of [
+    ["Mary-Jane Parks", "Jane Parks"], ["Yi-Feng Li", "Kai-Feng Li"],
+    ["Alicia Méndez", "Alicia Ménard"], ["Elisa O’Brien", "John O’Brien"],
+    ["Park Min-Jae", "Park Min-Ho"], ["Seung-Hee Kim", "Kyung-Hee Kim"],
+  ]) assert.equal(context("Rehearsal with " + a, "A call for " + b).score, 0, a);
 });

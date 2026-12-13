@@ -356,3 +356,23 @@ it("invalidates a prior settlement after an interrupted change from MiniLM to fa
   const settled = await new LatticeSemanticEngine(options, restarted.exportCache()).processNotes(notes, layout);
   assert.ok(settled.nodes.every(n => !n.layoutChanged));
 });
+
+it("refreshes layout without re-embedding when only the reference extraction changes", async t => {
+  const { engine, next, resolve, requests } = controlledWorker(t);
+  const original = [{ ...note("a", "@library"), markdown: "`@library`" }, note("b", "Ask @library")];
+  const layout = { version: 1 as const, nextCaptureOrder: 1, notes: {} };
+  const first = engine.processNotes(original, layout);
+  resolve(await next());
+  resolve(await next());
+  await first;
+  engine.updateAutoPositions({ a: { x: 0, y: 0 }, b: { x: 3, y: 4 } }, layout);
+  const before = engine.exportCache();
+  const changed = [{ ...original[0], contextText: "" }, original[1]];
+  assert.equal(engine.restoreNotes(changed, layout), undefined);
+  const graph = await engine.processNotes(changed, layout);
+  assert.equal(requests.length, 0);
+  assert.deepEqual(graph.nodes.map(n => n.layoutChanged), [true, false]);
+  const after = engine.exportCache();
+  assert.equal(before.entries.a.contentHash, after.entries.a.contentHash);
+  assert.notEqual(before.entries.a.contextHash, after.entries.a.contextHash);
+});

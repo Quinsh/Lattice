@@ -172,3 +172,19 @@ it("keeps the membership and winners of a yielding rebuild together during a dra
   assert.equal(drag.winners.get(notes[2].id)?.pinId, notes[0].id);
   assert.deepEqual(after, drag);
 });
+
+it("invalidates graph rows when reference prose changes independently of text similarity", async () => {
+  const { notes, index } = fixture(144);
+  const context = { ...config, enableContextRules: true };
+  notes[0] = note(0, "Walk with Mira");
+  notes[1] = note(1, "Ask Mira");
+  const before = await scoreGraph(notes, index, 1, context, { includePins: true });
+  assert.equal(before.edges[0]?.evidence?.kind, "shared-reference");
+  notes[0] = { ...notes[0], contextText: "Walk with" };
+  const next = await scoreGraph(notes, index, 1, context, { includePins: true, previous: before.memo });
+  const fresh = await scoreGraph(notes, index, 1, context, { includePins: true });
+  assert.deepEqual(fresh.edges, []);
+  assert.deepEqual(next.edges, fresh.edges);
+  assert.deepEqual(next.pinCandidates.get(notes[0].id), fresh.pinCandidates.get(notes[0].id));
+  assert.deepEqual(next.memo!.nominations, fresh.memo!.nominations);
+});

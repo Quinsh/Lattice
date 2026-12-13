@@ -30,17 +30,21 @@ function inputHash(text: string) {
 // The embedding input is deliberately short. A link, heading or line break
 // outside that input may still change measured layout or graph relationships.
 const prepared = new WeakMap<AtomicNote, {
-  id: string; source: string; plain: string; text: string; hash: string; contextHash?: string;
+  id: string; source: string; plain: string; prose?: string; text: string; hash: string; contextHash?: string;
 }>();
 
 function inputFor(note: AtomicNote) {
   const source = note.markdown ?? note.text;
   const prior = prepared.get(note);
-  if (prior && prior.id === note.id && prior.source === source && prior.plain === note.text) return prior;
+  const prose = note.contextText;
+  if (prior && prior.id === note.id && prior.source === source && prior.plain === note.text && prior.prose === prose) return prior;
   const text = prepareModelInput(note);
   const input = {
-    id: note.id, source, plain: note.text, text, hash: inputHash(text),
-    contextHash: source === text ? undefined : hashContent(source),
+    id: note.id, source, plain: note.text, prose, text, hash: inputHash(text),
+    // A new prose interpretation can change gravity without invalidating
+    // embeddings. Leave caches for unaffected notebooks alone.
+    contextHash: prose !== undefined ? hashContent(JSON.stringify([source, prose]))
+      : source === text ? undefined : hashContent(source),
   };
   prepared.set(note, input);
   return input;

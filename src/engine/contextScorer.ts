@@ -236,11 +236,11 @@ function contactRole(text: string) {
 }
 
 export function isBareContactNote(note: AtomicNote) {
-  return contactRole(noteRawText(note)) === "contact";
+  return contactRole(note.contextText ?? noteRawText(note)) === "contact";
 }
 
 export function isOutreachActionNote(note: AtomicNote) {
-  return contactRole(noteRawText(note)) === "outreach";
+  return contactRole(note.contextText ?? noteRawText(note)) === "outreach";
 }
 
 function recipientScore(outreach: AtomicNote, contact: AtomicNote, count: number) {
@@ -255,6 +255,14 @@ function recipientScore(outreach: AtomicNote, contact: AtomicNote, count: number
 }
 
 const GENERIC_ACRONYMS = new Set(["AM", "PM", "OK", "TODO", "FIXME", "TBD", "FYI", "TBA"]);
+
+// ASCII word boundaries split Méndez and O’Brien and allow two different
+// hyphenated names to match on a fragment. Match whole names in NFC.
+const NAME_PART = String.raw`(?:\p{Lu}['’])?\p{Lu}\p{Ll}+(?:[-’']\p{Lu}\p{Ll}+)*`;
+const NAME_RE = new RegExp(
+  String.raw`(?:^|[^\p{L}\p{M}\p{N}_])(${NAME_PART}(?:[ \t]+${NAME_PART}){0,3})(?![\p{L}\p{M}\p{N}_])`, "gu",
+);
+const nameKey = (value: string) => value.toLowerCase().replaceAll("’", "'");
 
 // A paragraph, quoted sentence or checklist can begin well after offset 0.
 // The whitespace around headings/lists is meaningful here, unlike embedding.
@@ -293,7 +301,7 @@ function extractSpecificReferences(text: string) {
   }
 
   // Strip wikilinks & hashtags before extracting capitalized phrases/proper nouns
-  const prose = withoutEmails
+  const prose = withoutEmails.normalize()
     .replace(WIKILINK_RE, " ")
     .replace(HANDLE_RE, " ")
     .replace(URL_RE, " ")
@@ -302,21 +310,20 @@ function extractSpecificReferences(text: string) {
   // 4. Keep complete names and pairs, and record whether a given word
   // occurs independently. "Jordan Park" and "Jordan Lee" can be different
   // people. Never turn two consecutive paragraphs into a single entity.
-  const names = /\b[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+){0,3}\b/g;
-  for (const match of prose.matchAll(names)) {
-    const words = match[0].split(/[ \t]+/);
+  for (const match of prose.matchAll(NAME_RE)) {
+    const words = match[1].split(/[ \t]+/);
     while (words.length && CAPITALIZED_STOPWORDS.has(words[0])) words.shift();
     if (words.length >= 2) {
       const phrase = words.join(" ");
-      refs.set(`entity:${phrase.toLowerCase()}`, phrase);
+      refs.set(`entity:${nameKey(phrase)}`, phrase);
       for (let i = 0; i + 1 < words.length; i++) {
         const pair = `${words[i]} ${words[i + 1]}`;
-        refs.set(`entity:${pair.toLowerCase()}`, pair);
+        refs.set(`entity:${nameKey(pair)}`, pair);
       }
     }
     for (const word of words) {
       if (word.length < 3 || CAPITALIZED_STOPWORDS.has(word)) continue;
-      const key = `proper:${word.toLowerCase()}`;
+      const key = `proper:${nameKey(word)}`;
       refs.set(key, word);
       if (words.length !== 1) continue;
       const at = match.index! + match[0].length - word.length;
@@ -351,13 +358,15 @@ function scriptCues(text: string) {
   return cues;
 }
 
-function describe(text: string, preview?: string) {
+function describe(text: string, preview?: string, contextText?: string) {
+  const source = contextText ?? text;
   const tags = new Set<string>();
-  for (const [, tag] of text.matchAll(TAG_RE)) tags.add(tag.normalize().toLowerCase());
-  // Borrow paragraph breaks only when the words agree. Keep wikilink
-  // aliases in the display layer and out of the underlying references.
-  const prose = preview?.includes("\n") && preview.replace(/\s+/g, " ") === text ? preview : text;
-  return { text, preview, tags, role: contactRole(text), ...extractSpecificReferences(prose), cues: scriptCues(text) };
+  for (const [, tag] of source.matchAll(TAG_RE)) tags.add(tag.normalize().toLowerCase());
+  // Keep examples in the text similarity guard but out of inferred
+  // contacts and shared references. Raw API callers may only have a title.
+  const prose = contextText ?? (preview?.includes("\n") && preview.replace(/\s+/g, " ") === text ? preview : text);
+  return { text, preview, contextText, tags, role: contactRole(source),
+    ...extractSpecificReferences(prose), cues: scriptCues(text) };
 }
 
 type Description = ReturnType<typeof describe>;
@@ -396,8 +405,8 @@ export function createContextIndex(notes: readonly AtomicNote[], prior?: readonl
   const facts = notes.map((note, i) => {
     const text = noteRawText(note);
     const previous = prior?.[i];
-    return previous?.text === text && previous.preview === note.previewText
-      ? previous : describe(text, note.previewText);
+    return previous?.text === text && previous.preview === note.previewText && previous.contextText === note.contextText
+      ? previous : describe(text, note.previewText, note.contextText);
   });
   const links = notes.some((n) => (n.markdown ?? n.text).includes("[["))
     ? createWikilinkIndex(notes) : undefined;

@@ -1,0 +1,395 @@
+{
+  "split": "dev",
+  "digest": "d635230192a828644a26f8df3a1520b32010868a9e2dc7625a3663e16b839bb1",
+  "notes": 80,
+  "judgedPairs": 40,
+  "allPairs": 3160,
+  "exact": 39,
+  "counts": {
+    "tp": 20,
+    "tn": 19,
+    "fp": 1,
+    "fn": 0,
+    "wrongKind": 0
+  },
+  "byKind": {
+    "shared-reference": {
+      "correct": 14,
+      "total": 14
+    },
+    "wikilink": {
+      "correct": 4,
+      "total": 4
+    },
+    "tag": {
+      "correct": 2,
+      "total": 2
+    },
+    "none": {
+      "correct": 19,
+      "total": 20
+    }
+  },
+  "results": [
+    {
+      "id": "loan-crate",
+      "focus": "headings",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "seal",
+      "focus": "aliases",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "ticket",
+      "focus": "aliases",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "cut",
+      "focus": "aliases",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "mailing-list",
+      "focus": "tasks",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "return",
+      "focus": "tasks",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "household",
+      "focus": "soft-break",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "inbox",
+      "focus": "blocks",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "permission",
+      "focus": "blocks",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "thermostat",
+      "focus": "blocks",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "muse",
+      "focus": "partial-names",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "wood",
+      "focus": "partial-names",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "cold",
+      "focus": "ambiguous",
+      "expected": "none",
+      "predicted": "shared-reference",
+      "outcome": "fp",
+      "score": 0.65,
+      "label": "Shared reference: Mercury"
+    },
+    {
+      "id": "terminal",
+      "focus": "code",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "illustration",
+      "focus": "code",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "example",
+      "focus": "code",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "demo-mail",
+      "focus": "code",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "secret",
+      "focus": "code",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "coins",
+      "focus": "generic",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "site",
+      "focus": "generic",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "portrait",
+      "focus": "aliases",
+      "expected": "wikilink",
+      "predicted": "wikilink",
+      "outcome": "tp",
+      "score": 0.92,
+      "label": "Wikilink [[Hearth case]]"
+    },
+    {
+      "id": "night",
+      "focus": "aliases",
+      "expected": "wikilink",
+      "predicted": "wikilink",
+      "outcome": "tp",
+      "score": 0.92,
+      "label": "Wikilink [[Late access]]"
+    },
+    {
+      "id": "labels",
+      "focus": "links",
+      "expected": "wikilink",
+      "predicted": "wikilink",
+      "outcome": "tp",
+      "score": 0.92,
+      "label": "Wikilink [[Studio plaque]]"
+    },
+    {
+      "id": "texture",
+      "focus": "multilingual",
+      "expected": "wikilink",
+      "predicted": "wikilink",
+      "outcome": "tp",
+      "score": 0.92,
+      "label": "Wikilink [[Material library]]"
+    },
+    {
+      "id": "artist",
+      "focus": "names",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Louise Bourgeois"
+    },
+    {
+      "id": "curator",
+      "focus": "names",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Harriet Ford"
+    },
+    {
+      "id": "venue",
+      "focus": "organizations",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Whitney Museum"
+    },
+    {
+      "id": "source",
+      "focus": "organizations",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: British Museum"
+    },
+    {
+      "id": "helper",
+      "focus": "standalone",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Nadia"
+    },
+    {
+      "id": "design",
+      "focus": "standalone",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Florian"
+    },
+    {
+      "id": "advisor",
+      "focus": "multilingual",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Anna Torres"
+    },
+    {
+      "id": "conservator",
+      "focus": "punctuation",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Jean-Pierre Castro"
+    },
+    {
+      "id": "booking",
+      "focus": "handle",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: @chalkcloud"
+    },
+    {
+      "id": "dock",
+      "focus": "email",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: loading@eastwharf.example"
+    },
+    {
+      "id": "desk",
+      "focus": "email",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: tickets@foyer.example"
+    },
+    {
+      "id": "glaze",
+      "focus": "tags",
+      "expected": "tag",
+      "predicted": "tag",
+      "outcome": "tp",
+      "score": 0.225,
+      "label": "Shared #sample-shelf"
+    },
+    {
+      "id": "rain",
+      "focus": "multilingual",
+      "expected": "tag",
+      "predicted": "tag",
+      "outcome": "tp",
+      "score": 0.225,
+      "label": "Shared #戶外展覽"
+    },
+    {
+      "id": "learning",
+      "focus": "links",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: paperatlas.example"
+    },
+    {
+      "id": "organizer",
+      "focus": "aliases",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Walter Okafor"
+    },
+    {
+      "id": "patron",
+      "focus": "tasks",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Marta Beltran"
+    }
+  ]
+}

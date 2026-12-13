@@ -22,3 +22,9 @@ Reserve the test split until the candidate is fixed. Then run `node run.mjs test
 ## Development baseline
 
 At `c212669`, 32 of 40 pairs had the expected evidence kind. All 14 written references, four links and two tags were recognized. Eight of the 20 unrelated pairs gained unwanted evidence. Four came from an initial verb in a note containing a display alias. Three came from a tag, email or handle inside a code example. One came from different meanings of Mercury. The explanation for Jean-Pierre Castro showed only Pierre Castro, even though the pair's evidence kind was correct. See [the full development run](baseline-dev.json).
+
+## Candidate selection
+
+The first change retained paragraph structure independent of display aliases. It left source and searchable text intact, but excluded inline code, blocks of code and raw HTML nodes from the inference of contacts, URLs, tags and names. It corrected seven development errors. A second change matched Unicode capitalized names as a whole, including hyphens and apostrophes. This corrected the incomplete name explanation without changing the development score. See [candidate development results](candidate-dev.json).
+
+The [focused unit tests](../../tests/contextReferences.test.ts) also check full labels, equivalent accented spellings and different people whose names share a fragment. Both changes are frozen before opening the test split. Shared words with distinct meanings remain a risk. Intentionally quoting a contact in backticks now hides that contact from inferred references. It remains searchable.
