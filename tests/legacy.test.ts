@@ -142,3 +142,96 @@ it("does not coalesce a reservation past its numbered save when another write ar
   const reopened = await open(dir);
   assert.deepEqual(reopened.snapshot().legacyConflicts.map(c => c.line), [1, 2]);
 });
+
+it("retains the override binding while its numbered file is missing and after it returns", async () => {
+  const dir = "temporarily-missing";
+  await save(dir, date, source);
+  const session = await open(dir);
+  await session.write(line, "Revised");
+  const { layout, raw } = await loadLayoutSnapshot(dir);
+  assert.equal(layout.notes[line].legacyOverride, true);
+  writeBrowserFiles(dir, JSON.stringify({ [date]: changed }));
+  const missing = await open(dir);
+  assert.deepEqual(missing.snapshot().active.map(n => n.text), ["Added", "First", "Second"]);
+  assert.deepEqual(missing.snapshot().legacyConflicts, [{ date, line: 2, text: "- First", document: undefined }]);
+  assert.equal((await loadLayoutSnapshot(dir)).raw, raw);
+  await assert.rejects(missing.write(line, "Wrong document"), /line moved/);
+  writeBrowserFiles(dir, JSON.stringify({ [date]: changed, [line]: "Revised" }));
+  const restored = await open(dir);
+  assert.deepEqual(restored.snapshot().legacyConflicts, [
+    { date, line: 2, text: "- First", document: line + ".md" },
+  ]);
+  await assert.rejects(restored.erase(), /Reload/);
+  assert.equal((await loadLayoutSnapshot(dir)).raw, raw);
+  await save(dir, date, source);
+  assert.equal((await open(dir)).snapshot().legacyConflicts.length, 0);
+});
+
+it("preserves pre-marker fingerprints during partial reads and migrates just the returning document", async () => {
+  const dir = "before-markers";
+  await save(dir, date, source);
+  const original = await open(dir);
+  const { legacyLineHash } = original.snapshot().layout.notes[line];
+  assert.equal(original.snapshot().layout.notes[line].legacyOverride, undefined);
+  // A previous release wrote a separate file, which did not arrive with
+  // the edited journal. A new capture and unrelated pin must not rebind it.
+  await save(dir, date, changed);
+  const incomplete = await open(dir);
+  const other = date + "@abc";
+  await incomplete.write(other, "Unrelated");
+  incomplete.updateLayout(pinNote(incomplete.snapshot().layout, other, date, -11, 9));
+  await incomplete.flush();
+  const { layout } = await loadLayoutSnapshot(dir);
+  assert.equal(layout.notes[line].legacyLineHash, legacyLineHash);
+  writeBrowserFiles(dir, JSON.stringify({ ...await load(dir), [line]: "Revised" }));
+  assert.equal((await open(dir)).snapshot().legacyConflicts[0]?.text, "- First");
+  await save(dir, date, source);
+  await open(dir);
+  const migrated = (await loadLayoutSnapshot(dir)).layout;
+  assert.deepEqual(migrated.notes[line], { ...layout.notes[line], legacyOverride: true });
+  assert.deepEqual(migrated.notes[other], layout.notes[other]);
+});
+
+it("allows ordinary unpinned journal changes and binds only the explicitly edited, pinned or archived row", async () => {
+  for (const action of ["edit", "pin", "archive"]) {
+    const dir = "ordinary-change-" + action;
+    await save(dir, date, source);
+    const before = (await open(dir)).snapshot().layout;
+    await save(dir, date, changed);
+    const session = await open(dir);
+    assert.equal(session.snapshot().readOnlyLayout, false);
+    if (action === "edit") await session.write(line, "New document");
+    if (action === "pin") session.updateLayout(pinNote(session.snapshot().layout, line, date, 7, -8));
+    if (action === "archive") session.archive(line, true);
+    await session.flush();
+    const reloaded = (await open(dir)).snapshot();
+    assert.equal(reloaded.legacyConflicts.length, 0);
+    assert.equal(reloaded.layout.notes[line].legacyLineHash, before.notes[date + "@0"].legacyLineHash);
+    assert.deepEqual(reloaded.layout.notes[date + "@0"], before.notes[date + "@0"]);
+    if (action === "edit") assert.equal((await load(dir))[line], "New document");
+    if (action === "pin") assert.equal(reloaded.layout.notes[line].x, 7);
+    if (action === "archive") assert.equal(reloaded.archived[0].text, "First");
+  }
+});
+
+it("rejects a late override before rebinding an older layout, including a failed first edit", async () => {
+  for (const action of ["edit", "pin", "archive"]) {
+    const dir = "late-override-" + action;
+    await save(dir, date, source);
+    await open(dir);
+    await save(dir, date, changed);
+    const session = await open(dir);
+    const { raw } = await loadLayoutSnapshot(dir);
+    writeBrowserFiles(dir, JSON.stringify({ [date]: changed, [line]: "Restored" }));
+    if (action === "edit") await assert.rejects(session.write(line, "Wrong file"), /changed/);
+    else {
+      if (action === "pin") session.updateLayout(pinNote(session.snapshot().layout, line, date, 5, 7));
+      else session.archive(line, true);
+      await assert.rejects(session.flush(), /Unsaved layout/);
+    }
+    assert.equal((await loadLayoutSnapshot(dir)).raw, raw);
+    const restored = await open(dir);
+    assert.equal(restored.snapshot().legacyConflicts[0]?.text, "- First");
+    assert.deepEqual(await load(dir), { [date]: changed, [line]: "Restored" });
+  }
+});

@@ -58,6 +58,8 @@ export interface NoteLayoutRecord {
   archivedAt?: number;
   /** Prevent a shifted scratchpad line from inheriting an unrelated pin or archive. */
   legacyLineHash?: string;
+  /** This row belongs to a separate document, even if that file is temporarily missing. */
+  legacyOverride?: true;
   id: string;
   date: string;
   x?: number;

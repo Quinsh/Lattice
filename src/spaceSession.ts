@@ -1,7 +1,10 @@
 import { loadSpace, parse, save, eraseSpaceNotes, type Files } from "./storage.ts";
 import { emptyLayout, ensureCaptureOrders, loadLayoutSnapshot, saveLayout } from "./layoutStore.ts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
-import { bindLegacyLines, numberedRow, unverifiedLine, type LegacyConflict } from "./legacy.ts";
+import {
+  bindChangedRows, bindLegacyLines, expectedLineHash, numberedRow, reserveOverride,
+  unverifiedLine, type LegacyConflict,
+} from "./legacy.ts";
 
 export function message(reason: unknown) {
   return reason instanceof Error ? reason.message : String(reason);
@@ -26,6 +29,7 @@ export class SpaceSession {
   readonly dir: string;
   private files: Files = {};
   private scratchpads: Files = {};
+  private changedRows = new Map<string, string>();
   private opened?: string;
   private layoutRaw: string | null = null;
   private manualLayoutPending = false;
@@ -70,6 +74,7 @@ export class SpaceSession {
       const bound = bindLegacyLines(data.files, ordered.layout);
       const readOnlyLayout = damaged || bound.conflicts.length > 0;
       this.scratchpads = bound.days;
+      this.changedRows = bound.changed;
       this.layoutRaw = damaged ? null : snapshot.raw;
       this.files = data.files;
       this.opened = data.native?.opened;
@@ -87,15 +92,19 @@ export class SpaceSession {
   write(id: string, value: string) {
     const snapshot = this.files;
     const firstOverride = !Object.hasOwn(snapshot, id) && numberedRow(id) !== undefined;
-    // A recovered standalone draft can predate its journal. Reserve the empty
-    // row before creating the document, so a failed write or crash cannot
-    // leave an untracked override for a future journal entry.
+    // Reserve the row before creating an override. A fingerprint alone
+    // cannot distinguish a normal row edit from a missing separate file.
     if (firstOverride && this.state.ready && !this.state.readOnlyLayout &&
-        !this.state.layoutError && !this.state.layout.notes[id]) {
-      const ordered = ensureCaptureOrders(parse({ [id]: value }), this.state.layout);
-      const reserved = bindLegacyLines({ ...snapshot, [id]: value }, ordered.layout).layout;
-      this.publish({ layout: reserved });
-      this.persistLayout(reserved, true);
+        !this.state.layoutError && !this.state.layout.notes[id]?.archivedAt) {
+      const layout = this.state.layout.notes[id] ? this.state.layout
+        : ensureCaptureOrders(parse({ [id]: value }), this.state.layout).layout;
+      const row = layout.notes[id];
+      const hash = expectedLineHash(id, snapshot[id.slice(0, 10)] ?? null);
+      if (row.date === id.slice(0, 10) && (!row.legacyOverride || row.legacyLineHash === hash)) {
+        const reserved = reserveOverride(layout, id, hash);
+        this.publish({ layout: reserved });
+        this.persistLayout(reserved, id);
+      }
     }
     const writing = this.pending.then(async () => {
       if (!this.state.ready) throw new Error("This Space is unavailable.");
@@ -122,6 +131,7 @@ export class SpaceSession {
 
   updateLayout(layout: WorkspaceLayoutFile) {
     if (!this.state.ready || this.state.readOnlyLayout || layout === this.state.layout) return;
+    layout = bindChangedRows(layout, this.changedRows);
     this.manualLayoutPending = true;
     this.publish({ layout });
     this.persistLayout(layout);
@@ -135,7 +145,7 @@ export class SpaceSession {
     const updated = { ...record, updatedAt: now };
     if (hidden) updated.archivedAt = now;
     else delete updated.archivedAt;
-    const next = { ...layout, notes: { ...layout.notes, [id]: updated } };
+    const next = bindChangedRows({ ...layout, notes: { ...layout.notes, [id]: updated } }, this.changedRows);
     this.manualLayoutPending = true;
     this.publish({ notes, layout: next });
     this.persistLayout(next);
@@ -146,17 +156,43 @@ export class SpaceSession {
     if (!this.state.readOnlyLayout && this.state.layoutError) this.persistLayout(this.state.layout);
   };
 
-  private persistLayout(layout: WorkspaceLayoutFile, beforeOverride = false) {
+  // A different window may have moved an unrelated pin. Only mark the
+  // currently verified row. Keep our snapshot stale so a later local pin
+  // cannot overwrite the other window's changes.
+  private async reserveOnNewerLayout(id: string, hash: string) {
+    const { raw, layout } = await loadLayoutSnapshot(this.dir);
+    if (raw === this.layoutRaw) return false;
+    const row = layout.notes[id];
+    if (row && !row.archivedAt && !row.legacyOverride && row.date === id.slice(0, 10) && row.legacyLineHash === hash) {
+      await saveLayout(this.dir, reserveOverride(layout, id, hash), raw, this.opened, this.scratchpads, [id]);
+    }
+    return true;
+  }
+
+  private persistLayout(layout: WorkspaceLayoutFile, beforeOverride?: string) {
     this.pending = this.pending.then(async () => {
       // A newer snapshot includes these changes, but may be queued *after*
       // the numbered document that needs its reservation first.
       if (!beforeOverride && layout !== this.state.layout) return;
       try {
-        this.layoutRaw = await saveLayout(this.dir, layout, this.layoutRaw, this.opened, this.scratchpads);
+        const absent = [];
+        for (const [id, hash] of this.changedRows) {
+          if (layout.notes[id]?.legacyLineHash === hash && !Object.hasOwn(this.files, id)) absent.push(id);
+        }
+        this.layoutRaw = await saveLayout(this.dir, layout, this.layoutRaw, this.opened, this.scratchpads, absent);
+        for (const id of absent) this.changedRows.delete(id);
         const completed = layout === this.state.layout && this.manualLayoutPending;
         if (completed) this.manualLayoutPending = false;
         if (completed || this.state.layoutError) this.publish({ layoutError: "", readOnlyLayout: false });
       } catch (reason) {
+        if (beforeOverride && this.layoutRaw && !this.manualLayoutPending) {
+          try {
+            if (await this.reserveOnNewerLayout(beforeOverride, layout.notes[beforeOverride].legacyLineHash!)) return;
+          } catch {
+            // The document writer rechecks the saved row under the lock.
+            return;
+          }
+        }
         // Generating capture order can fail on first open of a read-only
         // folder. Never trap the user here for automatic metadata alone.
         // An intervening drag or archive still needs Retry or explicit Reload.

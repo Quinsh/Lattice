@@ -857,7 +857,7 @@ it("navigates by card direction, zooms, fits and explains shortcuts without inte
   const notes = Object.fromEntries(Object.keys(files).map((id,i) => [id,{
     id, date:"2026-12-01", pinned:true, x:[-140,140,0][i], y:[0,0,140][i],
     // Numbered document IDs carry the initial no-scratchpad fingerprint.
-    captureOrder:i+1, createdAt:1,updatedAt:1, legacyLineHash:"cbf29ce484222325",
+    captureOrder:i+1, createdAt:1,updatedAt:1, legacyLineHash:"cbf29ce484222325", legacyOverride:true,
   }]));
   const layout = JSON.stringify({version:1,nextCaptureOrder:4,notes});
   const {page, card, key, button, field} = await open(t, {files, fallback:true, extra:{"lattice-layout:":layout}});
@@ -944,7 +944,7 @@ it("undoes Auto place without moving a hidden pin or overwriting later manual ch
   const notes = Object.fromEntries(Object.keys(files).map((id,i) => [id,{
     id, date:"2026-12-01", pinned:true, x:[-1300.01,1250.456,60.1][i], y:[240.2,160.3,-240.4][i],
     // Numbered document IDs carry the initial no-scratchpad fingerprint.
-    captureOrder:i+1, createdAt:1,updatedAt:1, legacyLineHash:"cbf29ce484222325",
+    captureOrder:i+1, createdAt:1,updatedAt:1, legacyLineHash:"cbf29ce484222325", legacyOverride:true,
   }]));
   const layout = JSON.stringify({version:1,nextCaptureOrder:4,notes});
   const {page, key, button, card, stored} = await open(t, {files, fallback:true, extra:{"lattice-layout:":layout}});

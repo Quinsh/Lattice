@@ -208,6 +208,7 @@ async fn write_layout(
     body: String,
     expected_raw: Option<String>,
     scratchpads: Files,
+    absent_overrides: Vec<String>,
 ) -> Result<(), String> {
     on_disk(move || {
         persistence::write_layout(
@@ -216,6 +217,7 @@ async fn write_layout(
             &body,
             expected_raw.as_deref(),
             &scratchpads,
+            &absent_overrides,
         )
     })
     .await

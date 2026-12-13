@@ -143,10 +143,11 @@ fn recovery_warning(entry: &fs::DirEntry, name: &str, layout_only: bool) -> Opti
 }
 
 // A normal load or update of an existing layout needs no directory scan.
-fn check_missing_layout(folder: &Path) -> Result<(), String> {
+fn check_staged(folder: &Path, layout_only: bool) -> Result<(), String> {
     for entry in fs::read_dir(folder).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
-        if let Some(warning) = recovery_warning(&entry, &entry.file_name().to_string_lossy(), true)
+        if let Some(warning) =
+            recovery_warning(&entry, &entry.file_name().to_string_lossy(), layout_only)
         {
             return Err(warning);
         }
@@ -200,7 +201,7 @@ pub fn read_layout(folder: &Path) -> Result<Option<String>, String> {
 fn read_layout_contents(folder: &Path) -> Result<Option<String>, String> {
     let raw = read_regular(&folder.join(LAYOUT))?;
     if raw.is_none() {
-        check_missing_layout(folder)?;
+        check_staged(folder, true)?;
     }
     Ok(raw)
 }
@@ -284,6 +285,7 @@ fn write_authored<'a>(
     body: &str,
     expected: Option<&str>,
     legacy: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+    absent_overrides: &[String],
 ) -> Result<(), String> {
     check_folder(folder, opened)?;
     // A different writer may hold this lock for a while. Do not leave
@@ -324,6 +326,22 @@ fn write_authored<'a>(
             // Only first numbered overrides have a journal precondition.
             // This lock also protects the layout from competing writers.
             legacy::verify_row(folder, stem, snapshot)?;
+        }
+    }
+    // A formerly hidden numbered document may have returned since the
+    // journal was read. Never reassign its fingerprint, even if unreadable.
+    if !absent_overrides.is_empty() {
+        check_staged(folder, false)?;
+        for id in absent_overrides {
+            if !valid_file_stem(id)
+                || !id.contains('@')
+                || !matches!(folder.join(format!("{id}.md")).symlink_metadata(),
+                    Err(e) if e.kind() == ErrorKind::NotFound)
+            {
+                return Err(format!(
+                    "{id}.md may override this scratchpad line. Reload this Space."
+                ));
+            }
         }
     }
     if let Some(expected) = expected {
@@ -372,7 +390,7 @@ fn write_authored<'a>(
         tmp.persist(target).map_err(|e| e.to_string())?;
     } else {
         if name == LAYOUT {
-            check_missing_layout(folder)?;
+            check_staged(folder, true)?;
         }
         check_folder(folder, opened)?;
         tmp.persist_noclobber(target).map_err(|err| {
@@ -412,6 +430,7 @@ pub fn write_note(
         body,
         expected,
         legacy,
+        &[],
     )
 }
 
@@ -421,11 +440,20 @@ pub fn write_layout(
     body: &str,
     expected: Option<&str>,
     scratchpads: &Files,
+    absent_overrides: &[String],
 ) -> Result<(), String> {
     let days = scratchpads
         .iter()
         .map(|(day, content)| (day.as_str(), Some(content.as_str())));
-    write_authored(folder, opened, LAYOUT, body, expected, days)
+    write_authored(
+        folder,
+        opened,
+        LAYOUT,
+        body,
+        expected,
+        days,
+        absent_overrides,
+    )
 }
 
 fn verify_space(
@@ -518,7 +546,7 @@ mod tests {
             "version": 1, "nextCaptureOrder": 2,
             "notes": { (LINE): {
                 "id": LINE, "date": "2026-12-11", "captureOrder": 1,
-                "pinned": false, "legacyLineHash": hash
+                "pinned": false, "legacyLineHash": hash, "legacyOverride": true
             }}
         })
     }
@@ -538,7 +566,7 @@ mod tests {
     }
 
     fn write_layout(dir: &Path, body: &str, old: Option<&str>) -> Result<(), String> {
-        super::write_layout(dir, &folder_id(dir)?, body, old, &Files::new())
+        super::write_layout(dir, &folder_id(dir)?, body, old, &Files::new(), &[])
     }
 
     fn erase_notes(
@@ -571,9 +599,15 @@ mod tests {
                 super::write_note(&path, &opened, NOTE, "edit", Some("original"), None).is_err()
             );
             assert!(super::write_note(&path, &opened, "2026-12-11@de", "new", None, None).is_err());
-            assert!(
-                super::write_layout(&path, &opened, "edit", Some("layout"), &Files::new()).is_err()
-            );
+            assert!(super::write_layout(
+                &path,
+                &opened,
+                "edit",
+                Some("layout"),
+                &Files::new(),
+                &[]
+            )
+            .is_err());
             assert!(
                 super::erase_notes(&path, &opened, &files, layout.as_deref(), |_| panic!(
                     "No Trash"
@@ -721,6 +755,8 @@ mod tests {
             r#"{"version":1,"nextCaptureOrder":1,"notes":{}}"#.to_owned(),
             line_layout("cbf29ce484222325").to_string(),
             raw.replace("\"version\":1", "\"version\":2"),
+            raw.replace("\"legacyOverride\":true,", ""),
+            raw.replace("\"legacyOverride\":true", "\"legacyOverride\":false"),
             raw.replace("\"pinned\":false", "\"pinned\":true"),
             raw.replace("\"date\":\"2026-12-11\"", "\"date\":\"2026-12-10\""),
             raw.replace("\"notes\":", r#""not\u0065s":{},"notes":"#),
@@ -833,11 +869,42 @@ mod tests {
         let days = Files::from([(date.to_string(), "- One\n- Two".to_string())]);
         let path = dir.join(format!("{date}.md"));
         fs::write(&path, &days[date]).unwrap();
-        super::write_layout(dir, &opened, "pins", None, &days).unwrap();
+        super::write_layout(dir, &opened, "pins", None, &days, &[]).unwrap();
         fs::write(&path, "- Added\n- One\n- Two").unwrap();
-        assert!(super::write_layout(dir, &opened, "archived", Some("pins"), &days).is_err());
+        assert!(super::write_layout(dir, &opened, "archived", Some("pins"), &days, &[]).is_err());
         assert_eq!(read_layout(dir).unwrap().as_deref(), Some("pins"));
         assert_eq!(fs::read_to_string(&path).unwrap(), "- Added\n- One\n- Two");
+    }
+
+    #[test]
+    fn changing_a_journal_binding_checks_for_unreadable_returned_or_staged_overrides() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let opened = folder_id(dir).unwrap();
+        let file = dir.join(format!("{LINE}.md"));
+        fs::write(dir.join(LAYOUT), "original").unwrap();
+        let rebind = || {
+            super::write_layout(
+                dir,
+                &opened,
+                "new",
+                Some("original"),
+                &Files::new(),
+                &[LINE.into()],
+            )
+        };
+        fs::write(&file, [0xff]).unwrap();
+        assert!(rebind().is_err());
+        fs::write(&file, "restored").unwrap();
+        assert!(rebind().is_err());
+        let staged = dir.join("Lattice notes abc123");
+        fs::create_dir(&staged).unwrap();
+        fs::rename(&file, staged.join(file.file_name().unwrap())).unwrap();
+        assert!(rebind().is_err());
+        assert_eq!(read_layout(dir).unwrap().as_deref(), Some("original"));
+        fs::rename(&staged, dir.join("Backup")).unwrap();
+        rebind().unwrap();
+        assert_eq!(read_layout(dir).unwrap().as_deref(), Some("new"));
     }
 
     #[test]

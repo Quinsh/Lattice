@@ -31,12 +31,19 @@ export function expectedLineHash(id: string, journal: string | null) {
   return lineHash(journal?.split("\n")[index]);
 }
 
+export function reserveOverride(layout: WorkspaceLayoutFile, id: string, hash: string): WorkspaceLayoutFile {
+  return { ...layout, notes: { ...layout.notes,
+    [id]: { ...layout.notes[id], legacyLineHash: hash, legacyOverride: true },
+  } };
+}
+
 // Early daily scratchpads used the physical, zero-based line number as an ID.
 // Inserting a row can silently give another thought an override, pin or archive.
 // Bind the old IDs without changing either Markdown file or guessing new IDs.
 export function bindLegacyLines(files: Files, layout: WorkspaceLayoutFile) {
   const days: Files = {};
   const conflicts: LegacyConflict[] = [];
+  const changed = new Map<string, string>();
   let next = layout;
   for (const date of Object.keys(files)) {
     if (!/^\d{4}-\d\d-\d\d$/.test(date)) continue;
@@ -48,9 +55,17 @@ export function bindLegacyLines(files: Files, layout: WorkspaceLayoutFile) {
       if (!record) return;
       const hash = lineHash(line);
       if (record.legacyLineHash === hash) return;
-      if (next === layout) next = { ...layout, notes: { ...layout.notes } };
       const overridden = Object.hasOwn(files, id);
-      if (record.legacyLineHash && (record.pinned || record.archivedAt || overridden)) {
+      if (record.legacyLineHash && !record.pinned && !record.archivedAt && !overridden &&
+          !record.legacyOverride && record.legacyLineHash !== absentLineHash) {
+        // Older layouts do not say whether a separate document exists. If
+        // it is offline or unreadable, a passive scan must not reassign its
+        // fingerprint. An explicit pin, archive or edit can bind the new row.
+        changed.set(id, hash);
+        return;
+      }
+      if (next === layout) next = { ...layout, notes: { ...layout.notes } };
+      if (record.legacyLineHash) {
         conflicts.push({ date, line:i + 1, text:line, document:overridden ? id + ".md" : undefined });
         if (!overridden) {
           // This projection is read-only. An original's pin or archive can
@@ -69,9 +84,22 @@ export function bindLegacyLines(files: Files, layout: WorkspaceLayoutFile) {
   for (const id of Object.keys(files)) {
     if (!numberedDocument.test(id)) continue;
     const record = next.notes[id];
-    if (!record || record.legacyLineHash) continue;
+    if (!record || record.legacyOverride) continue;
     if (next === layout) next = { ...layout, notes: { ...layout.notes } };
-    next.notes[id] = { ...record, legacyLineHash: absentLineHash };
+    next.notes[id] = { ...record, legacyLineHash: record.legacyLineHash ?? absentLineHash, legacyOverride: true };
   }
-  return { layout:next, days, conflicts };
+  return { layout:next, days, conflicts, changed };
+}
+
+// Rebind an ordinary edited line only when the user explicitly pins or
+// archives that row. Saving unrelated positions must preserve older hashes.
+export function bindChangedRows(layout: WorkspaceLayoutFile, changed: ReadonlyMap<string, string>) {
+  let next = layout;
+  for (const [id, hash] of changed) {
+    const row = layout.notes[id];
+    if (!row || row.legacyOverride || (!row.pinned && !row.archivedAt) || row.legacyLineHash === hash) continue;
+    if (next === layout) next = { ...layout, notes: { ...layout.notes } };
+    next.notes[id] = { ...row, legacyLineHash: hash };
+  }
+  return next;
 }

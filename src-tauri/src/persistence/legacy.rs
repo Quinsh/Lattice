@@ -64,6 +64,9 @@ fn valid_layout(layout: &Value) -> bool {
                         s.len() == 16 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
                     })
                 })
+                && row
+                    .get("legacyOverride")
+                    .is_none_or(|v| v == true && row.get("legacyLineHash").is_some())
                 && row.get("createdAt").is_none_or(Value::is_number)
                 && row.get("updatedAt").is_none_or(Value::is_number)
                 && ((row["pinned"] == false && row.get("x").is_none() && row.get("y").is_none())
@@ -100,6 +103,7 @@ pub(super) fn verify_row(folder: &Path, stem: &str, journal: Option<&str>) -> Re
         || !unique_keys(&raw, &layout)
         || row["date"].as_str() != Some(day)
         || row["legacyLineHash"].as_str() != Some(hash.as_str())
+        || row["legacyOverride"] != true
         || row.get("archivedAt").is_some()
     {
         return Err(UNVERIFIED.into());

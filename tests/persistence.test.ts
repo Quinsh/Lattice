@@ -79,7 +79,9 @@ it("legacy line revisions check the backing scratchpad and keep separate files a
   const session = new SpaceSession(dir);
   await session.open();
   await session.flush();
-  await save(dir, line, "新筆記", after);
+  // The journal hash by itself does not reserve this row for an override.
+  await assert.rejects(save(dir, line, "unreserved", after), /Save as copy/);
+  await session.write(line, "新筆記");
   const files = await load(dir);
   assert.deepEqual(files, { ...after, [line]: "新筆記" });
   const notes = parse(files);
@@ -107,6 +109,7 @@ it("requires the saved fingerprint for just the overridden row, including after 
   for (const invalid of [
     null, "{", JSON.stringify(emptyLayout()), JSON.stringify({ ...layout, version: 2 }),
     changed({ legacyLineHash: undefined }), changed({ legacyLineHash: "cbf29ce484222325" }),
+    changed({ legacyOverride: false }), changed({ legacyOverride: "true" }),
     changed({ date: "2025-12-11" }), changed({ id: second }), changed({ pinned: true }),
     good.replace('"notes":', '"notes":{},"notes":'),
   ]) {
@@ -131,7 +134,13 @@ it("requires the saved fingerprint for just the overridden row, including after 
   values.set(layoutKey, newer);
   await session.write(line, "Override");
   assert.deepEqual(await load(dir), { ...files, [line]: "Override" });
-  assert.equal(values.get(layoutKey), newer);
+  const marked = JSON.parse(newer);
+  marked.notes[line].legacyOverride = true;
+  assert.deepEqual(JSON.parse(values.get(layoutKey)!), marked);
+  // Saving the reservation cannot allow stale manual edits into the newer layout.
+  session.updateLayout(pinNote(session.snapshot().layout, id, date, 20, 25));
+  await assert.rejects(session.flush(), /Unsaved layout/);
+  assert.deepEqual(JSON.parse(values.get(layoutKey)!), marked);
 });
 
 it("keeps a journal line visible after its first layout write fails and a new row is inserted", async () => {
@@ -358,4 +367,26 @@ it("uses all real checkboxes to classify a task-first note and keeps prose notes
   assert.ok(tabbed.isTask && !tabbed.isCompleted);
   assert.equal(tabbed.text,"Leave now");
   assert.ok(!prose.isTask && !prose.isCompleted);
+});
+
+it("rechecks the override reservation under the writer lock even when its hash still matches", async () => {
+  const line = date + "@1";
+  const files = { [date]: "- First\n- Original" };
+  values.set(filesKey, JSON.stringify(files));
+  const session = new SpaceSession(dir);
+  await session.open();
+  await session.flush();
+  const old = values.get(layoutKey)!;
+  let reserved = false;
+  localStorage.setItem = (key, value) => {
+    if (key === layoutKey) {
+      reserved = JSON.parse(value).notes[line].legacyOverride === true;
+      // Simulate an older layout arriving before the document actually commits.
+      browserStorage.setItem(layoutKey, old);
+    } else browserStorage.setItem(key, value);
+  };
+  await assert.rejects(session.write(line, "Revised"), /Save as copy/);
+  assert.equal(reserved, true);
+  assert.equal(values.get(layoutKey), old);
+  assert.deepEqual(await load(dir), files);
 });

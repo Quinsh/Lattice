@@ -76,6 +76,7 @@ function normalizeLayout(raw: unknown): WorkspaceLayoutFile {
       rec.captureOrder >= Number.MAX_SAFE_INTEGER ||
       (rec.archivedAt !== undefined && (!Number.isSafeInteger(rec.archivedAt) || rec.archivedAt <= 0)) ||
       (rec.legacyLineHash !== undefined && (typeof rec.legacyLineHash !== "string" || !/^[a-f0-9]{16}$/.test(rec.legacyLineHash))) ||
+      (rec.legacyOverride !== undefined && (rec.legacyOverride !== true || !rec.legacyLineHash)) ||
       (rec.createdAt !== undefined && !Number.isFinite(rec.createdAt)) ||
       (rec.updatedAt !== undefined && !Number.isFinite(rec.updatedAt)) ||
       ((rec.pinned || rec.x !== undefined || rec.y !== undefined) &&
@@ -137,7 +138,8 @@ export function assertActiveDocument(dir: string, id: string, lineHash?: string)
     let row: NoteLayoutRecord | undefined;
     try { if (raw) row = normalizeLayout(parseAuthoredJson(raw)).notes[id]; }
     catch { /* Missing and damaged bindings require the same recovery. */ }
-    if (row?.date !== id.slice(0, 10) || row.legacyLineHash !== lineHash) throw new Error(unverifiedLine);
+    if (row?.date !== id.slice(0, 10) || row.legacyLineHash !== lineHash ||
+        (!row.legacyOverride && !row.archivedAt)) throw new Error(unverifiedLine);
     archivedAt = row.archivedAt;
   } else {
     if (!raw || (!raw.includes("archivedAt") && !raw.includes("\\u"))) return;
@@ -193,16 +195,20 @@ export async function saveLayout(
   expectedRaw: string | null = null,
   opened?: string,
   scratchpads: Record<string, string> = {},
+  absentOverrides: string[] = [],
 ): Promise<string> {
   const serialized = JSON.stringify(normalizeLayout(layout), null, 2);
   if (isTauri()) {
-    await invoke("write_layout", { dir, body: serialized, expectedRaw, opened, scratchpads });
+    await invoke("write_layout", { dir, body: serialized, expectedRaw, opened, scratchpads, absentOverrides });
   } else {
     await withBrowserWriteLock(dir, () => {
       ensureCurrentLayout(readBrowserLayout(dir), expectedRaw);
       const dates = Object.keys(scratchpads);
-      if (dates.length) {
+      if (dates.length || absentOverrides.length) {
         const files = browserFiles(dir);
+        for (const id of absentOverrides) {
+          if (Object.hasOwn(files, id)) throw new Error(id + ".md may override this scratchpad line. Reload this Space.");
+        }
         for (const date of dates) {
           if (files[date] !== scratchpads[date]) throw new Error(date + ".md changed. Reload this Space to check its lines.");
         }
