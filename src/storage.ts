@@ -1,7 +1,7 @@
 import { withBrowserWriteLock } from "./browserWriteLock.ts";
 import { checklistState } from "./markdownTasks.ts";
 import { needsPlainText } from "./markdownSafety.ts";
-import { linkedText, parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
+import { documentTarget, linkedText, parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { toString } from "mdast-util-to-string";
 import type { Nodes } from "mdast";
@@ -74,11 +74,21 @@ function documentText(markdown: string, isTask: boolean, tree: Nodes) {
     ? text.trim().replace(/^\[[ \txX]\](?:\s+|$)/, "").trim() : text.trim();
   const text = clean(multilineText(tree));
   let preview = text;
+  let embeddingText: string | undefined;
   // Stable ID targets belong in the Markdown and index. A card, title or
   // backlink can show the same readable alias as the reader.
   if (markdown.includes("[[") && markdown.includes("|")) {
-    const links = new Map(parseWikilinks(markdown, tree).filter(l => l.alias).map(l => [l.start, l]));
-    if (links.size) preview = clean(multilineText(tree, { aliases: { source: markdown, links } }));
+    const links = parseWikilinks(markdown, tree).filter(l => l.alias);
+    const render = (items: Wikilink[]) => clean(multilineText(tree, {
+      aliases: { source: markdown, links: new Map(items.map(l => [l.start, l])) },
+    }));
+    if (links.length) preview = render(links);
+    // Embed readable aliases in place of opaque IDs. Preserve ordinary title
+    // links and code examples, even alongside generated links in one note.
+    const documents = links.filter(l => documentTarget.test(l.target));
+    if (documents.length) {
+      embeddingText = (documents.length === links.length ? preview : render(documents)).replace(/\s+/g, " ");
+    }
   }
   // Only the reference scorer needs prose without example addresses,
   // handles or tags. Retain the original link syntax and paragraph breaks.
@@ -91,6 +101,7 @@ function documentText(markdown: string, isTask: boolean, tree: Nodes) {
   return {
     text: text.replace(/\s+/g, " ") || fallback || "Untitled note",
     previewText: preview || undefined,
+    ...(embeddingText && { embeddingText }),
     ...(prose !== preview && { contextText: prose }),
   };
 }

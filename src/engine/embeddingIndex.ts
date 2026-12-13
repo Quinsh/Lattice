@@ -37,17 +37,17 @@ function inputFor(note: AtomicNote) {
   const source = note.markdown ?? note.text;
   const prior = prepared.get(note);
   const prose = note.contextText;
-  if (prior && prior.id === note.id && prior.source === source && prior.plain === note.text && prior.prose === prose) return prior;
+  const plain = note.embeddingText || note.text || source;
+  if (prior && prior.id === note.id && prior.source === source && prior.plain === plain && prior.prose === prose) return prior;
   const text = prepareModelInput(note);
   // Canonical script cues can change well past the model's input limit.
   // Expire that layout once while retaining unchanged prefix vectors.
-  const plain = note.text || source;
   const canonical = plain.normalize();
   const input = {
-    id: note.id, source, plain: note.text, prose, text, hash: inputHash(text),
+    id: note.id, source, plain, prose, text, hash: inputHash(text),
     // A new prose interpretation can change gravity without invalidating
     // embeddings. Leave caches for unaffected notebooks alone.
-    contextHash: canonical !== plain ? hashContent(JSON.stringify([source, prose, canonical]))
+    contextHash: note.embeddingText || canonical !== plain ? hashContent(JSON.stringify([source, prose, canonical]))
       : prose !== undefined ? hashContent(JSON.stringify([source, prose]))
       : source === text ? undefined : hashContent(source),
   };

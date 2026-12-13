@@ -21,6 +21,8 @@ export interface AtomicNote {
   id: string;
   text: string;
   previewText?: string;
+  /** Parsed prose with document ID links replaced by their readable aliases. */
+  embeddingText?: string;
   /** Only set when reference prose differs from the displayed Markdown. Empty means no prose. */
   contextText?: string;
   markdown?: string;

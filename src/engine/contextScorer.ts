@@ -361,15 +361,17 @@ function scriptCues(text: string) {
   return cues;
 }
 
-function describe(text: string, preview?: string, contextText?: string) {
+function describe(text: string, preview?: string, contextText?: string, embeddingText?: string) {
   const source = contextText ?? text;
   const tags = new Set<string>();
   for (const [, tag] of source.matchAll(TAG_RE)) tags.add(tag.normalize().toLowerCase());
   // Keep examples in the text similarity guard but out of inferred
   // contacts and shared references. Raw API callers may only have a title.
   const prose = contextText ?? (preview?.includes("\n") && preview.replace(/\s+/g, " ") === text ? preview : text);
-  return { text, preview, contextText, tags, role: contactRole(source),
-    ...extractSpecificReferences(prose), cues: scriptCues(text) };
+  // UUID letters can make a short Chinese note look mostly Latin. Only
+  // language cues follow the model prose. Reference rules keep the markup.
+  return { text, preview, contextText, embeddingText, tags, role: contactRole(source),
+    ...extractSpecificReferences(prose), cues: scriptCues(embeddingText ?? text) };
 }
 
 type Description = ReturnType<typeof describe>;
@@ -409,7 +411,8 @@ export function createContextIndex(notes: readonly AtomicNote[], prior?: readonl
     const text = noteRawText(note);
     const previous = prior?.[i];
     return previous?.text === text && previous.preview === note.previewText && previous.contextText === note.contextText
-      ? previous : describe(text, note.previewText, note.contextText);
+      && previous.embeddingText === note.embeddingText
+      ? previous : describe(text, note.previewText, note.contextText, note.embeddingText);
   });
   const links = notes.some((n) => (n.markdown ?? n.text).includes("[["))
     ? spaceLinks ?? createWikilinkIndex(notes) : undefined;

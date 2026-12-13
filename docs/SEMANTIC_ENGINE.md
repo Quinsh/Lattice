@@ -93,7 +93,7 @@ The Markdown walker ignores ordinary link nodes, code, escaped openers and patho
 3. Unique full text.
 4. A unique title prefix of at least three characters ending at a word boundary.
 
-For example, `[[Car]]` cannot force an edge to “Cargo”. Two notes titled “Car” leave the target ambiguous. Accepting a suggestion always inserts its ID with a readable alias, including when the only competing name is in the current draft. GFM table cells escape the alias separator. Missing document IDs remain unresolved even if a title matches the filename. With “Budget” archived, a handwritten `[[Budget]]` cannot silently switch to “Budget cuts”. The reader, graph and Auto place share this index. Archived targets appear as text with an explanatory tooltip. A legacy title link does not guarantee identity across arbitrary future renames or external file deletion. Use an ID and alias to keep the target stable. Cards, excerpts and backlinks display the alias. Source Markdown and the flattened text used for embedding retain the target. Repeated links to the same destination become one outgoing reference, and self-links add no graph edge.
+For example, `[[Car]]` cannot force an edge to “Cargo”. Two notes titled “Car” leave the target ambiguous. Accepting a suggestion always inserts its ID with a readable alias, including when the only competing name is in the current draft. GFM table cells escape the alias separator. Missing document IDs remain unresolved even if a title matches the filename. With “Budget” archived, a handwritten `[[Budget]]` cannot silently switch to “Budget cuts”. The reader, graph and Auto place share this index. Archived targets appear as text with an explanatory tooltip. A legacy title link does not guarantee identity across arbitrary future renames or external file deletion. Use an ID and alias to keep the target stable. Cards, excerpts and backlinks display the alias. Source Markdown and lexical search retain the target. For document IDs with a parsed alias, the model and script detection use the visible words. This avoids feeding a string of UUIDs to the English tokenizer. [The paired input test](../benchmarks/aliases/README.md) measures the trade-off. Plain title links and code examples keep their existing model inputs. Repeated links to the same destination become one outgoing reference, and self-links add no graph edge.
 
 ### Sparse edges and exact pin scores
 
@@ -140,7 +140,7 @@ At the end of a solve, a follower still blocked by another pin at twice its pref
 | --- | --- | --- |
 | Authored Markdown | Space directory, including legacy journals and individual documents | Browser storage scoped to the Space |
 | Authored layout | `lattice-layout.json` alongside Markdown | `localStorage` key starting with `lattice-layout:` |
-| Derived index | `semantic-cache-<hash>.json` in the app cache directory | IndexedDB `lattice-cache` / `semantic-cache`, with legacy local storage support |
+| Derived index | `semantic-cache-<hash>.json` in the app cache directory | IndexedDB `lattice-cache` / `semantic-cache`, legacy local storage reads, memory only without IndexedDB |
 
 Back up both Markdown and layout. Layout version 1 preserves capture order, pin state and coordinates, timestamps, optional archive state and optional fingerprints and reservations for legacy scratchpad lines. [`layoutStore.ts`](../src/layoutStore.ts) bridges the frontend and [Tauri commands](../src-tauri/src/main.rs). Rebuilding the semantic cache does not rewrite Markdown or authored pins.
 

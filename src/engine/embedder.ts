@@ -37,7 +37,7 @@ export const MODEL_CALIBRATION_PROFILES: Record<
  * - Caps at 2048 characters
  */
 export function prepareModelInput(note: AtomicNote): string {
-  return normalizeInput(note.text || note.markdown || "");
+  return normalizeInput(note.embeddingText || note.text || note.markdown || "");
 }
 
 export function normalizeInput(raw: string): string {
