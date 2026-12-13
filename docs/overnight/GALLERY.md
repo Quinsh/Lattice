@@ -40,3 +40,27 @@ The first six pairs use the same synthetic notebook on both revisions. The canva
 | ![Missing revision recovery](screenshots/after-missing.png) | ![Editor keeps the text after a failed write](screenshots/after-save-failure.png) |
 
 The unavailable Space and failed save are controlled desktop bridge simulations. The missing-Space flow was also exercised separately in WKWebView by disconnecting and restoring a synthetic child directory.
+
+## During a first index
+
+![A newly saved note can be opened while the map loads](screenshots/after-cold-save.png)
+
+With worker startup deliberately paused, the editor saved a new note alongside 1,000 existing notes. **Open saved note** returns to the latest capture. **Browse recent notes** also supports text search.
+
+## Editing what you found
+
+| Find in Preview | Edit Markdown |
+| --- | --- |
+| ![Blue highlighted in the visible wikilink](screenshots/after-visible-hit.png) | ![Only the visible Blue selected, leaving the preceding URL intact](screenshots/after-visible-source.png) |
+
+The earlier URL also contains “Blue”. After Escape and ⌘E, editing changes only the selected label.
+
+## Fitting 5,000 notes
+
+| Intermediate build `3c00fcf` | Integrated build `11ba758` |
+| --- | --- |
+| ![Subpixel labels in the old overview](screenshots/intermediate-tiny-map.png) | ![The same note positions with muted group tints](screenshots/after-tiny-map.png) |
+
+![Hover reveals a readable full-size preview](screenshots/after-tiny-preview.png)
+
+Both maps use the same repetitive fallback fixture, a 1240 × 800 viewport and Fit. These are stress tests. A personal notebook can settle into a very different shape. See the [gesture measurements](../../benchmarks/performance/README.md#subpixel-text-on-the-overview-map).
