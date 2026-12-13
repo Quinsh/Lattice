@@ -29,7 +29,13 @@ export function parseWikilinks(markdown: string): Wikilink[] {
       links.push({ target, ...(alias ? { alias } : {}), start: at, end: at + match[0].length });
     }
   }
-  visit(fromMarkdown(markdown));
+  try {
+    visit(fromMarkdown(markdown));
+  } catch {
+    // A pathological nesting depth can exceed mdast's stack. Do not infer
+    // links from the raw fallback or prevent the rest of the Space opening.
+    return [];
+  }
   return links;
 }
 

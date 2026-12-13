@@ -48,3 +48,9 @@ it("never chooses arbitrarily between duplicate or ambiguous titles", () => {
   assert.equal(index.resolve("Café"), undefined);
   assert.deepEqual(index.outgoing(notes[4].id), []);
 });
+
+it("does not take down other backlinks when one deeply nested document exceeds Markdown limits", () => {
+  const deep = ">".repeat(9000) + "[[Example]]";
+  assert.doesNotThrow(() => parseWikilinks(deep));
+  assert.equal(parseWikilinks("[[After]]")[0].target, "After");
+});
