@@ -108,7 +108,8 @@ try {
     (await cdp.send("Performance.getMetrics")).metrics.map(m => [m.name, m.value]),
   );
   await page.goto(origin);
-  await page.waitForFunction(n => document.querySelectorAll("[data-note-id]").length === n, size);
+  await page.waitForFunction(n => !document.querySelector(".space-map[aria-busy=true]") &&
+    document.querySelectorAll("[data-note-id]").length === n, size);
   if (comparison) {
     const contained = await page.evaluate(() => {
       const wrapper = document.querySelector(".space-content")?.parentElement;

@@ -1223,3 +1223,6 @@ dialog.shortcuts {
   .filter { gap: 2px; }
   .filter > label, .filter > button { padding-block: 4px; }
 }
+
+/* Retain measurable card boxes during the first large layout. */
+.space-map[aria-busy="true"] .space-viewport { visibility: hidden }

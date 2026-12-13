@@ -937,6 +937,8 @@ export class SpaceSimulation {
         const i = indexById.get(edge.source);
         const j = indexById.get(edge.target);
         if (i === undefined || j === undefined || edge.similarity <= 0) continue;
+        // Neither endpoint integrates the force outside the active region.
+        if (!canMove[i] && !canMove[j]) continue;
         const a = this.nodes[i], b = this.nodes[j];
         const kingA = kings?.kingIds.has(a.id);
         const kingB = kings?.kingIds.has(b.id);

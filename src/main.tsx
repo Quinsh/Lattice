@@ -160,6 +160,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     useSyncExternalStore(session.subscribe, session.snapshot);
   const [occupied, setOccupied] = useState<Set<string>>();
   const ready = loaded && !!occupied;
+  const [arranging, setArranging] = useState(false);
   const index = useSpaceIndex(session);
   const { graph, engine } = index;
   useEffect(() => {
@@ -624,7 +625,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     } finally { setSwitching(false); }
   }
 
-  const autoPlaceDisabled = !ready || readOnlyLayout || index.indexing || !!index.error || autoPlacing;
+  const autoPlaceDisabled = !ready || readOnlyLayout || arranging || index.indexing || !!index.error || autoPlacing;
   const notices = [...new Set([
     layoutError && (readOnlyLayout ? "Pins unavailable. " : "Pins not saved. ") + layoutError,
     ...warnings, index.error, index.cacheError,
@@ -732,6 +733,8 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                 notes={filtered}
                 emptySpace={ready && all.length === 0}
                 allNotes={graph.nodes}
+                arranging={arranging}
+                onArranging={setArranging}
                 layoutReadOnly={readOnlyLayout || !ready}
                 onDragStart={pop === "search" ? () => setPop("") : undefined}
                 onAutoPlaceCancelled={cancelAutoPlace}
@@ -756,7 +759,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                 nodeDistance={spacing.nodeDistance}
                 kingDistance={spacing.kingDistance}
               />
-              {!graph.nodes.length && pop !== "search" && (
+              {(!graph.nodes.length || (arranging && filtered.length > 0)) && pop !== "search" && (
                 <div className="empty-location" role="status">
                   {loadError ? <>
                     <strong>Couldn’t open this Space</strong>
@@ -764,7 +767,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                     <button onClick={() => reloadSpace()}>Try again</button>
                     {isTauri() && <button onClick={folder}>Choose notes folder…</button>}
                   </> : !ready ? "Opening Space…" : all.length ? <>
-                    <strong>Organizing {all.length} {all.length === 1 ? "note" : "notes"}…</strong>
+                    <strong>{arranging ? "Arranging" : "Organizing"} {all.length} {all.length === 1 ? "note" : "notes"}…</strong>
                     <span>{index.progress ? `Indexing locally · ${index.progress}` : "You can write or search while the map loads."}</span>
                     <button onClick={() => setPop("search")}>Browse recent notes</button>
                   </> : archived.length ? <>
@@ -847,6 +850,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                           <button
                             type="button"
                             className="settings-reset"
+                            disabled={arranging}
                             onClick={resetSpacingSettings}
                           >
                             Reset
@@ -872,6 +876,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                       <input
                         type="range"
                         aria-label="Floating note distance"
+                        disabled={arranging}
                         min="0.5"
                         max="2.5"
                         step="0.05"
@@ -893,7 +898,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                       </span>
                       <input
                         type="range"
-                        disabled={readOnlyLayout || index.indexing || !!index.error}
+                        disabled={readOnlyLayout || arranging || index.indexing || !!index.error}
                         aria-label="Pinned note distance"
                         min="0.5"
                         max="2.5"

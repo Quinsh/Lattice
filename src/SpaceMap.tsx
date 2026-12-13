@@ -20,7 +20,10 @@ import {
   resolvePinGravity,
   type PinWinners,
   type PhysicsCardNode,
+  type PhysicsEdge,
+  type PhysicsOptions,
 } from "./engine/physics2d";
+import { BACKGROUND_LAYOUT_SIZE, settleLayout } from "./engine/settleLayout";
 import { cardBounds, cardSize, estimateCardDimensions } from "./cards";
 import { adjacentCard, cameraBetween, frameNote, fullScale, zoomAt, zoomAtCard, type Camera, type Size } from "./camera";
 import { useSpaceCamera } from "./useSpaceCamera";
@@ -42,6 +45,8 @@ type MapProps = {
   notes: AtomicNote[]; // Visible cards, in DOM order
   allNotes: AtomicNote[]; // The active Space, including filtered-out cards
   layoutReadOnly: boolean;
+  arranging: boolean;
+  onArranging: (active: boolean) => void;
   onDragStart?: () => void;
   onAutoPlaceCancelled: () => void;
   emptySpace: boolean;
@@ -255,6 +260,8 @@ export default function SpaceMap(p: MapProps) {
   const beforeAutoPlace = useRef<Map<string, PlanePos> | null>(null);
   const hasMountedRef = useRef<boolean>(false);
   const simFrameRef = useRef<number>(0);
+  const cancelJob = useRef<(() => void) | undefined>(undefined);
+  const { arranging, onArranging: setArranging } = p;
   const pendingMotion = useRef<Set<string> | "all" | null>(null);
   const resumeMotion = useRef<(() => void) | null>(null);
   const settleFadeTimerRef = useRef<number>(0);
@@ -303,7 +310,7 @@ export default function SpaceMap(p: MapProps) {
     const el = area.current!;
     function wheel(event: WheelEvent) {
       event.preventDefault();
-      if (dragRef.current || pan.current) return;
+      if (!hasMountedRef.current || dragRef.current || pan.current) return;
       const rect = el.getBoundingClientRect();
       const dx = event.clientX - rect.left - rect.width / 2;
       const dy = event.clientY - rect.top - rect.height / 2;
@@ -336,7 +343,7 @@ export default function SpaceMap(p: MapProps) {
   const suppressClickIdRef = useRef<string>("");
   useImperativeHandle(p.controls, () => ({
     zoom(direction) {
-      if (dragRef.current || pan.current || !p.notes.length) return;
+      if (!hasMountedRef.current || dragRef.current || pan.current || !p.notes.length) return;
       const current = cameraRef.current;
       const focus = document.activeElement;
       const card = focus instanceof HTMLButtonElement && focus.parentElement === cardList.current &&
@@ -351,15 +358,21 @@ export default function SpaceMap(p: MapProps) {
 
   const edges = p.edges;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     return () => {
-      cancelAnimationFrame(simFrameRef.current);
+      stopMotion();
       clearTimeout(settleFadeTimerRef.current);
       if (dragRef.current) {
         cancelAnimationFrame(dragRef.current.simFrame);
       }
     };
   }, []);
+
+  function stopMotion() {
+    cancelAnimationFrame(simFrameRef.current);
+    cancelJob.current?.();
+    cancelJob.current = undefined;
+  }
 
   function restorePositions(snapshot: Map<string, PlanePos>) {
     livePositionsRef.current = snapshot;
@@ -370,7 +383,7 @@ export default function SpaceMap(p: MapProps) {
   function cancelAutoPlace() {
     if (!kingSimActiveRef.current) return;
     kingSimActiveRef.current = false;
-    cancelAnimationFrame(simFrameRef.current);
+    stopMotion();
     clearTimeout(settleFadeTimerRef.current);
     setActiveKingEdges([]);
     setSettlingIds(new Set());
@@ -414,11 +427,50 @@ export default function SpaceMap(p: MapProps) {
     }
     setPositions(next);
     if (settled) {
+      hasMountedRef.current = true;
+      setArranging(false);
       restoreCamera();
       pendingMotion.current = null;
       resumeMotion.current = null;
       p.onPositionsSettled?.(autoOnly);
     }
+  }
+
+  function startSimulation(
+    nodes: PhysicsCardNode[],
+    options: PhysicsOptions,
+    onAutoPlace?: (nodes: PhysicsCardNode[]) => void,
+  ) {
+    if (options.mode !== "instant") return new SpaceSimulation(nodes, edges, options);
+
+    const done = onAutoPlace ?? ((next: PhysicsCardNode[]) => commitPositions(next, true));
+    if (nodes.length < BACKGROUND_LAYOUT_SIZE) {
+      done(new SpaceSimulation(nodes, edges, options).settleAll());
+      return;
+    }
+
+    const { pinCandidates, ...config } = options;
+    config.pinWinners ??= resolvePinGravity(nodes, edges, pinCandidates).winners;
+    const weight = ({ source, target, similarity }: PhysicsEdge) => ({ source, target, similarity });
+    const weights = edges.map(weight);
+    if (config.kingAutoPlace) {
+      const kings = config.kingAutoPlace;
+      config.kingAutoPlace = { ...kings, kingEdges: kings.kingEdges.map(weight) };
+    }
+    const run = () => {
+      cancelJob.current = settleLayout({ nodes, edges: weights, options: config }, next => {
+        cancelJob.current = undefined;
+        done(next);
+      });
+    };
+    if (!onAutoPlace) {
+      // A drag can interrupt this work. Escape should resume the previous
+      // solve from the same snapshot, without keeping its old worker alive.
+      pendingMotion.current = options.activeIds ?? "all";
+      resumeMotion.current = run;
+      if (!hasMountedRef.current) setArranging(true);
+    }
+    run();
   }
 
   // Drags and Auto place temporarily take ownership of the frame loop.
@@ -487,7 +539,7 @@ export default function SpaceMap(p: MapProps) {
     resumeMotion.current = null;
     cancelAutoPlace();
     cancelDrag();
-    cancelAnimationFrame(simFrameRef.current);
+    stopMotion();
     clearTimeout(settleFadeTimerRef.current);
     setSettlingIds(new Set());
     setActiveKingEdges([]);
@@ -502,6 +554,7 @@ export default function SpaceMap(p: MapProps) {
     if (!p.allNotes.length) {
       // First capture in an empty Space should use the current framing.
       if (p.emptySpace) hasMountedRef.current = true;
+      setArranging(false);
       pendingMotion.current = null;
       measuredDimsRef.current.clear();
       prevNoteSnapshotRef.current.clear();
@@ -511,7 +564,9 @@ export default function SpaceMap(p: MapProps) {
     }
 
     const initial = !hasMountedRef.current;
-    hasMountedRef.current = true;
+    // A save during the very first layout supersedes its geometry. Wait
+    // for matching weights instead of showing a stack of unplaced cards.
+    if (initial && provisional) return;
     const previous = prevNoteSnapshotRef.current;
     // A rapid second edit must not freeze cards still traveling toward
     // a changed pin, or stop the first edit's neighborhood mid-flight.
@@ -615,7 +670,7 @@ export default function SpaceMap(p: MapProps) {
     }
     const instant = initial || reducedMotion() || (!changed.size && !pinsChanged);
     const distance = p.nodeDistance ?? 1;
-    const sim = new SpaceSimulation(physicsNodes, edges, {
+    const sim = startSimulation(physicsNodes, {
       pinWinners: winners, nodeDistanceScale: distance, activeIds,
       mode: instant ? "instant" : "space",
       repulsionRange: 90 * distance,
@@ -623,10 +678,7 @@ export default function SpaceMap(p: MapProps) {
       newAnchor: initial ? .016 : 0,
       maxTicks: initial ? 90 : undefined,
     });
-    if (instant) {
-      commitPositions(sim.settleAll(), true);
-      return;
-    }
+    if (!sim) return;
 
     pendingMotion.current = activeIds ?? "all";
     setSettlingIds(new Set(activeIds ?? changed));
@@ -644,28 +696,16 @@ export default function SpaceMap(p: MapProps) {
     handledAutoPlaceSeqRef.current = req.seq;
     const kingIdSet = new Set(req.kingIds);
     const pins = p.notes.filter(n => n.pinned);
-    if (p.layoutReadOnly || dragRef.current || pins.length < 2 ||
+    if (p.layoutReadOnly || !hasMountedRef.current || dragRef.current || pins.length < 2 ||
         pins.length !== kingIdSet.size || pins.some(n => !kingIdSet.has(n.id))) {
       p.onAutoPlaceCancelled();
       return;
     }
-    cancelAnimationFrame(simFrameRef.current);
+    stopMotion();
     clearTimeout(settleFadeTimerRef.current);
     beforeAutoPlace.current ??= new Map(livePositionsRef.current);
     const physicsNodes = liveNodes();
     const instant = reducedMotion();
-    const sim = new SpaceSimulation(physicsNodes, edges, {
-      pinCandidates: p.pinCandidates,
-      mode: instant ? "instant" : "space",
-      nodeDistanceScale: p.nodeDistance ?? 1,
-      repulsionRange: 90 * (p.nodeDistance ?? 1),
-      kingAutoPlace: {
-        kingIds: kingIdSet,
-        kingEdges: req.kingEdges,
-        kingDistanceScale: req.kingDistance ?? p.kingDistance ?? 1,
-      },
-    });
-
     const finalizeKingPlace = (nodes: PhysicsCardNode[]) => {
       kingSimActiveRef.current = false;
       beforeAutoPlace.current = null;
@@ -717,13 +757,20 @@ export default function SpaceMap(p: MapProps) {
       }
     };
 
-    if (instant) {
-      sim.settleAll();
-      finalizeKingPlace(sim.nodes);
-      return;
-    }
-
     kingSimActiveRef.current = true;
+    const sim = startSimulation(physicsNodes, {
+      pinCandidates: p.pinCandidates,
+      mode: instant ? "instant" : "space",
+      nodeDistanceScale: p.nodeDistance ?? 1,
+      repulsionRange: 90 * (p.nodeDistance ?? 1),
+      kingAutoPlace: {
+        kingIds: kingIdSet,
+        kingEdges: req.kingEdges,
+        kingDistanceScale: req.kingDistance ?? p.kingDistance ?? 1,
+      },
+    }, finalizeKingPlace);
+
+    if (!sim) return;
     setActiveKingEdges(req.kingEdges);
     setSettlingIds(new Set(p.notes.map((n) => n.id)));
 
@@ -752,16 +799,17 @@ export default function SpaceMap(p: MapProps) {
 
     if (
       dragRef.current ||
+      !hasMountedRef.current ||
       kingSimActiveRef.current ||
       !p.allNotes.some((n) => !n.pinned)
     ) {
       return;
     }
 
-    cancelAnimationFrame(simFrameRef.current);
+    stopMotion();
     const physicsNodes = liveNodes();
     const instant = reducedMotion();
-    const sim = new SpaceSimulation(physicsNodes, edges, {
+    const sim = startSimulation(physicsNodes, {
       pinCandidates: p.pinCandidates,
       mode: instant ? "instant" : "space",
       nodeDistanceScale: nextDist,
@@ -769,10 +817,7 @@ export default function SpaceMap(p: MapProps) {
       rebalanceSpacing: true,
     });
 
-    if (instant) {
-      commitPositions(sim.settleAll(), true);
-      return;
-    }
+    if (!sim) return;
 
     pendingMotion.current = "all";
     animateFloating(sim);
@@ -1010,7 +1055,7 @@ export default function SpaceMap(p: MapProps) {
                     drag.moved = true;
                     cancelAutoPlace();
                     drag.snapshot = new Map(livePositionsRef.current);
-                    cancelAnimationFrame(simFrameRef.current);
+                    stopMotion();
                     setManual(cameraRef.current);
                     setDraggingId(n.id);
                     p.onDragStart?.();
@@ -1122,8 +1167,9 @@ export default function SpaceMap(p: MapProps) {
     <div
       ref={area}
       className="plane space-map"
+      aria-busy={arranging}
       onPointerDown={(e) => {
-        if (e.button !== 0 || !e.isPrimary) return;
+        if (arranging || e.button !== 0 || !e.isPrimary) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         pan.current = { x: e.clientX, y: e.clientY, camera: cameraRef.current };
       }}

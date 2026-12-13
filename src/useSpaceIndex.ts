@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LatticeSemanticEngine, type AtomicNote, type Point, type SemanticGraphResult } from "./engine/semanticEngine";
 import { WebWorkerEmbedder } from "./engine/embedder";
+import { BACKGROUND_LAYOUT_SIZE } from "./engine/settleLayout";
 import { clearSemanticCache, loadSemanticCache, saveSemanticCache } from "./layoutStore";
 import { type SpaceSession, message } from "./spaceSession";
 
@@ -48,11 +49,13 @@ export function useSpaceIndex(session: SpaceSession) {
     });
   }, [dir, engine]);
 
-  // Coalesce the index and immediate measured settlement into one disk write.
-  const scheduleCache = useCallback(() => {
-    if (!suspended.current && !timer.current && savedVersion.current !== engine.cacheVersion) {
-      timer.current = window.setTimeout(writeCache, 100);
-    }
+  // Let a large measured layout finish before serializing thousands of
+  // vectors twice. A switch, close or long-running solve still flushes it.
+  const scheduleCache = useCallback((awaitLayout = false) => {
+    if (suspended.current || savedVersion.current === engine.cacheVersion) return;
+    if (timer.current && awaitLayout) return;
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(writeCache, awaitLayout ? 5000 : 100);
   }, [writeCache, engine]);
 
   const flushCache = useCallback(async () => {
@@ -133,7 +136,7 @@ export function useSpaceIndex(session: SpaceSession) {
       setResult({ graph, notes });
       setProgress("");
       setRebuilding(false);
-      if (notes.length) scheduleCache();
+      if (notes.length) scheduleCache(notes.length >= BACKGROUND_LAYOUT_SIZE);
       else if (result?.notes.length) {
         clearTimeout(timer.current);
         timer.current = 0;
