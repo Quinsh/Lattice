@@ -1,11 +1,16 @@
 //! Authored Markdown and layout share a lock and conflict policy. The semantic
 //! cache is disposable and never participates in these transactions.
+#[cfg(unix)]
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::{
     collections::BTreeMap,
     fs,
     io::{ErrorKind, Write},
     path::Path,
 };
+
+#[cfg(target_os = "macos")]
+mod macos;
 
 pub type Files = BTreeMap<String, String>;
 const LAYOUT: &str = "lattice-layout.json";
@@ -17,7 +22,6 @@ const MOVED: &str = "The Space folder moved or was replaced. Reopen it before ma
 // Carry the identity as text so JavaScript never rounds a 64-bit inode.
 #[cfg(unix)]
 fn identity(metadata: &fs::Metadata) -> String {
-    use std::os::unix::fs::MetadataExt;
     format!("{}:{}", metadata.dev(), metadata.ino())
 }
 
@@ -200,19 +204,47 @@ fn read_layout_contents(folder: &Path) -> Result<Option<String>, String> {
     Ok(raw)
 }
 
-// NamedTempFile defaults to 0600. Keep new notes private, but don't silently
-// remove an owner's existing sharing permissions when replacing a document.
+// A Finder tag, ACL change or a second hard link may leave the bytes unchanged.
 #[cfg(unix)]
-fn preserve_access(original: &fs::Metadata, replacement: &fs::File) -> Result<(), String> {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let new = replacement.metadata().map_err(|e| e.to_string())?;
-    if original.uid() == new.uid() && original.gid() == new.gid() {
-        let mode = original.mode() & 0o777;
-        if mode != new.mode() & 0o777 {
-            replacement
-                .set_permissions(fs::Permissions::from_mode(mode))
-                .map_err(|e| e.to_string())?;
+fn same_revision(original: &fs::Metadata, current: &fs::Metadata) -> bool {
+    original.dev() == current.dev()
+        && original.ino() == current.ino()
+        && original.len() == current.len()
+        && original.mode() == current.mode()
+        && original.uid() == current.uid()
+        && original.gid() == current.gid()
+        && original.ctime() == current.ctime()
+        && original.ctime_nsec() == current.ctime_nsec()
+        && current.nlink() == 1
+}
+
+// NamedTempFile defaults to 0600. Apply the original sharing rules only to the
+// replacement, without taking ownership of another user's file or copying setid.
+#[cfg(unix)]
+fn preserve_access(
+    original: &fs::Metadata,
+    source: &fs::File,
+    replacement: &fs::File,
+) -> std::io::Result<()> {
+    let new = replacement.metadata()?;
+    if original.uid() != new.uid() {
+        return Err(std::io::Error::other("The file has a different owner."));
+    }
+    if original.gid() != new.gid() {
+        std::os::unix::fs::fchown(replacement, None, Some(original.gid()))?;
+        if replacement.metadata()?.gid() != original.gid() {
+            return Err(std::io::Error::other(
+                "The file's group could not be preserved.",
+            ));
         }
+    }
+    #[cfg(target_os = "macos")]
+    macos::preserve(source, replacement)?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = source;
+    let mode = original.mode() & 0o777;
+    if mode != new.mode() & 0o777 {
+        replacement.set_permissions(fs::Permissions::from_mode(mode))?;
     }
     Ok(())
 }
@@ -227,8 +259,22 @@ fn write_authored<'a>(
 ) -> Result<(), String> {
     check_folder(folder, opened)?;
     let mut tmp = tempfile::NamedTempFile::new_in(folder).map_err(|e| e.to_string())?;
+    let recovery = if name == LAYOUT {
+        ""
+    } else {
+        " Use Save as copy to keep the edit."
+    };
+    #[cfg(unix)]
+    let metadata_error =
+        |e| format!("Cannot preserve permissions or metadata for {name}. {e}{recovery}");
+    #[cfg(target_os = "macos")]
+    if expected.is_some() {
+        macos::prepare_replacement(tmp.as_file()).map_err(metadata_error)?;
+    }
     tmp.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
-    tmp.as_file().sync_all().map_err(|e| e.to_string())?;
+    if expected.is_none() {
+        tmp.as_file().sync_all().map_err(|e| e.to_string())?;
+    }
 
     let _lock = lock_folder(folder, true)?;
     check_folder(folder, opened)?;
@@ -243,7 +289,7 @@ fn write_authored<'a>(
             ));
         }
     }
-    if expected.is_some() {
+    if let Some(expected) = expected {
         let original = target.symlink_metadata().map_err(|e| match e.kind() {
             ErrorKind::NotFound => conflict(),
             _ => e.to_string(),
@@ -251,22 +297,41 @@ fn write_authored<'a>(
         if !original.is_file() {
             return Err(conflict());
         }
+        #[cfg(unix)]
+        if original.nlink() != 1 {
+            return Err(format!(
+                "Replacing {name} would break a hard link.{recovery}"
+            ));
+        }
         if original.permissions().readonly() {
-            return Err(format!("{name} is read-only."));
+            return Err(format!("{name} is read-only.{recovery}"));
         }
         // Replacement needs only directory access. Check effective file access
         // too, without truncating the file. A group write bit alone can make
         // readonly() false even when this user is denied a write.
-        let _writable = fs::OpenOptions::new()
-            .write(true)
-            .open(&target)
-            .map_err(|e| format!("Cannot write {name}. {e}"))?;
-        if read_regular(&target)?.as_deref() != expected {
+        #[cfg(target_os = "macos")]
+        let source = macos::open_for_replacement(&_lock, name, &target);
+        #[cfg(not(target_os = "macos"))]
+        let source = fs::File::options().read(true).write(true).open(&target);
+        let source = source.map_err(|e| format!("Cannot write {name}. {e}{recovery}"))?;
+        #[cfg(unix)]
+        if !same_revision(&original, &source.metadata().map_err(|e| e.to_string())?) {
+            return Err(conflict());
+        }
+        if std::io::read_to_string(&source).map_err(|e| e.to_string())? != expected {
             return Err(conflict());
         }
         #[cfg(unix)]
-        preserve_access(&original, tmp.as_file())?;
+        preserve_access(&original, &source, tmp.as_file()).map_err(metadata_error)?;
+        tmp.as_file().sync_all().map_err(|e| e.to_string())?;
         check_folder(folder, opened)?;
+        #[cfg(unix)]
+        if !same_revision(
+            &original,
+            &target.symlink_metadata().map_err(|_| conflict())?,
+        ) {
+            return Err(conflict());
+        }
         tmp.persist(target).map_err(|e| e.to_string())?;
     } else {
         if name == LAYOUT {
@@ -634,6 +699,146 @@ mod tests {
         fs::remove_file(dir.join(LAYOUT)).unwrap();
         assert!(write_layout(dir, "third", Some("second")).is_err());
         assert!(!dir.join(LAYOUT).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replacement_does_not_split_hard_linked_notes_or_layouts() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        for name in [FILE, LAYOUT] {
+            let path = dir.join(name);
+            let link = dir.join(format!("linked-{name}"));
+            fs::write(&path, "old").unwrap();
+            fs::hard_link(&path, &link).unwrap();
+            let error = if name == LAYOUT {
+                write_layout(dir, "new", Some("old"))
+            } else {
+                write_note(dir, NOTE, "new", Some("old"), None)
+            }
+            .unwrap_err();
+            assert!(error.contains("hard link"));
+            assert_eq!(error.contains("Save as copy"), name == FILE);
+            assert_eq!(fs::read_to_string(&path).unwrap(), "old");
+            assert_eq!(
+                path.metadata().unwrap().ino(),
+                link.metadata().unwrap().ino()
+            );
+        }
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 4);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn mac_tool(tool: &str, args: &[&str], path: &Path) -> String {
+        let result = std::process::Command::new(tool)
+            .args(args)
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        String::from_utf8(result.stdout).unwrap()
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_preserves_finder_tags_and_binary_attributes_but_not_stale_checksums() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let path = dir.join(FILE);
+        fs::write(&path, "old").unwrap();
+        let attr = |args: &[&str]| mac_tool("/usr/bin/xattr", args, &path);
+        let tags = "com.apple.metadata:_kMDItemUserTags";
+        let plist = "<plist version=\"1.0\"><array><string>Blue\n4</string></array></plist>";
+        attr(&["-w", tags, plist]);
+        let quarantine = "0081;00000001;LatticeTests;";
+        attr(&["-w", "com.apple.quarantine", quarantine]);
+        attr(&["-wx", "org.example.binary", "00ff4200"]);
+        attr(&["-w", "org.example.empty", ""]);
+        attr(&["-w", "org.example.checksum#C", "stale"]);
+        attr(&["-w", "org.example.transient#N", "temporary"]);
+        let binary = attr(&["-px", "org.example.binary"]);
+        let original = path.metadata().unwrap();
+        write_note(dir, NOTE, "new", Some("old"), None).unwrap();
+        let new = path.metadata().unwrap();
+        assert_ne!(new.ino(), original.ino());
+        assert_eq!((new.uid(), new.gid()), (original.uid(), original.gid()));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(attr(&["-p", tags]).trim_end(), plist);
+        assert_eq!(attr(&["-p", "com.apple.quarantine"]).trim_end(), quarantine);
+        assert_eq!(attr(&["-px", "org.example.binary"]), binary);
+        assert!(attr(&["-px", "org.example.empty"]).trim().is_empty());
+        let names = attr(&[]);
+        assert!(!names.contains("org.example.checksum#C"));
+        assert!(!names.contains("org.example.transient#N"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_preserves_exact_acl_even_when_the_folder_adds_new_rules() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let path = dir.join(FILE);
+        write_note(dir, NOTE, "old", None, None).unwrap();
+        // The built-in everyone group differs from the parent on a typical Mac.
+        // Keep the fixture owner-only while exercising the group transfer.
+        let original_file = fs::File::open(&path).unwrap();
+        const EVERYONE: u32 = 12;
+        std::os::unix::fs::fchown(&original_file, None, Some(EVERYONE)).unwrap();
+        mac_tool("/bin/chmod", &["+a", "everyone deny append"], &path);
+        let acl = || {
+            mac_tool("/bin/ls", &["-lne"], &path)
+                .lines()
+                .skip(1)
+                .collect::<String>()
+        };
+        let original = acl();
+        assert!(!original.is_empty());
+        mac_tool(
+            "/bin/chmod",
+            &["+a", "everyone deny execute,file_inherit,only_inherit"],
+            dir,
+        );
+        write_note(dir, NOTE, "new", Some("old"), None).unwrap();
+        assert_eq!(acl(), original);
+        assert_eq!(path.metadata().unwrap().gid(), EVERYONE);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_denied_metadata_or_replacement_does_not_leave_a_temporary_copy() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let path = dir.join(FILE);
+        fs::write(&path, "old").unwrap();
+        mac_tool(
+            "/usr/bin/xattr",
+            &["-w", "org.example.tag", "original"],
+            &path,
+        );
+        for restriction in ["everyone deny readextattr", "everyone deny delete"] {
+            mac_tool("/bin/chmod", &["+a", restriction], &path);
+            let original = path.metadata().unwrap();
+            let result = write_note(dir, NOTE, "new", Some("old"), None);
+            for file in fs::read_dir(dir).unwrap() {
+                mac_tool("/bin/chmod", &["-N"], &file.unwrap().path());
+            }
+            let error = result.unwrap_err();
+            if restriction.ends_with("readextattr") {
+                assert!(error.contains("metadata") && error.contains("Save as copy"));
+            }
+            assert_eq!(original.ino(), path.metadata().unwrap().ino());
+            assert_eq!(fs::read_to_string(&path).unwrap(), "old");
+            assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+        }
+        assert_eq!(
+            mac_tool("/usr/bin/xattr", &["-p", "org.example.tag"], &path).trim(),
+            "original"
+        );
     }
 
     #[cfg(unix)]
