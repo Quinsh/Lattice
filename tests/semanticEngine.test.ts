@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { estimateCardDimensions } from "../src/cards.ts";
+import { cardText, estimateCardDimensions } from "../src/cards.ts";
 import { computeContextAttraction } from "../src/engine/contextScorer.ts";
 import {
   cosineSimilarity,
@@ -75,11 +75,11 @@ function assertNoAABBOverlaps(
   for (let i = 0; i < nodes.length; i++) {
     const ni = nodes[i];
     assert.ok(ni.position, `Expected position on node ${ni.id}`);
-    const dimsI = estimateCardDimensions(ni.previewText || ni.text);
+    const dimsI = estimateCardDimensions(cardText(ni));
     for (let j = i + 1; j < nodes.length; j++) {
       const nj = nodes[j];
       assert.ok(nj.position, `Expected position on node ${nj.id}`);
-      const dimsJ = estimateCardDimensions(nj.previewText || nj.text);
+      const dimsJ = estimateCardDimensions(cardText(nj));
       const dx = Math.abs(ni.position.x - nj.position.x);
       const dy = Math.abs(ni.position.y - nj.position.y);
       const overlaps =
@@ -706,7 +706,7 @@ describe("Lattice Semantic Engine & 2D Physics Verification", () => {
 
     const kingIds = new Set(["k1", "k2", "k3"]);
     const simNodes = graph.nodes.map((n) => {
-      const dims = estimateCardDimensions(n.previewText || n.text);
+      const dims = estimateCardDimensions(cardText(n));
       return {
         id: n.id,
         x: n.position!.x,

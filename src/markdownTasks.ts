@@ -20,10 +20,10 @@ export function firstTask(source: string) {
 // A task-first document is complete only when every actual task is checked.
 // Use list item offsets, so example code and prose cannot affect the filter.
 export function checklistState(markdown: string, tree?: Nodes) {
-  const firstAt = firstTask(markdown)?.at;
-  if (firstAt === undefined || needsPlainText(markdown)) return;
+  const first = firstTask(markdown);
+  if (!first || needsPlainText(markdown)) return;
   let total = 0;
-  let completed = true;
+  let checked = 0;
   function visit(node: Nodes) {
     if (node.type === "listItem") {
       const at = node.position?.start.offset;
@@ -32,9 +32,9 @@ export function checklistState(markdown: string, tree?: Nodes) {
         const marker = task.exec(markdown.slice(at));
         // GFM needs content after the checkbox in the same paragraph.
         if (marker && /[^ \t]/.test(markdown.slice(at + marker[0].length, paragraph.position?.end.offset))) {
-          if (!total && at !== firstAt) return;
+          if (!total && at !== first?.at) return;
           total++;
-          if (!isChecked(marker)) completed = false;
+          if (isChecked(marker)) checked++;
         }
       }
     }
@@ -46,7 +46,7 @@ export function checklistState(markdown: string, tree?: Nodes) {
     // Keep unparseable notes visible even when completed tasks are hidden.
     return;
   }
-  if (total) return { completed, total, at: firstAt };
+  if (total) return { completed: checked === total, checked, total, at: first.at, firstChecked: first.checked };
 }
 
 // Keep the full Markdown parse off the typing path. In source, hide the

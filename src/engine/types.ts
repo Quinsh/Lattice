@@ -25,6 +25,7 @@ export interface AtomicNote {
   date: string;
   isTask: boolean;
   isCompleted: boolean;
+  checklist?: { checked: number; total: number; firstChecked: boolean };
   clusterId?: string;
   position?: Point;
   pinned?: boolean;

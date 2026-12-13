@@ -1,4 +1,4 @@
-import { estimateCardDimensions } from "../cards.ts";
+import { cardText, estimateCardDimensions } from "../cards.ts";
 import { usableCoordinate } from "./coordinates.ts";
 import { scoreGraph, type GraphMemo } from "./graphScorer.ts";
 import {
@@ -598,7 +598,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     const physicsNodes: PhysicsCardNode[] = workingNotes.map((note) => {
       const rec = layout?.notes[note.id];
       const isPinned = Boolean(rec?.pinned ?? note.pinned);
-      const dims = estimateCardDimensions(note.previewText || note.text);
+      const dims = estimateCardDimensions(cardText(note));
 
       const known = knownCoords.get(note.id);
       if (known) {

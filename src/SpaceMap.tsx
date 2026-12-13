@@ -27,7 +27,7 @@ import {
 import { BACKGROUND_LAYOUT_SIZE, settleLayout } from "./engine/settleLayout";
 import { RegionGlows, Threads } from "./MapRelations";
 import CardPeek, { type Inspection } from "./CardPeek";
-import { cardBounds, estimateCardDimensions } from "./cards";
+import { cardBounds, cardText, estimateCardDimensions, taskLabel } from "./cards";
 import { adjacentCard, cameraBetween, entryCard, frameNote, fullScale, zoomAt, zoomAtCard, type Camera, type Size } from "./camera";
 import { useSpaceCamera } from "./useSpaceCamera";
 import { cardPreview } from "./cardPreview";
@@ -85,7 +85,7 @@ function measureCards(nodes: AtomicNote[], list: HTMLDivElement | null) {
     const el = buttons?.[i] as HTMLButtonElement | undefined;
     dims.set(note.id, el?.offsetWidth && el.offsetHeight
       ? { width: el.offsetWidth / fullScale, height: el.offsetHeight / fullScale }
-      : estimateCardDimensions(note.previewText ?? note.text));
+      : estimateCardDimensions(cardText(note)));
   });
   return dims;
 }
@@ -208,7 +208,7 @@ export default function SpaceMap(p: MapProps) {
     return note && !p.notes.some((n) => n.id === note.id) ? [...p.notes, note] : p.notes;
   }, [p.notes, p.preview]);
   const previews = useMemo(
-    () => displayed.map((n) => cardPreview(n.previewText ?? n.text)),
+    () => displayed.map((n) => cardPreview(cardText(n))),
     [displayed],
   );
 
@@ -246,7 +246,7 @@ export default function SpaceMap(p: MapProps) {
       ...note,
       position: positions[note.id] ?? note.position ?? { x: 0, y: 0 },
       ...(measuredDimsRef.current.get(note.id) ??
-        estimateCardDimensions(note.previewText ?? note.text)),
+        estimateCardDimensions(cardText(note))),
     })), 28);
     return {
       x: bounds.x,
@@ -567,7 +567,7 @@ export default function SpaceMap(p: MapProps) {
       const pinned = Boolean(n.pinned);
       const pos = pinned ? n.position : live ?? n.position;
       const x = pos?.x ?? 0, y = pos?.y ?? 0;
-      const text = n.previewText ?? n.text;
+      const text = cardText(n);
       if (!dims.has(n.id)) {
         // Reuse the last actual size. Only cards created or edited while
         // hidden need an estimate, corrected when they reappear.
@@ -713,7 +713,7 @@ export default function SpaceMap(p: MapProps) {
         const note = p.allNotes[index];
         if (note) {
           nextSnap.set(node.id, {
-            text: note.previewText ?? note.text,
+            text: cardText(note),
             pinned: kingIdSet.has(node.id) || Boolean(note.pinned),
             x: rx,
             y: ry,
@@ -830,7 +830,7 @@ export default function SpaceMap(p: MapProps) {
     return p.allNotes.map((n) => {
       const dims =
         measuredDimsRef.current.get(n.id) ??
-        estimateCardDimensions(n.previewText ?? n.text);
+        estimateCardDimensions(cardText(n));
       const cur =
         livePositionsRef.current.get(n.id) ?? n.position ?? { x: 0, y: 0 };
       const vel = liveVelocitiesRef.current.get(n.id);
@@ -894,7 +894,7 @@ export default function SpaceMap(p: MapProps) {
           data-note-id={n.id}
           aria-label={[
             n.pinned ? "Pinned" : "",
-            n.isTask ? n.isCompleted ? "Completed task" : "Task" : "",
+            taskLabel(n),
             previews[i],
           ].filter(Boolean).join(", ")}
           className={
@@ -1067,7 +1067,9 @@ export default function SpaceMap(p: MapProps) {
         >
           <span className="card-head">
             <span className="cardmark" aria-hidden="true">
-              {n.isTask && (n.isCompleted ? "☑" : "□")}
+              {n.checklist ? (
+                <span className="card-progress">{n.checklist.checked} / {n.checklist.total}</span>
+              ) : n.isTask && (n.isCompleted ? "☑" : "□")}
             </span>
             {n.pinned && (
               <span

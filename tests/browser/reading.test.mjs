@@ -48,6 +48,8 @@ async function open(t, files = {}, layout) {
 it("keeps a partially checked list visible and preserves the focused item and source", async t => {
   const source = "- [ ] First\r\n  - [ ] Nested\r\n- [ ] Last\r\n\r\n~~~\r\n- [ ] Example\r\n~~~";
   const { page, button, card, key, saved } = await open(t, { [first]: source });
+  assert.equal(await card.locator(".card-progress").textContent(), "0 / 3");
+  assert.match(await card.locator(".cardtext").textContent(), /^\[ \] First/);
   await card.click();
   assert.equal(await button("Mark complete").count(), 0);
   await key("Meta+e");
@@ -59,6 +61,8 @@ it("keeps a partially checked list visible and preserves the focused item and so
   assert.equal(await task("First").evaluate(el => document.activeElement === el), true);
   await key("Escape");
   assert.equal(await card.locator(".struck").count(), 0);
+  assert.equal(await card.locator(".card-progress").textContent(), "1 / 3");
+  assert.match(await card.getAttribute("aria-label"), /^1 of 3 tasks complete, \[x\] First/);
   await button("Workspace options").click();
   await page.getByLabel("Completed tasks").uncheck();
   await key("Escape");

@@ -278,6 +278,12 @@ header,
     sans-serif;
   text-shadow: 0 0 8px var(--tone);
 }
+.card-progress {
+  display: block;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+}
 .cardtext {
   font-size: var(--type);
   line-height: 1.38;

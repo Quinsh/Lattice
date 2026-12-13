@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { cardText, taskLabel } from "./cards";
 import type { AtomicNote } from "./engine/types";
 
 export type Inspection = {
@@ -57,11 +58,11 @@ export default function CardPeek({ inspection, note }: {
       <div aria-hidden="true" className="card-peek" ref={copy}>
         {(note.pinned || note.isTask) && (
           <div className="peek-label">
-            {[note.pinned && "Pinned", note.isTask && (note.isCompleted ? "Completed" : "Task")].filter(Boolean).join(" · ")}
+            {[note.pinned && "Pinned", taskLabel(note)].filter(Boolean).join(" · ")}
           </div>
         )}
         <div className={"peek-text" + (note.isCompleted ? " struck" : "")}>
-          {(note.previewText ?? note.text).slice(0, 1000)}
+          {cardText(note).slice(0, 1000)}
         </div>
       </div>
     </>

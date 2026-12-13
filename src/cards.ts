@@ -1,5 +1,17 @@
-import type { AtomicNote } from "./engine/semanticEngine";
+import type { AtomicNote } from "./engine/types";
 import { cardPreview } from "./cardPreview.ts";
+
+// The first marker is omitted from document titles and indexed text. On a
+// checklist card it belongs beside its item, just like the remaining markers.
+export function cardText(note: AtomicNote) {
+  const text = note.previewText ?? note.text;
+  return note.checklist ? (note.checklist.firstChecked ? "[x] " : "[ ] ") + text : text;
+}
+
+export function taskLabel(note: AtomicNote) {
+  if (note.checklist) return `${note.checklist.checked} of ${note.checklist.total} tasks complete`;
+  return note.isTask ? (note.isCompleted ? "Completed task" : "Task") : "";
+}
 
 export const cardSize = 68;
 type SizedNote = AtomicNote & { width?: number; height?: number };

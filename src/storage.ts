@@ -52,6 +52,9 @@ function documentNote(id: string, markdown: string): AtomicNote {
     const tree = fromMarkdown(markdown);
     const task = checklistState(markdown, tree);
     return { ...source, isTask: !!task, isCompleted: task?.completed ?? false,
+      ...(task && task.total > 1 && { checklist: {
+        checked: task.checked, total: task.total, firstChecked: task.firstChecked,
+      } }),
       ...documentText(markdown, !!task, tree) };
   } catch {
     return fallbackNote();
