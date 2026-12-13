@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Reading } from "./readerHistory";
 import { Search, X } from "lucide-react";
 import type { AtomicNote, LatticeSemanticEngine, WorkspaceLayoutFile } from "./engine/semanticEngine";
 import { excerptParts, prioritizeTitle, recentNotes, searchQuery, textMatches, type SearchMatch } from "./searchText";
 
-export type SearchFocus = { id: string; panelLeft: number };
+export type SearchFocus = { id: string; panelLeft: number; query: string };
 
 type Props = {
   preview: (focus: SearchFocus | null) => void;
@@ -29,15 +29,12 @@ export default function SpaceSearch({ resume, engine, notes, layout, findTitle, 
   const panel = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const runNow = useRef<(() => void) | null>(null);
-  const [query, setQuery] = useState(resume?.query ?? "");
-  const returning = useRef(resume?.id);
-  const [results, setResults] = useState<SearchMatch[] | null>(null);
-  const [active, setActive] = useState(0);
+  const [{ query, selected }, setSearch] = useState({ query: resume?.query ?? "", selected: resume?.id });
+  const [results, setResults] = useState<SearchMatch[] | "text" | null>(null);
   const [limit, setLimit] = useState(pageSize);
-  const [failed, setFailed] = useState(false);
   const [composing, setComposing] = useState(false);
   const { text, exact } = searchQuery(query);
-  const literal = exact || failed || offline || indexing;
+  const literal = exact || results === "text" || offline || indexing;
   const submitted = useRef(false);
   const target = !exact && text ? findTitle(text) : undefined;
   const matches = useMemo<SearchMatch[] | null>(() => {
@@ -47,11 +44,28 @@ export default function SpaceSearch({ resume, engine, notes, layout, findTitle, 
     return results;
   }, [composing, results, literal, notes, layout, text, target]);
 
+  // Only an explicit choice (including Back to results) follows a note when
+  // relevance replaces text order. Otherwise keep the best match at the top.
+  const active = selected && matches ? Math.max(0, matches.findIndex(hit => hit.note.id === selected)) : 0;
+  const activeId = matches?.[active]?.note.id;
+  const shown = Math.max(limit, active + 1);
+  const select = useCallback((id: string) => {
+    setSearch(current => current.query === query && current.selected !== id
+      ? { query, selected: id } : current);
+  }, [query]);
+
   useLayoutEffect(() => () => preview(null), [preview]);
 
   useEffect(() => {
     function outside(event: Event) {
-      if (!root.current?.contains(event.target as Node)) close();
+      if (root.current?.contains(event.target as Node)) return;
+      // A filtered preview exists only while search is open. Leave it mounted
+      // through the map's normal click, drag and pointer cancellation handlers.
+      if (event.type === "pointerdown" && event.target instanceof Element) {
+        const card = event.target.closest<HTMLElement>(".glassnote.search-focus");
+        if (card?.dataset.noteId) return select(card.dataset.noteId);
+      }
+      close();
     }
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("wheel", outside, true);
@@ -59,16 +73,18 @@ export default function SpaceSearch({ resume, engine, notes, layout, findTitle, 
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("wheel", outside, true);
     };
-  }, [close]);
+  }, [close, select]);
 
   useLayoutEffect(() => {
-    setActive(0);
-    setLimit(pageSize);
-    setFailed(false);
-    setResults(null);
     submitted.current = false;
-    if (list.current) list.current.scrollTop = 0;
-    if (!text || !notes.length || composing || exact || indexing || offline) return;
+    if (!text || !notes.length || composing || exact) return;
+    // Keep the text list interactive across the debounce and inference after
+    // indexing finishes. Editing the query clears it synchronously.
+    if (indexing || offline) {
+      setResults("text");
+      return;
+    }
+    setResults(previous => previous === "text" ? previous : null);
     const controller = new AbortController();
     const { signal } = controller;
     let waiting = 0;
@@ -79,19 +95,15 @@ export default function SpaceSearch({ resume, engine, notes, layout, findTitle, 
       // the full inference deadline, or open a long-forgotten Enter later.
       waiting = window.setTimeout(() => {
         submitted.current = false;
-        setFailed(true);
+        setResults("text");
       }, 500);
       engine.searchNotes(text, notes, signal).then(
         ranked => {
           window.clearTimeout(waiting);
           if (signal.aborted) return;
-          const hits = prioritizeTitle(ranked, target);
-          setFailed(false);
-          if (submitted.current && hits[0] && document.activeElement === input.current) {
-            pick(hits[0].note, query);
-          } else setResults(hits);
+          setResults(prioritizeTitle(ranked, target));
         },
-        () => { window.clearTimeout(waiting); if (!signal.aborted) setFailed(true); },
+        () => { window.clearTimeout(waiting); if (!signal.aborted) setResults("text"); },
       );
     };
     const timer = window.setTimeout(run, 120);
@@ -102,47 +114,45 @@ export default function SpaceSearch({ resume, engine, notes, layout, findTitle, 
       window.clearTimeout(timer);
       runNow.current = null;
     };
-  }, [engine, notes, text, exact, composing, indexing, offline, pick, target]);
+  }, [engine, notes, query, text, exact, composing, indexing, offline, target]);
 
   useLayoutEffect(() => {
-    if (!returning.current || !matches) return;
-    const index = matches.findIndex(hit => hit.note.id === returning.current);
-    if (index >= 0) {
-      setLimit(n => Math.max(n, index + 1));
-      setActive(index);
+    if (!matches || !submitted.current) return;
+    submitted.current = false;
+    if (!literal && activeId && (!selected || selected === activeId) && document.activeElement === input.current) {
+      pick(matches[active].note, query);
     }
-    if (!indexing || exact || !text) returning.current = undefined;
-  }, [matches, indexing, text, exact]);
+  }, [matches, active, activeId, selected, literal, pick, query]);
 
   useLayoutEffect(() => {
+    setLimit(n => Math.max(n, active + 1));
     list.current?.children[active]?.scrollIntoView({ block: "nearest" });
   }, [active, matches]);
 
-  const activeId = matches?.[active]?.note.id;
   useLayoutEffect(() => {
-    if (!text || matches?.length === 0) {
+    const el = panel.current;
+    if (!text || !activeId || !el) {
       preview(null);
       return;
     }
-    const el = panel.current;
-    if (!activeId || !el) return;
     const inspect = () => preview({
       id: activeId,
+      query,
       panelLeft: el.getBoundingClientRect().left,
     });
     inspect();
     window.addEventListener("resize", inspect);
     return () => window.removeEventListener("resize", inspect);
-  }, [activeId, matches, preview, text]);
+  }, [activeId, preview, query, text]);
 
   const hint = !notes.length ? "This Space is empty"
     : !text ? "Recent captures"
     : !matches ? "Searching…"
     : !matches.length ? (indexing && !exact ? "Indexing notes…" : "No text matches")
     : `${matches.length} ${matches.length === 1 ? "note" : "notes"}`;
-  const visible = useMemo(() => matches?.slice(0, limit).map(hit => ({
+  const visible = useMemo(() => matches?.slice(0, shown).map(hit => ({
     ...hit, parts: excerptParts(hit.note, text),
-  })), [matches, limit, text]);
+  })), [matches, shown, text]);
 
   return (
     <div className="space-search" ref={root} role="search" onKeyDown={event => {
@@ -163,7 +173,14 @@ export default function SpaceSearch({ resume, engine, notes, layout, findTitle, 
           placeholder="Search by word or meaning…"
           value={query}
           maxLength={2048}
-          onChange={event => { returning.current = undefined; setQuery(event.target.value); }}
+          onChange={event => {
+            if (query === event.target.value) return;
+            setSearch({ query: event.target.value, selected: undefined });
+            setResults(null);
+            setLimit(pageSize);
+            if (list.current) list.current.scrollTop = 0;
+          }}
+          onBlur={() => { submitted.current = false; }}
           onCompositionStart={() => setComposing(true)}
           onCompositionEnd={() => setComposing(false)}
           onKeyDown={event => {
@@ -186,8 +203,7 @@ export default function SpaceSearch({ resume, engine, notes, layout, findTitle, 
               event.preventDefault();
               const step = event.key === "ArrowDown" ? 1 : -1;
               const next = (active + step + matches.length) % matches.length;
-              setLimit(n => Math.max(n, next + 1));
-              setActive(next);
+              select(matches[next].note.id);
             }
           }}
         />
@@ -216,7 +232,7 @@ export default function SpaceSearch({ resume, engine, notes, layout, findTitle, 
                   <button type="button" role="option" aria-selected={i === active}
                     aria-posinset={i + 1} aria-setsize={matches!.length} id={`match-${i}`}
                     key={note.id} tabIndex={-1}
-                    onPointerMove={() => { if (active !== i) setActive(i); }}
+                    onPointerMove={() => { if (selected !== note.id) select(note.id); }}
                     onMouseDown={event => event.preventDefault()} onClick={() => pick(note, query)}>
                     <span>{parts.before}{parts.match && <mark>{parts.match}</mark>}{parts.after}</span>
                     {direct && <span className="search-score">Title</span>}

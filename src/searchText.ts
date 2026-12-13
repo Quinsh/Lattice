@@ -57,8 +57,18 @@ export function excerptParts(note: AtomicNote, query: string) {
     hit = pattern.exec(markdown);
     if (hit) text = markdown;
   }
-  const start = Math.max(0, (hit?.index ?? 0) - 22);
-  const left = start && /[\uDC00-\uDFFF]/.test(text[start]) ? start - 1 : start;
+  // The two-line result row can clip a late highlight well before the end
+  // of the 136-character excerpt, especially when it also shows a score.
+  const shortNote = 64;
+  let left = 0;
+  if (hit && text.length > shortNote && hit.index > 32) {
+    // Prefer a whole word in the leading context. Keep the window bounded
+    // for long identifiers and writing systems without spaces.
+    const start = hit.index - 32;
+    const boundary = text.slice(start - 1, hit.index + 1).search(/\s\S/u);
+    left = boundary < 0 ? hit.index - 22 : start + boundary;
+    if (/[\uDC00-\uDFFF]/.test(text[left])) left--;
+  }
   const end = Math.min(text.length, left + 136);
   const right = /[\uD800-\uDBFF]/.test(text[end - 1]) ? end - 1 : end;
   const pos = hit?.index ?? right;
