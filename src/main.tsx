@@ -44,9 +44,11 @@ function clampDistance(value: unknown, fallback = 1): number {
   return Math.min(2.5, Math.max(0.5, Math.round(value * 20) / 20));
 }
 
-function loadPhysicsSettings(): PhysicsSpacingSettings {
+function loadPhysicsSettings(key: string): PhysicsSpacingSettings {
   try {
-    const raw = localStorage.getItem(PHYSICS_SETTINGS_KEY);
+    // Older versions shared one value. Keep it as the initial preference
+    // without letting changes in one notebook rearrange every other map.
+    const raw = localStorage.getItem(key) ?? localStorage.getItem(PHYSICS_SETTINGS_KEY);
     if (!raw) return { nodeDistance: 1, kingDistance: 1 };
     const parsed = JSON.parse(raw) as Partial<PhysicsSpacingSettings>;
     return {
@@ -228,8 +230,11 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     [autoPlacing, setAutoPlacing] = useState(false),
     [autoPlaceRequest, setAutoPlaceRequest] = useState<AutoPlaceRequest | null>(
       null,
-    ),
-    [spacing, setSpacing] = useState<PhysicsSpacingSettings>(loadPhysicsSettings);
+    );
+  const spacingKey = PHYSICS_SETTINGS_KEY + (session.folderIdentity
+    ? ":folder:" + session.folderIdentity : ":dir:" + dir);
+  const [adjustment, setSpacing] = useState<PhysicsSpacingSettings>();
+  const spacing = useMemo(() => adjustment ?? loadPhysicsSettings(spacingKey), [adjustment, spacingKey]);
   const kingRebalanceTimerRef = useRef<number>(0);
   const autoPlaceSeq = useRef(0);
   const undoButton = useRef<HTMLButtonElement>(null);
@@ -273,14 +278,9 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     return () => clearTimeout(timer);
   }, [feedback, savingLayout]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     engine.setSpacing(spacing);
-    try {
-      localStorage.setItem(PHYSICS_SETTINGS_KEY, JSON.stringify(spacing));
-    } catch {
-      // Ignore storage errors in restricted contexts.
-    }
-  }, [spacing]);
+  }, [engine, spacing]);
 
   useEffect(() => {
     return () => {
@@ -470,8 +470,14 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   function changeSpacing(next: Partial<PhysicsSpacingSettings>) {
     // A small map with Reduce Motion can settle in a child's layout effect.
     // Its cache signature must already reflect the new spacing at that point.
-    engine.setSpacing(next);
-    setSpacing(previous => ({ ...previous, ...next }));
+    const adjusted = { ...spacing, ...next };
+    engine.setSpacing(adjusted);
+    setSpacing(adjusted);
+    try {
+      localStorage.setItem(spacingKey, JSON.stringify(adjusted));
+    } catch {
+      notify("Spacing couldn’t be saved. It will reset when you reopen this Space.");
+    }
   }
 
   function updateNodeDistance(nextValue: number) {
@@ -853,7 +859,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
               {pop === "settings" && (
                 <Popover name="Settings" className="settings-panel" close={() => setPop("")}>
                     <div className="settings-head">
-                      <b>Settings</b>
+                      <b>Settings for this Space</b>
                       <div>
                         {(spacing.nodeDistance !== 1 ||
                           spacing.kingDistance !== 1) && (

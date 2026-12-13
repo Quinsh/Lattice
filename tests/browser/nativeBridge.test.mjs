@@ -344,3 +344,23 @@ for (const kind of ["new", "existing", "replaced"]) {
     assert.deepEqual(await page.evaluate(() => Object.values(host.folders[""].files)), ["Starter"]);
   });
 }
+
+it("remembers spacing by Mac folder identity when the default path is selected explicitly", async t => {
+  const { page, button, capture } = await open(t);
+  await capture.waitFor();
+  const slider = page.getByLabel("Floating note distance");
+  await button("Settings").click();
+  await slider.press("End");
+  await page.keyboard.press("Escape");
+  await page.locator(".space-picker").click();
+  await page.locator(".space-result").filter({ hasText: "Other" }).click();
+  await page.locator(".glassnote").getByText("Other Space").waitFor();
+  await button("Settings").click();
+  assert.equal(await slider.inputValue(), "1");
+  await page.keyboard.press("Escape");
+  await button("Workspace options").click();
+  await button("Choose notes folder…").click();
+  await page.locator(".glassnote").getByText("Starter").waitFor();
+  await button("Settings").click();
+  assert.equal(await slider.inputValue(), "2.5");
+});

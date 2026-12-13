@@ -148,7 +148,7 @@ it("keeps other documents usable with malformed layout and deeply nested Markdow
     files: { [first]: ">".repeat(4500) + "nest [[Good]]", [second]: "Good" },
     extra: { "lattice-layout:": "{" }, fallback: true,
   });
-  await page.getByRole("alert").getByText(/pins unavailable/i).waitFor();
+  await page.getByRole("alert").getByText(/pinning and archiving unavailable/i).waitFor();
   await card(first).click();
   await key("Escape");
   await button("Write a note").click();
@@ -1415,4 +1415,55 @@ it("enters the map with arrows from Fit and capture, with a reliable shortcut fo
     assert.equal(await field.inputValue(), "");
     await key("Escape");
   }
+});
+
+it("isolates both spacing controls and settled positions, keeping the previous global preference as a default", async t => {
+  const other = "2026-12-01@e";
+  const shared = JSON.stringify({nodeDistance:0.75,kingDistance:1.15});
+  const files = { ...sample, "2026-12-01@3":"[[Research notes]]", "2026-12-01@4":"[[Markov chains]]" };
+  const { page, card, key, button } = await open(t, { files, fallback:true, extra:{
+    "lattice-spaces:": JSON.stringify([["Other", "other"]]),
+    "lattice-notes:other": JSON.stringify({[other]:"Another notebook"}),
+    "lattice-physics-settings": shared,
+  }});
+  const coordinates = () => page.locator(".glassnote").evaluateAll(nodes => nodes.map(el => el.style.transform));
+  const floating = page.getByLabel("Floating note distance");
+  const pinned = page.getByLabel("Pinned note distance");
+  async function visit(name, id) {
+    await page.locator(".space-picker").click();
+    await page.locator(".space-result").getByText(name, {exact:true}).click();
+    await card(id).waitFor();
+    await page.locator('.space-map[aria-busy="false"]').waitFor();
+  }
+  async function read(a,b) {
+    await button("Settings").click();
+    assert.equal(await floating.inputValue(), a);
+    assert.equal(await pinned.inputValue(), b);
+    await key("Escape");
+  }
+  await card(first).waitFor();
+  await page.locator('.space-map[aria-busy="false"]').waitFor();
+  await read("0.75","1.15");
+  const start = await coordinates();
+  await visit("Other", other);
+  await read("0.75","1.15");
+  await key("Meta+,");
+  await floating.press("End");
+  await pinned.press("Home");
+  await key("Escape");
+  await read("2.5","0.5");
+  await visit("Space",first);
+  assert.deepEqual(await coordinates(), start);
+  await read("0.75","1.15");
+  assert.equal(await page.evaluate(() => localStorage.getItem("lattice-physics-settings")), shared);
+  await visit("Other",other);
+  await page.reload();
+  await card(other).waitFor();
+  await read("2.5","0.5");
+  await button("Settings").click();
+  await button("Reset").click();
+  await key("Escape");
+  await read("1","1");
+  await visit("Space",first);
+  await read("0.75","1.15");
 });
