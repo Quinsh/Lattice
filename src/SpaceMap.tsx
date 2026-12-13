@@ -197,7 +197,8 @@ export default function SpaceMap(p: MapProps) {
   const pan = useRef<{ x: number; y: number; camera: Camera } | null>(null);
   const [inspection, inspect] = useState<Inspection>();
   const [tabStop, setTabStop] = useState("");
-  const [draggingId, setDraggingId] = useState("");
+  const [held, setHeld] = useState<{ id: string; camera: Camera }>();
+  const draggingId = held?.id ?? "";
   const [direct, setDirect] = useState<PlanePos & { id: string }>();
   const [releasedGraph, setReleasedGraph] = useState(0);
   const [settlingIds, setSettlingIds] = useState<Set<string>>(() => new Set());
@@ -226,7 +227,10 @@ export default function SpaceMap(p: MapProps) {
 
   const [positions, setPositions] = useState<Record<string, PlanePos>>({});
   const livePositionsRef = useRef<Map<string, PlanePos>>(new Map());
-  const { manual, setManual, restore: restoreCamera } = useSpaceCamera(p.dir, p.reset, size, livePositionsRef);
+  const { manual: chosen, setManual, restore: restoreCamera } = useSpaceCamera(p.dir, p.reset, size, livePositionsRef);
+  // Lock the current framing during the gesture, including a search preview.
+  // Only a committed drop may replace the user's view or leave Fit mode.
+  const manual = held?.camera ?? chosen;
   const liveVelocitiesRef = useRef<Map<string, { vx: number; vy: number }>>(
     new Map(),
   );
@@ -311,8 +315,11 @@ export default function SpaceMap(p: MapProps) {
     pointerId: number;
     startClientX: number;
     startClientY: number;
-    originX: number;
-    originY: number;
+    left: number;
+    top: number;
+    grabX: number;
+    grabY: number;
+    camera?: Camera;
     moved: boolean;
     startedOnPin: boolean;
     lastX: number;
@@ -387,7 +394,7 @@ export default function SpaceMap(p: MapProps) {
   function endDrag(drag: NonNullable<typeof dragRef.current>) {
     dragRef.current = null;
     cancelAnimationFrame(drag.simFrame);
-    setDraggingId("");
+    setHeld(undefined);
     setDirect(undefined);
     if (drag.graphDeferred) setReleasedGraph(v => v + 1);
   }
@@ -396,12 +403,21 @@ export default function SpaceMap(p: MapProps) {
     const drag = dragRef.current;
     if (!drag || (pointerId !== undefined && drag.pointerId !== pointerId)) return;
     endDrag(drag);
+    suppressClickIdRef.current = drag.id;
     if (drag.snapshot) {
-      suppressClickIdRef.current = drag.id;
       restorePositions(drag.snapshot);
       resumeMotion.current?.();
     }
   }
+
+  useLayoutEffect(() => {
+    // A captured pointer can outlive the canvas interaction. Do not let
+    // its delayed release pin a card or replace a newly opened editor.
+    if (p.covered) {
+      pan.current = null;
+      cancelDrag();
+    }
+  }, [p.covered]);
 
   function commitPositions(nodes: PhysicsCardNode[], settled: boolean) {
     const next: Record<string, PlanePos> = {};
@@ -921,13 +937,16 @@ export default function SpaceMap(p: MapProps) {
             suppressClickIdRef.current = "";
             if (!canPin || e.button !== 0 || !e.isPrimary || dragRef.current) return;
             const cur = center?.pos ?? { x: 0, y: 0 };
+            const { left, top } = area.current!.getBoundingClientRect();
+            const view = cameraRef.current, scale = view.zoom * fullScale;
             dragRef.current = {
               id: n.id,
               pointerId: e.pointerId,
               startClientX: e.clientX,
               startClientY: e.clientY,
-              originX: cur.x,
-              originY: cur.y,
+              left, top,
+              grabX: view.x + (e.clientX - left - size.w / 2) / scale - cur.x,
+              grabY: view.y - (e.clientY - top - size.h / 2) / scale - cur.y,
               moved: false,
               // Pointer capture redirects pointerup to the card.
               startedOnPin: (e.target as Element).matches(".pin-dot"),
@@ -948,9 +967,12 @@ export default function SpaceMap(p: MapProps) {
             if (!drag.moved && Math.hypot(dxPx, dyPx) < DRAG_THRESHOLD_PX) {
               return;
             }
-            const scaleFactor = cameraRef.current.zoom * fullScale;
-            const nextX = drag.originX + dxPx / scaleFactor;
-            const nextY = drag.originY - dyPx / scaleFactor;
+            // The map can move or zoom between pointerdown and crossing the
+            // threshold. Keep the grabbed point of the card under the cursor.
+            const view = drag.camera ??= cameraRef.current;
+            const scale = view.zoom * fullScale;
+            const nextX = view.x + (e.clientX - drag.left - size.w / 2) / scale - drag.grabX;
+            const nextY = view.y - (e.clientY - drag.top - size.h / 2) / scale - drag.grabY;
             drag.lastX = Math.round(nextX * 100) / 100;
             drag.lastY = Math.round(nextY * 100) / 100;
             if (!drag.moved) {
@@ -959,8 +981,7 @@ export default function SpaceMap(p: MapProps) {
               cancelAutoPlace();
               drag.snapshot = new Map(livePositionsRef.current);
               stopMotion();
-              setManual(cameraRef.current);
-              setDraggingId(n.id);
+              setHeld({ id: n.id, camera: view });
               actions.current.onDragStart?.();
               if (!deferMotion(p.allNotes.length)) {
                 drag.sim = new SpaceSimulation(
@@ -988,11 +1009,20 @@ export default function SpaceMap(p: MapProps) {
             const drag = dragRef.current;
             if (!drag || drag.id !== n.id || drag.pointerId !== e.pointerId)
               return;
+            // Returning a pin to its original coordinates is a no-op. Restore
+            // followers displaced by live gravity, including interrupted motion.
+            const original = n.pinned && drag.snapshot?.get(n.id);
+            if (original && drag.lastX === Math.round(original.x * 100) / 100 &&
+                drag.lastY === Math.round(original.y * 100) / 100) {
+              cancelDrag(e.pointerId);
+              return;
+            }
             endDrag(drag);
             if (e.currentTarget.hasPointerCapture(e.pointerId)) {
               e.currentTarget.releasePointerCapture(e.pointerId);
             }
             if (drag.moved) {
+              if (drag.camera) setManual(drag.camera);
               suppressClickIdRef.current = n.id;
               livePositionsRef.current.set(n.id, {
                 x: drag.lastX,

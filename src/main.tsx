@@ -285,11 +285,11 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   }, []);
 
   const newNote = useCallback(() => {
-    if (!ready) return;
+    if (!ready || switching || pop === "editor") return;
     setRecovery(undefined);
     move({ kind: "open", id: newNoteId() });
     setPop("editor");
-  }, [ready]);
+  }, [ready, switching, pop]);
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
@@ -558,11 +558,11 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   }
 
   const pick = useCallback((n: AtomicNote, query?: string) => {
-    if (!ready) return;
+    if (!ready || switching || (pop && pop !== "search")) return;
     setRecovery(undefined);
     move({ kind: "open", id: n.id, query });
     setPop("editor");
-  }, [ready]);
+  }, [ready, switching, pop]);
 
   useEffect(() => {
     if (pop !== "search" && resumeSearch) setResumeSearch(undefined);
@@ -743,7 +743,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                 selected={pop === "editor" && activeNote ? selected : ""}
                 grid={grid}
                 stars={stars}
-                covered={["editor", "archive", "spaces", "folder", "shortcuts"].includes(pop)}
+                covered={switching || ["editor", "archive", "spaces", "folder", "shortcuts"].includes(pop)}
                 reset={reset}
                 pick={pop === "search" && searchFocus
                   ? note => pick(note, searchFocus.id === note.id ? searchFocus.query : undefined)

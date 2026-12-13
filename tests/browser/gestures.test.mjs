@@ -433,3 +433,91 @@ it("offers a way back to offscreen notes without losing a manual view on Undo or
   assert.equal(await card(0).count(), 0);
   assert.equal((await center(card(1))).x, 425);
 });
+
+it("protects a new capture even when a previous card still holds the pointer and backup is unavailable", async t => {
+  for (const drag of [false, true]) {
+    const { page, card, key } = await open(t, ["Original"]);
+    await page.evaluate(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(k, v) {
+        if (k.startsWith("lattice-draft:")) throw Error("Storage full");
+        set.call(this, k, v);
+      };
+    });
+    const { x, y } = await center(card(0));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    if (drag) await page.mouse.move(x + 50, y);
+    await key("Meta+n");
+    const field = page.locator("textarea");
+    await field.fill("Important capture");
+    await page.locator(".paper-warning").waitFor();
+    await page.mouse.up();
+    assert.equal(await field.inputValue(), "Important capture");
+    assert.equal(await page.locator(".glassnote.pinned").count(), 0);
+    await key("Shift+Enter");
+    await page.locator(".glassnote").filter({ hasText: "Important capture" }).waitFor();
+    assert.equal(await card(0).innerText(), "Original");
+  }
+});
+
+it("restores a pin's displaced followers after a live drag returns home and leaves Fit active", async t => {
+  const { page, card } = await open(t,
+    ["West orchard", "East gate", "[[West orchard]] pruning"], [[-580,0],[580,0]], "no-preference");
+  await page.waitForFunction(() => window.writes.length > 0);
+  const original = await position(card(2));
+  const { x, y } = await center(card(0));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 660, y + 60, { steps: 6 });
+  await page.waitForFunction(() => document.querySelectorAll(".glassnote")[2].getBoundingClientRect().x > 400);
+  await page.mouse.move(x, y, { steps: 3 });
+  await page.mouse.up();
+  await page.locator(".glassnote.dragging").waitFor({ state:"hidden" });
+  assert.equal(await position(card(2)), original);
+  assert.equal(await page.evaluate(() => localStorage.getItem("lattice-camera:v1:")), null);
+  await page.reload();
+  await card(2).waitFor();
+  assert.equal(await position(card(2)), original);
+});
+
+it("keeps the original manual camera after cancelling a drag from search", async t => {
+  const { page, key, card } = await open(t, ["West orchard", "East gate"], [[-580,0],[580,0]]);
+  const a = await center(card(0));
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.wheel(0, -600);
+  await page.waitForFunction(() => localStorage.getItem("lattice-camera:v1:"));
+  const camera = () => page.locator(".space-content").evaluate(el => el.style.transform);
+  const initial = await camera();
+  await key("Meta+f");
+  await page.getByRole("combobox").fill('"East gate"');
+  await card(1).and(page.locator(".search-focus")).waitFor();
+  assert.notEqual(await camera(), initial);
+  const b = await center(card(1));
+  await page.mouse.move(b.x, b.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 30, b.y + 50, { steps:3 });
+  await page.locator(".glassnote.dragging").waitFor();
+  await key("Escape");
+  await page.mouse.up();
+  assert.equal(await camera(), initial);
+  await page.reload();
+  await card(1).waitFor();
+  assert.equal(await camera(), initial);
+});
+
+it("keeps the grabbed point under the pointer if Auto place finishes during a hold", async t => {
+  const { page, card, button } = await open(t,
+    ["West orchard", "East gate", "[[West orchard]] pruning"], [[-580,0],[580,0]], "no-preference");
+  const a = await center(card(0));
+  await page.mouse.move(a.x, a.y);
+  await button("Auto place").evaluate(el => el.click());
+  await page.mouse.down();
+  await button("Undo").waitFor();
+  assert(Math.abs((await center(card(0))).x - a.x) > 80);
+  await page.mouse.move(a.x + 100, a.y + 70, { steps: 4 });
+  await page.locator(".glassnote.dragging").waitFor();
+  await page.mouse.up();
+  const result = await center(card(0));
+  assert(Math.hypot(result.x - a.x - 100, result.y - a.y - 70) < 1, JSON.stringify(result));
+});
