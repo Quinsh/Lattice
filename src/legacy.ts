@@ -31,7 +31,7 @@ export const unverifiedLine = "Couldn’t verify the saved scratchpad line. Relo
 
 // Use the original journal line, including its bullet and indentation. Blank
 // and missing rows share the reservation used by standalone numbered files.
-function lineHash(line?: string) {
+export function lineHash(line?: string) {
   return line?.trim() ? hashContent(line.replace(/\r$/, "")) : absentLineHash;
 }
 

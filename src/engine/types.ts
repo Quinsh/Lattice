@@ -25,6 +25,8 @@ export interface AtomicNote {
   embeddingText?: string;
   /** Only set when reference prose differs from the displayed Markdown. Empty means no prose. */
   contextText?: string;
+  /** Original journal row or its saved revision. Used by fingerprinted wikilinks. */
+  journalHash?: string;
   markdown?: string;
   date: string;
   isTask: boolean;

@@ -75,11 +75,15 @@ export function matchingTitles(
     const key = fold(title);
     const at = key.indexOf(term);
     if (!key || at < 0) continue;
+    const record = layout.notes[note.id];
     matches.push({
       id: note.id, title, date: note.date,
+      // Only a journal row can move under an existing ID. Dedicated files
+      // already have an independent identity, including numbered revisions.
+      journalHash: record?.legacyOverride && record.legacyLineHash === note.journalHash ? undefined : note.journalHash,
       detail: (note.previewText || note.text).slice(title.length, title.length + 94).trim().replace(/\s+/g, " "),
       rank: key === term ? 0 : at === 0 ? 1 : 2,
-      order: layout.notes[note.id]?.captureOrder ?? 0,
+      order: record?.captureOrder ?? 0,
     });
   }
   return matches.sort((a, b) => a.rank - b.rank || b.order - a.order || a.id.localeCompare(b.id)).slice(0, 6);
@@ -92,7 +96,8 @@ export function completeLink(range: LinkRange, choice: LinkChoice): TextEdit {
   // A new draft or later rename can introduce a title collision at any
   // time. Autocomplete represents an explicit choice of a particular note.
   const alias = Array.from(title.slice(0, 144)).slice(0, 72).join("").replace(/[\[\]|*_~`<>\\]/g, "").trim();
-  const target = id + (alias ? (range.cell ? "\\|" : "|") + alias : "");
+  const destination = choice.journalHash ? id + "#" + choice.journalHash : id;
+  const target = destination + (alias ? (range.cell ? "\\|" : "|") + alias : "");
   const insert = "[[" + target + "]]";
   const caret = range.from + insert.length;
   return { from: range.from, to: range.to, insert, selection: [caret, caret] };

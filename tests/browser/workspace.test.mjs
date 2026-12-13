@@ -2011,3 +2011,32 @@ it("keeps Undo available after opening the full options menu in a small window",
   await button("Undo").click();
   await card(second).waitFor();
 });
+
+it("keeps a journal link inactive after insertion and restores it with the original line", async t => {
+  const date = "2026-12-01", journal = "- Budget\r\n- Dinner";
+  const {page,field,key,card,stored} = await open(t, {files:{[date]:journal},fallback:true});
+  await key("Meta+n");
+  await field.fill("# Meeting notes\n\nSee [[Bud");
+  await page.getByRole("listbox", {name:"Link to a note"}).waitFor();
+  await key("Tab");
+  assert.match(await field.inputValue(), /\[\[2026-12-01@0#[a-f0-9]{16}\|Budget\]\]/);
+  await key("Shift+Enter");
+  await field.waitFor({state:"hidden"});
+  const saved = await stored();
+  const id = Object.keys(saved).find(key => key !== date);
+  assert.ok(id);
+  const change = async text => {
+    await page.evaluate(data => localStorage.setItem("lattice-days", JSON.stringify(data)), {...saved,[date]:text});
+    await page.reload();
+    await card(id).click();
+    await page.getByRole("heading", {name:"Meeting notes"}).waitFor();
+  };
+  await change("- Rental contract\r\n" + journal);
+  await page.getByTitle("The original scratchpad line changed or is unavailable").waitFor();
+  assert.equal(await page.locator(".paper-link").count(),0);
+  await key("Escape");
+  await change(journal.replace("\r",""));
+  await page.locator(".paper-link").filter({hasText:"Budget"}).click();
+  await page.getByLabel("Backlinks").getByRole("button",{name:"Meeting notes"}).waitFor();
+  assert.equal((await stored())[id],saved[id]);
+});

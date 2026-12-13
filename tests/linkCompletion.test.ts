@@ -91,3 +91,32 @@ it("protects table cells without escaping each following link in ordinary text",
   const closed = "| [[Title|existing alias]] |";
   assert.equal(openLinkRange(closed,9,9), undefined);
 });
+
+it("binds a selected journal line to its original text without changing unqualified handwritten IDs", () => {
+  const date = "2026-12-10", id = date + "@0", source = date + "@ace";
+  const journal = "- Budget\r\nTrip";
+  const original = parse({[date]:journal});
+  const [choice] = matchingTitles(original, emptyLayout(), "", "Bud");
+  const text = "See " + completeLink(openLinkRange("[[Bud",5,5)!,choice).insert;
+  const [link] = parseWikilinks(text);
+  const moved = parse({[date]:"Different\n" + journal, [source]:text}, original);
+  const changed = createWikilinkIndex(moved);
+  assert.equal(changed.resolve(link.target), undefined);
+  assert.equal(changed.resolve(id)?.markdown,"Different");
+  assert.equal(changed.resolve("Budget")?.id,date + "@1");
+  assert.equal(changed.incoming(id).length,0);
+  assert.equal(changed.outgoing(source).length,0);
+  const restored = parse({[date]:journal.replace("\r",""), [source]:text}, moved);
+  const active = createWikilinkIndex(restored);
+  assert.equal(active.resolve(link.target)?.id,id);
+  assert.equal(active.incoming(id)[0]?.id,source);
+  assert.equal(active.outgoing(source)[0]?.id,id);
+  assert.notDeepEqual(active.layoutKey, changed.layoutKey);
+  const archive = createWikilinkIndex(restored.slice(1), [restored[0]]);
+  assert.ok(archive.isArchived(link.target));
+  assert.equal(archive.resolve(link.target),undefined);
+  assert.equal(restored.find(n => n.id === source)?.embeddingText, "See Budget");
+  assert.match(link.target,/^2026-12-10@0#[a-f0-9]{16}$/);
+  const impersonator = parse({[date+"@bbb"]:link.target});
+  assert.equal(createWikilinkIndex(impersonator).resolve(link.target),undefined);
+});

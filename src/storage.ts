@@ -7,8 +7,8 @@ import { toString } from "mdast-util-to-string";
 import type { Nodes } from "mdast";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { browserFiles, writeBrowserFiles } from "./browserFiles.ts";
-import { expectedLineHash, unverifiedLine } from "./legacy.ts";
-import type { AtomicNote } from "./engine/types.ts";
+import { expectedLineHash, lineHash, unverifiedLine } from "./legacy.ts";
+import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
 import {
   assertActiveDocument,
   clearBrowserLayout,
@@ -109,12 +109,23 @@ function documentText(markdown: string, isTask: boolean, tree: Nodes) {
   };
 }
 
-export function parse(files: Files, previous?: readonly AtomicNote[]): AtomicNote[] {
+export function parse(files: Files, previous?: readonly AtomicNote[], layout?: WorkspaceLayoutFile): AtomicNote[] {
   const prior = new Map(previous?.map((note) => [note.id, note]));
   const notes = new Map<string, AtomicNote>();
-  function add(id: string, markdown: string) {
+  function add(id: string, markdown: string, original?: string) {
     const existing = prior.get(id);
-    notes.set(id, existing?.markdown === markdown ? existing : documentNote(id, markdown));
+    // A plain row is identified by its current line, including its bullet.
+    // Once edited, the separate file inherits the original saved binding.
+    const record = layout?.notes[id];
+    const journalHash = original !== undefined ? lineHash(original)
+      : record?.legacyOverride && record.legacyLineHash !== lineHash() ? record.legacyLineHash : undefined;
+    if (existing?.markdown === markdown && existing.journalHash === journalHash) {
+      notes.set(id, existing);
+      return;
+    }
+    const note: AtomicNote = documentNote(id, markdown);
+    if (journalHash) note.journalHash = journalHash;
+    notes.set(id, note);
   }
   // Keep old scratchpads intact. A document saved under its original line ID
   // supersedes just that entry, independent of filesystem enumeration order.
@@ -126,7 +137,8 @@ export function parse(files: Files, previous?: readonly AtomicNote[]): AtomicNot
         ? line
         : line.replace(/^\s*[-*]\s+/, "");
       const id = date + "@" + i;
-      add(id, files[id] ?? markdown);
+      if (Object.hasOwn(files, id)) add(id, files[id]);
+      else add(id, markdown, line);
     });
   }
   for (const [id, markdown] of Object.entries(files)) {

@@ -4,7 +4,10 @@ import type { Nodes, Text } from "mdast";
 import type { AtomicNote } from "./types.ts";
 
 // Same document stem as the desktop reader, including numbered revisions.
-export const documentTarget = /^\d{4}-\d\d-\d\d@[a-f\d-]{1,36}$/i;
+export const documentTarget = /^\d{4}-\d\d-\d\d@[a-f\d-]{1,36}(?:#[a-f\d]{16})?$/i;
+export function journalTarget(target: string) {
+  return target.includes("#") && documentTarget.test(target);
+}
 export type Wikilink = { target: string; alias?: string; start: number; end: number };
 
 // micromark drops a leading BOM before reporting every node position.
@@ -129,6 +132,11 @@ function destinations(notes: readonly AtomicNote[]) {
 
   function find(key: string): AtomicNote | undefined {
     if (ids.has(key)) return ids.get(key) ?? undefined;
+    if (journalTarget(key)) {
+      const [id, hash] = key.split("#");
+      const row = ids.get(id);
+      return row?.journalHash === hash ? row : undefined;
+    }
     // A missing document ID must not silently become a title or prefix.
     if (documentTarget.test(key)) return;
     if (titles.has(key)) return titles.get(key) ?? undefined;
@@ -154,6 +162,7 @@ export function createWikilinkIndex(notes: readonly AtomicNote[], archived: read
   const incoming = new Map<string, AtomicNote[]>();
   const outgoing = new Map<string, Map<string, { note: AtomicNote; target: string }>>();
   const suppressed = new Map<string, string[]>();
+  const missingRows = new Set<string>();
   let bomLinks = false, escapedAliases = false, missingIds = false;
   for (const note of notes) {
     const source = note.markdown ?? note.text;
@@ -163,7 +172,8 @@ export function createWikilinkIndex(notes: readonly AtomicNote[], archived: read
     for (const { target } of parsed) {
       const key = normalize(target);
       const resolved = all().find(key);
-      if (!resolved && documentTarget.test(key)) missingIds = true;
+      if (!resolved && journalTarget(key)) missingRows.add(key);
+      else if (!resolved && documentTarget.test(key)) missingIds = true;
       const destination = active(resolved);
       if (!destination && archived.length) {
         // Existing saved layouts used active-only lookup. Invalidate only
@@ -191,6 +201,8 @@ export function createWikilinkIndex(notes: readonly AtomicNote[], archived: read
   if (bomLinks) layoutChanges.push(["bom-links"]);
   if (escapedAliases) layoutChanges.push(["escaped-aliases"]);
   if (missingIds) layoutChanges.push(["missing-ids"]);
+  // A raw bullet or indentation change can leave preview text identical.
+  if (missingRows.size) layoutChanges.push(["missing-rows", ...Array.from(missingRows).sort()]);
   return {
     resolve: (target: string) => active(all().find(normalize(target))),
     isArchived: (target: string) => {

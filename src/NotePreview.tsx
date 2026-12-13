@@ -2,7 +2,7 @@ import { Component, createContext, memo, useContext, type RefObject } from "reac
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowUpRight, ImageOff } from "lucide-react";
-import type { WikilinkIndex } from "./engine/wikilinks";
+import { journalTarget, type WikilinkIndex } from "./engine/wikilinks";
 import { needsPlainText } from "./markdownSafety";
 import { enhancePreview, externalDestination, previewWikilinks } from "./editorMarkdown";
 
@@ -42,6 +42,9 @@ const components: Components = {
       "data-source-end": node?.properties["data-source-end"],
     };
     if (!note && links.isArchived(target)) return <span {...label} title="Linked note is archived">{children}</span>;
+    if (!note && journalTarget(target)) {
+      return <span {...label} title="The original scratchpad line changed or is unavailable">{children}</span>;
+    }
     if (!note || note.id === noteId) {
       return <span title={note ? "This note" : "No unique match in this Space"}>
         {String(node?.properties["data-original"])}

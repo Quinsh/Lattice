@@ -73,8 +73,8 @@ export class SpaceSession {
       const data = await loadSpace(this.dir);
       const snapshot = await loadLayoutSnapshot(this.dir, data.native).catch(reason => ({ error: message(reason) }));
       if (signal?.aborted) return;
-      const notes = parse(data.files);
       const damaged = "error" in snapshot;
+      const notes = parse(data.files, undefined, damaged ? undefined : snapshot.layout);
       const ordered = ensureCaptureOrders(notes, damaged ? emptyLayout() : snapshot.layout);
       const bound = bindLegacyLines(data.files, ordered.layout);
       const readOnlyLayout = damaged || bound.conflicts.length > 0;
@@ -128,7 +128,7 @@ export class SpaceSession {
       }
       if (firstOverride && !this.layoutRaw) throw new Error(unverifiedLine);
       const files = { ...this.files, [id]: value };
-      const notes = parse(files, this.state.notes);
+      const notes = parse(files, this.state.notes, this.state.layout);
       await save(this.dir, id, value, snapshot, this.opened);
       // A pin may have moved while the native write was in progress.
       const ordered = ensureCaptureOrders(notes, this.state.layout);

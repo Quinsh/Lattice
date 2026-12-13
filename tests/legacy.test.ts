@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { createWikilinkIndex } from "../src/engine/wikilinks.ts";
 import { SpaceSession } from "../src/spaceSession.ts";
 import { writeBrowserFiles } from "../src/browserFiles.ts";
 import { load, save } from "../src/storage.ts";
@@ -285,4 +286,28 @@ it("reserves the layout of an unavailable revision even over an unchanged scratc
   assert.equal(resumed.warnings.length,0);
   assert.deepEqual(resumed.layout.notes[line],previous);
   assert.equal(resumed.layout.notes[date+"@0"].x,-120);
+});
+
+it("keeps fingerprinted links on a revised row after saving, reloading and losing its old journal", async () => {
+  const dir = "journal-link-revision";
+  await save(dir,date,source);
+  const original = await open(dir);
+  const fingerprint = original.snapshot().active.find(n => n.id === line)?.journalHash;
+  assert.match(fingerprint!,/^[a-f0-9]{16}$/);
+  const ref = line + "#" + fingerprint;
+  await original.write(date + "@abc", "See [[" + ref + "|Second]]");
+  await original.write(line,"Revised separately");
+  await original.flush();
+  const check = (s:SpaceSession) => {
+    const links = createWikilinkIndex(s.snapshot().active);
+    assert.equal(links.resolve(ref)?.markdown,"Revised separately");
+    assert.equal(links.outgoing(date + "@abc")[0]?.id,line);
+  };
+  check(original);
+  check(await open(dir));
+  const saved = await load(dir);
+  assert.equal(saved[date],source);
+  delete saved[date];
+  writeBrowserFiles(dir,JSON.stringify(saved));
+  check(await open(dir));
 });
