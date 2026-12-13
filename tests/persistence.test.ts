@@ -143,3 +143,20 @@ it("erase checks the layout and restores it if note removal fails", async () => 
   assert.deepEqual(await load(dir), {});
   assert.equal(values.has(layoutKey), false);
 });
+
+it("uses the same task markers as the reader and separates list items in search text", () => {
+  const [list, code, brokenMarker, literal, task] = parse({
+    [id]: "# Ideas\n\n- Walk\n- Museum\n  - Library",
+    [second]: "    - [ ] Code",
+    [date + "@3"]: "-\n [ ] Not a list task",
+    [date + "@4"]: "[x] Literal bracket",
+    [date + "@5"]: "\r\n  + [X] 완료",
+  });
+  assert.equal(list.text, "Ideas Walk Museum Library");
+  assert.equal(code.isTask, false);
+  assert.equal(brokenMarker.isTask, false);
+  assert.equal(literal.text, "[x] Literal bracket");
+  assert.equal(task.isTask, true);
+  assert.equal(task.isCompleted, true);
+  assert.equal(task.text, "완료");
+});

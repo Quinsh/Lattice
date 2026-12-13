@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import {
-  authoredText, editorText, enhancePreview, externalDestination, firstTask, toggleTask,
+  authoredText, editorText, enhancePreview, externalDestination,
 } from "../src/editorMarkdown.ts";
+import { firstTask, toggleTask } from "../src/markdownTasks.ts";
 import type { Element, Root } from "hast";
 
 it("round-trips original line endings, including an exact undo on mixed files", () => {

@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Archive, ChevronLeft, X } from "lucide-react";
 import type { DraftBackup, RecoveredDraft } from "./drafts";
 import type { createWikilinkIndex } from "./engine/wikilinks";
-import { authoredText, editorText, firstTask, toggleTask } from "./editorMarkdown";
+import { authoredText, editorText } from "./editorMarkdown";
+import { firstTask, toggleTask } from "./markdownTasks";
 import NotePreview from "./NotePreview";
 import "./paper.css";
 

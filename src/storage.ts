@@ -1,3 +1,4 @@
+import { firstTask } from "./markdownTasks.ts";
 import { needsPlainText } from "./markdownSafety.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { toString } from "mdast-util-to-string";
@@ -34,39 +35,33 @@ function multilineText(node: Nodes): string {
 }
 
 function documentNote(id: string, markdown: string): AtomicNote {
-  const firstTask = /^\s*[-*+]\s+\[([ xX])\](?:\s+|$)/.exec(markdown);
+  const task = firstTask(markdown);
   const raw = markdown.trim() || "Untitled note";
   const source = { id, date: id.slice(0, 10), markdown,
-    isTask: !!firstTask, isCompleted: firstTask?.[1].toLowerCase() === "x" };
+    isTask: !!task, isCompleted: task?.checked ?? false };
   const fallbackNote = () => ({ ...source, text: raw.replace(/\s+/g, " "), previewText: raw });
   if (needsPlainText(markdown)) return fallbackNote();
   try {
-    return { ...source, ...documentText(markdown) };
+    return { ...source, ...documentText(markdown, !!task) };
   } catch {
     return fallbackNote();
   }
 }
 
-function documentText(markdown: string) {
-  const document = fromMarkdown(markdown);
-  const plain = document.children
-    .map((block) => toString(block))
-    .join(" ")
-    .replace(/^\[[ xX]\](?:\s+|$)/, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  const fallback = markdown
-    .replace(/^\s*[-*+]\s+\[[ xX]\](?:\s+|$)/, "")
-    .trim();
-  const preview = multilineText(document)
-    .trim()
-    .replace(/^\[[ xX]\](?:\s+|$)/, "")
-    .trim();
+function documentText(markdown: string, isTask: boolean) {
+  // Preserve word boundaries across list items and paragraph breaks. Flattening
+  // a list with toString(list) concatenates the end of one item with the next.
+  const text = multilineText(fromMarkdown(markdown)).trim();
+  const preview = isTask ? text.replace(/^\[[ xX]\](?:\s+|$)/, "").trim() : text;
+  const fallback = isTask
+    ? markdown.replace(/^\s*[-*+]\s+\[[ xX]\](?:\s+|$)/, "").trim()
+    : markdown.trim();
   return {
-    text: plain || fallback || "Untitled note",
+    text: preview.replace(/\s+/g, " ") || fallback || "Untitled note",
     previewText: preview || undefined,
   };
 }
+
 export function parse(files: Files, previous?: readonly AtomicNote[]): AtomicNote[] {
   const prior = new Map(previous?.map((note) => [note.id, note]));
   const notes = new Map<string, AtomicNote>();
