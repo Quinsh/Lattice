@@ -317,3 +317,36 @@ it("never approves an older equal-text draft whose copy destination was not reco
   assert.equal(findDraft("locked", [])!.id, "2026-12-13@def");
   backup.clear();
 });
+
+it("protects an equally worded scratchpad row when the raw line changes under a draft", () => {
+  const dir = "renumbered-journal";
+  const date = "2026-12-13", id = date + "@1";
+  const original = parse({ [date]: "- Morning market\n  - Buy apples\n- School event\n  * Buy apples" });
+  const moved = parse({ [date]: "- School event\n  * Buy apples" });
+  const row = original[1];
+  assert.equal(row.markdown, moved[1].markdown);
+  assert.notEqual(row.journalHash, moved[1].journalHash);
+  const draft = new DraftBackup(dir, id, row.markdown, undefined, { journalHash: row.journalHash });
+  draft.store("Buy apples for market, 25 lb");
+  const same = findDraft(dir, original)!;
+  assert.equal(same.id, id);
+  same.backup.store("Buy apples for market, 30 lb");
+  const equalText = parse({ [date]: "- Another list\n  * Buy apples for market, 30 lb" });
+  assert.ok(findDraft(dir, equalText)?.changed);
+  const reviewed = findDraft(dir, moved)!;
+  assert.ok(reviewed.changed);
+  assert.notEqual(reviewed.id, id);
+  assert.equal(reviewed.text, "Buy apples for market, 30 lb");
+  reviewed.backup.store("Buy apples for market, 35 lb");
+  const again = findDraft(dir, moved)!;
+  assert.equal(again.id, reviewed.id);
+  again.backup.clear();
+
+  // Older backups didn't record the raw line. Its current layout might
+  // already have been rebound, so the old editor's target is unverifiable.
+  new DraftBackup(dir, id, row.markdown).store("Apples from an older editor");
+  const unverified = findDraft(dir, moved)!;
+  assert.ok(unverified.changed);
+  assert.notEqual(unverified.id, id);
+  unverified.backup.clear();
+});

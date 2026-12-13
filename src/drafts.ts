@@ -6,6 +6,7 @@ import { parseAuthoredJson } from "./authoredJson.ts";
 type Draft = {
   id: string;
   baseHash: string | null;
+  journalHash?: string;
   folder?: string;
   // An attempted copy uses the new document ID and no prior text. Preserve
   // the source scope until success, even on a same-path folder replacement.
@@ -54,19 +55,22 @@ export class DraftBackup {
   private key: string;
   private raw: string | null;
   private readonly folder?: string;
-  private originalScope?: Pick<Draft, "folder" | "id" | "baseHash" | "copyTo">;
+  private readonly journalHash?: string;
+  private originalScope?: Pick<Draft, "folder" | "id" | "baseHash" | "copyTo" | "journalHash">;
   private copyId?: string;
   private release?: () => void;
 
-  constructor(dir: string, id: string, original?: string, folder?: string, recovery?: Recovery) {
+  constructor(dir: string, id: string, original?: string, folder?: string,
+              { journalHash, recovery }: { journalHash?: string; recovery?: Recovery } = {}) {
     this.dir = dir;
     this.id = id;
     this.folder = folder;
+    this.journalHash = journalHash;
     if (recovery?.differentFolder) {
       // Editing a mismatched draft must not silently transfer it to the
       // replacement directory before the user has saved a separate copy.
-      const { folder, id, baseHash, copyTo } = recovery.draft;
-      this.originalScope = { folder, id, baseHash, copyTo };
+      const { folder, id, baseHash, copyTo, journalHash } = recovery.draft;
+      this.originalScope = { folder, id, baseHash, copyTo, journalHash };
     } else if (recovery?.draft.copyTo !== undefined) {
       this.copyId = id;
     }
@@ -152,9 +156,9 @@ export class DraftBackup {
         }
       }
       const draft: Draft = {
-        id: this.id, baseHash: this.baseHash, folder: this.folder,
+        id: this.id, baseHash: this.baseHash, folder: this.folder, journalHash: this.journalHash,
         ...this.originalScope,
-        ...(this.copyId && { id: this.copyId, baseHash: null, copyTo: this.folder ?? null }),
+        ...(this.copyId && { id: this.copyId, baseHash: null, journalHash: undefined, copyTo: this.folder ?? null }),
         text, updated: Date.now(),
       };
       const raw = JSON.stringify(draft);
@@ -220,7 +224,7 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
   let newest: Recovery | undefined;
   let priority = Infinity;
   let count = 0;
-  let byId: Map<string, string | undefined> | undefined;
+  let byId: Map<string, AtomicNote> | undefined;
   // Discovery is read-only. Even a preexisting match can be an Undo while
   // another editor is saving. A slow folder snapshot cannot prove durability.
   const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
@@ -237,6 +241,7 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
       if (!draft || typeof draft.text !== "string" ||
           typeof draft.id !== "string" || !draft.id ||
           (draft.folder !== undefined && typeof draft.folder !== "string") ||
+          (draft.journalHash !== undefined && typeof draft.journalHash !== "string") ||
           (draft.copyTo !== undefined && draft.copyTo !== null && typeof draft.copyTo !== "string") ||
           !Number.isFinite(draft.updated) ||
           (draft.baseHash !== null && typeof draft.baseHash !== "string")) {
@@ -244,7 +249,7 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
         continue;
       }
       if (!draft.text.trim()) continue;
-      byId ??= new Map(notes.map(n => [n.id, n.markdown]));
+      byId ??= new Map(notes.map(n => [n.id, n]));
       // Older backups have no native folder identity. Keep their existing
       // recovery path. A same-named replacement must never prune a scoped one.
       const attemptedCopy = draft.copyTo !== undefined;
@@ -254,8 +259,9 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
       // After a failed write the loaded text can be older than the file.
       // Honor an explicit Keep draft even if Undo returned to that snapshot.
       const order = deferred?.get(key);
+      const target = byId.get(draft.id);
       if (order === undefined && (attemptedCopy ? sameTarget : !differentFolder) &&
-          byId.get(draft.id) === draft.text) continue;
+          target?.markdown === draft.text && target.journalHash === draft.journalHash) continue;
       ++count;
       // Explicitly deferred records go to the end of this session's queue.
       // Keep the original order and ownership rules for all other drafts.
@@ -271,13 +277,17 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
   }
   if (!newest) return;
   const { draft } = newest;
-  const current = byId?.get(draft.id);
+  const target = byId?.get(draft.id);
+  const current = target?.markdown;
   // Archived notes still own their files. Recover a differing draft outside
   // the archive, even when it was authored against that same base text.
   // An equal-text recovery must stay dirty until explicitly saved or
   // discarded. Never let it overwrite the file that failed validation.
   const copy = draft.copyTo !== undefined || (deferred?.has(newest.key) === true && current === draft.text);
   const changed = (newest.differentFolder && draft.copyTo !== (folder ?? null)) ||
+    // A raw bullet and indentation disappear in the editor. A matching
+    // editor body cannot authenticate a row, including on older backups.
+    draft.journalHash !== target?.journalHash ||
     !/^\d{4}-\d\d-\d\d@[\da-f-]{1,36}$/i.test(draft.id) ||
     !!layout?.notes[draft.id]?.archivedAt ||
     (current === undefined && !!layout?.notes[draft.id]?.legacyOverride) ||
@@ -286,7 +296,9 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
   return {
     id, text: draft.text, changed, copy, differentFolder: newest.differentFolder,
     alternatePath: newest.alternatePath, remaining: count - 1,
-    backup: new DraftBackup(dir, id, changed ? undefined : current, folder, newest),
+    backup: new DraftBackup(dir, id, changed ? undefined : current, folder, {
+      recovery: newest, journalHash: changed ? undefined : target?.journalHash,
+    }),
   };
 }
 

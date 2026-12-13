@@ -55,7 +55,9 @@ export default function Paper({
   // Paper is keyed by note ID. Keep one recovery record through all its
   // in-place saves, even when a new capture becomes a saved document.
   const [backup] = useState(() => recovery?.backup ??
-    new DraftBackup(dir, noteId, isNew ? undefined : markdown, folderIdentity));
+    new DraftBackup(dir, noteId, isNew ? undefined : markdown, folderIdentity, {
+      journalHash: isNew ? undefined : notes.find(note => note.id === noteId)?.journalHash,
+    }));
   const [write, setWrite] = useState(isNew || !!recovery);
   // A conflicting draft opens under a new ID with no file to supply the
   // original line endings. Use its own source until the first save.

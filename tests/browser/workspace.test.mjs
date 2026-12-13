@@ -2184,3 +2184,30 @@ it("rejects a capture if its browser Space disappears while waiting for the lock
   await field.waitFor({state:"hidden"});
   assert.deepEqual(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("lattice-notes:field")))),["Keep this thought"]);
 });
+
+it("recovers a scratchpad draft in place only while its original raw row matches", async t => {
+  const date = "2026-12-01", id = date + "@1";
+  const source = "- Morning market\n  - Buy apples\n- School event\n  * Buy apples";
+  const moved = "- School event\n  * Buy apples";
+  const revision = "Buy apples for market, 25 lb";
+  const {page, field, card, key, button, stored} = await open(t, {files: {[date]: source}, fallback: true});
+  await card(id).click();
+  await button("Edit Markdown").click();
+  await field.fill(revision);
+  await page.reload();
+  await field.waitFor();
+  assert.equal(await field.inputValue(), revision);
+  assert.equal(await page.getByText(/The original changed/).count(), 0);
+  await page.evaluate(files => localStorage.setItem("lattice-days", JSON.stringify(files)), {[date]: moved});
+  await page.reload();
+  await page.getByText(/The original changed/).waitFor();
+  assert.equal(await field.inputValue(), revision);
+  await key("Shift+Enter");
+  await field.waitFor({state:"detached"});
+  const saved = await stored();
+  assert.equal(saved[date], moved);
+  assert.equal(saved[id], undefined);
+  assert.deepEqual(Object.values(saved).sort(), [moved, revision]);
+  await page.reload();
+  await card(id).getByText("Buy apples").waitFor();
+});
