@@ -159,6 +159,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
   }
 
   private pendingCount = 0;
+  private indexedNotes: readonly AtomicNote[] = [];
   private incomplete?: IncompleteIndex;
   private graphMemo?: GraphMemo;
   onProgress?: (completed: number, total: number) => void;
@@ -192,6 +193,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     this.generation++;
     this.incomplete = undefined;
     this.graphMemo = undefined;
+    this.indexedNotes = [];
     this.index = readIndex(cache, this.embedder.activeModelRevision);
   }
 
@@ -350,9 +352,13 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
   async computeKingEdges(kingNotes: AtomicNote[]): Promise<SemanticEdge[]> {
     if (kingNotes.length < 2) return [];
-    // A filtered Auto place must never prune or replace the full Space index.
+    // Only the visible pins nominate one another. Title ambiguity, contacts and
+    // tag frequencies must still describe the complete, currently indexed Space.
+    const scope = this.indexedNotes;
     const { index } = await stageIndex(kingNotes, this.index, this.embedder, false);
-    const graph = await scoreGraph(kingNotes, index, this.getThreshold(index.revision), this.config, false);
+    const graph = await scoreGraph(
+      kingNotes, index, this.getThreshold(index.revision), this.config, { includePins: false, scope },
+    );
     return graph.edges;
   }
 
@@ -406,7 +412,8 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
     // Each engine instance owns exactly one Space, regardless of capture dates.
     const { edges, pinCandidates, memo } = await scoreGraph(
-      workingNotes, index, this.getThreshold(index.revision), this.config, true, signal, this.graphMemo,
+      workingNotes, index, this.getThreshold(index.revision), this.config,
+      { includePins: true, signal, previous: this.graphMemo },
     );
     signal?.throwIfAborted();
 
@@ -517,6 +524,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       if (force || removed || edited.size || moved || this.index.revision !== index.revision) this.version++;
       this.index = index;
       this.graphMemo = memo;
+      this.indexedNotes = workingNotes;
       this.incomplete = undefined;
     }
     return {

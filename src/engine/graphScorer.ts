@@ -28,11 +28,19 @@ function pairScorer(
   index: EmbeddingIndex,
   threshold: number,
   enableContext: boolean,
+  scope?: readonly AtomicNote[],
 ) {
   const vectors = notes.map((note) => index.entries.get(note.id)!.vector);
   const squared = vectors.map(squaredNorm);
   const norms = squared.map(Math.sqrt);
-  const context = enableContext ? createContextIndex(notes) : undefined;
+  // Put candidates first, keeping the pair indices local. Context-only
+  // documents contribute evidence but must never appear in the returned edges.
+  let contextNotes = notes;
+  if (enableContext && scope?.length) {
+    const ids = new Set(notes.map(n => n.id));
+    contextNotes = [...notes, ...scope.filter(n => !ids.has(n.id))];
+  }
+  const context = enableContext ? createContextIndex(contextNotes) : undefined;
 
   // Precompute both norms once per note. Keep double precision, including
   // accumulation order, so sub-decimal differences still choose the same pin.
@@ -172,15 +180,18 @@ export async function scoreGraph(
   index: EmbeddingIndex,
   threshold: number,
   config: SemanticEngineConfig,
-  includePins: boolean,
-  signal?: AbortSignal,
-  previous?: GraphMemo,
+  { includePins, signal, previous, scope }: {
+    includePins: boolean;
+    signal?: AbortSignal;
+    previous?: GraphMemo;
+    scope?: readonly AtomicNote[];
+  },
 ): Promise<{ edges: SemanticEdge[]; pinCandidates: PinCandidates; memo?: GraphMemo }> {
   const n = notes.length;
   const edges: SemanticEdge[] = [];
   const pins = new Map<string, PinMatch[]>();
   if (n < 2) return { edges, pinCandidates: pins };
-  const { score, vectors, reuseKey, explicit } = pairScorer(notes, index, threshold, config.enableContextRules);
+  const { score, vectors, reuseKey, explicit } = pairScorer(notes, index, threshold, config.enableContextRules, scope);
   const eager = includePins && n <= EAGER_PIN_LIMIT;
   const cap = Math.max(0, config.maxNominationsPerNote);
   const remember = includePins && !eager;
@@ -226,7 +237,9 @@ export async function scoreGraph(
   }
 
   // Author-specified edges survive nomination limits and incremental passes.
-  for (const [i, j] of explicit) edges.push(asEdge(notes[i].id, notes[j].id, score(i, j)));
+  for (const [i, j] of explicit) {
+    if (i < n && j < n) edges.push(asEdge(notes[i].id, notes[j].id, score(i, j)));
+  }
 
   // Weak matches require mutual nomination. Emit each undirected edge once.
   for (let i = 0; i < n; i++) {

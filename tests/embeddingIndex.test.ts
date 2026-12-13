@@ -287,3 +287,49 @@ it("invalidates links beyond the embedding window without running the model agai
   assert.equal(before.entries.a.contentHash, after.entries.a.contentHash);
   assert.notEqual(before.entries.a.contextHash, after.entries.a.contextHash);
 });
+
+it("notifies mounted Spaces once on a permanent query timeout and lets them rebuild on fallback", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { engine, embedder, next, resolve, worker } = controlledWorker(t);
+  const initial = engine.processNotes(notes);
+  resolve(await next());
+  resolve(await next());
+  await initial;
+  let failures = 0;
+  const stop = embedder.onBackendFailure(() => { failures++; });
+  const search = engine.searchNotes("milk", notes);
+  await next();
+  t.mock.timers.tick(30_001);
+  await assert.rejects(search, /timed out/);
+  assert.equal(worker().terminated, true);
+  assert.equal(failures, 1);
+  assert.equal(embedder.pendingCount, 0);
+  embedder.terminate();
+  assert.equal(failures, 1);
+  const fallback = await engine.processNotes(notes);
+  assert.equal(fallback.backend, "local-hybrid");
+  assert.equal((await engine.searchNotes("milk", notes))[0].note.id, "a");
+  stop();
+});
+
+it("uses the same full-Space ambiguity and tag frequency when placing a pin subset", async () => {
+  const engine = new LatticeSemanticEngine({ deferLayout: true });
+  const source = note("source", "Compare [[Alpha]] with the stars once the clouds break");
+  const pin = note("pin", "# Alpha\n\nTax advice to business owners");
+  const other = note("other", "# Alpha\n\nPreserving wedding photos");
+  const author = note("reference", "Compass [[pin]]");
+  const all = [source, pin, other, author];
+  const full = await engine.processNotes(all);
+  const edges = await engine.computeKingEdges([source, pin]);
+  assert.deepEqual(edges, full.edges.filter(e => [e.source, e.target].every(id => [source.id, pin.id].includes(id))));
+  assert.ok(!edges.some(edge => edge.evidence?.kind === "wikilink"));
+  const cleared = all.filter(n => n.id !== other.id);
+  await engine.processNotes(cleared);
+  const result = await engine.computeKingEdges([source, pin]);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].evidence?.kind, "wikilink");
+  const tagged = ["Seoul trip", "Discrete probability", "Stronger coffee"].map((text, i) => note("tag" + i, text + " #blue"));
+  await engine.processNotes(tagged);
+  const tags = await engine.computeKingEdges(tagged.slice(0, 2));
+  assert.equal(tags[0]?.evidence?.contextScore, 0.15);
+});

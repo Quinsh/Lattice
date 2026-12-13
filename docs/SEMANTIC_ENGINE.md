@@ -32,7 +32,7 @@ A single variable-length batch previously padded every note to the longest token
 
 - The worker has a 10-second startup deadline and a 30-second request deadline. Worker termination rejects pending requests and frees timers. Aborting one request removes its listener and ignores late output. It does not stop an already running WASM computation.
 - Each index job prepares a private snapshot. Only the current generation can publish it. Canceled jobs may provide completed vectors to the next job in that Space when both the normalized text and revision agree. A forced rebuild computes all inputs.
-- An unavailable worker or failed document inference switches to the deterministic fallback. If the revision changes partway through indexing, Lattice stages the complete Space under one revision. Queries cannot combine models. A failed query can use literal search while leaving valid document vectors intact.
+- An unavailable worker or failed document inference switches to the deterministic fallback. If the revision changes partway through indexing, Lattice stages the complete Space under one revision. Queries cannot combine models. A rejected query can use literal search while leaving valid document vectors intact. After a fatal worker error or transport timeout, open Spaces restage the complete index in the fallback. Slower queries offer literal matches after 500 ms.
 - A cache matching the requested model, dimensions, active IDs and all current input hashes can supply a graph before worker startup finishes. Search remains in text mode while the worker starts. Failed startup reprocesses those notes under the fallback. A cache miss goes through the ordinary indexing path.
 
 ## Search
@@ -116,7 +116,7 @@ Immediate settlement uses $R=220$ and $\kappa=.14$. Animated peer motion uses $R
 - Normal app layout sets short-range repulsion to $90$ times node distance. Auto place gives pinned pairs a range of $220$ times king distance. Existing positions exert a restoring force with coefficient .016 for instant settlement and .0003 for ordinary animation. Pin followers cap remembered displacement at 48 units per axis.
 - A uniform grid narrows collision and repulsion candidates above 48 cards. The simulation repairs residual overlaps at settlement. Two fixed cards can overlap when the user puts them there.
 - An ordinary edit wakes changed notes, their immediate neighbors and nearby cards. Changing pins can reassign every floating note. Motion in progress survives successive edits. Reduce Motion uses immediate settlement for ordinary updates.
-- Dragging a card at least five screen pixels pins it. Press P on a focused card, use the corner pin dot, Alt-click or choose **Let float** to release a pin. **Auto place** computes a separate graph across the visible pins via `computeKingEdges`. That temporary graph cannot replace the full Space's index. Only explicit repositioning actions move fixed cards.
+- Dragging a card at least five screen pixels pins it. Press P on a focused card, use the corner pin dot, Alt-click or choose **Let float** to release a pin. **Auto place** computes a separate graph across the visible pins via `computeKingEdges`. Only visible pins nominate each other. Title disambiguation, contact ambiguity and tag frequency still use all active notes. This temporary graph cannot replace the full Space's index. Only explicit repositioning actions move fixed cards.
 
 ## Persistence and compatibility
 

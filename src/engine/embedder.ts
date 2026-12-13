@@ -939,6 +939,14 @@ export class WebWorkerEmbedder {
   private finishStartup?: (ready: boolean) => void;
   private nextRequestId = 1;
   private pending = new Map<number, PendingWorkerRequest>();
+  private failures = new Set<() => void>();
+
+  // A permanent transport loss invalidates any neural index in a mounted
+  // Space. An individual query rejection or cancellation does not.
+  onBackendFailure(listener: () => void) {
+    this.failures.add(listener);
+    return () => { this.failures.delete(listener); };
+  }
 
   constructor(
     modelId: EmbeddingModelId = "Xenova/all-MiniLM-L6-v2",
@@ -1045,7 +1053,10 @@ export class WebWorkerEmbedder {
     return new Promise((resolve, reject) => {
       if (!worker || !this.ready) return reject(new Error("Embedding worker is unavailable"));
       const abort = () => fail(new Error("Embedding request cancelled"));
-      const timer = setTimeout(() => fail(new Error("Embedding worker timed out")), REQUEST_TIMEOUT_MS);
+      const timer = setTimeout(() => {
+        fail(new Error("Embedding worker timed out"));
+        if (worker === this.worker) this.terminate();
+      }, REQUEST_TIMEOUT_MS);
       const cleanup = () => {
         clearTimeout(timer);
         this.pending.delete(id);
@@ -1073,11 +1084,13 @@ export class WebWorkerEmbedder {
         worker.postMessage({ type: "embedBatch", id, texts });
       } catch {
         fail(new Error("Could not post embedding request"));
+        if (worker === this.worker) this.terminate();
       }
     });
   }
 
   terminate(): void {
+    const wasReady = this.ready;
     this.fallenBack = true;
     this.ready = false;
     this.finishStartup?.(false);
@@ -1087,5 +1100,6 @@ export class WebWorkerEmbedder {
     for (const request of this.pending.values()) {
       request.reject(new Error("Embedding worker terminated"));
     }
+    if (wasReady) for (const listener of this.failures) listener();
   }
 }

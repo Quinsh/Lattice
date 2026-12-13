@@ -502,3 +502,89 @@ it("supports keyboard pin and release and skips composition and modified shortcu
   await key("Enter");
   await page.getByRole("heading", {name:"Research notes"}).waitFor();
 });
+
+it("restores a committed graph without repeating inference or rewriting the unchanged cache", async t => {
+  const {page, card, key} = await open(t, {files:sample, init: () => {
+    const put = IDBObjectStore.prototype.put;
+    window.puts = 0;
+    window.embeds = 0;
+    IDBObjectStore.prototype.put = function(...args) {
+      window.puts++;
+      return put.apply(this,args);
+    };
+    window.Worker = class {
+      postMessage({type, modelId, id, texts}) {
+        if (type === "init") {
+          window.startLocalModel = () => this.onmessage({data:{type:"ready",modelId}});
+          if (!sessionStorage.hold) window.startLocalModel();
+        } else {
+          window.embeds += texts.length;
+          this.onmessage({data:{type:"result",id,vectors:texts.map(() => [1,...Array(383).fill(0)])}});
+        }
+      }
+      terminate() {}
+    };
+  }});
+  await card(first).waitFor();
+  await page.waitForFunction(() => window.puts > 0);
+  const count = await page.evaluate(async () => {
+    sessionStorage.hold = "true";
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open("lattice-cache");
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const rows = await new Promise((resolve, reject) => {
+      const read = db.transaction("semantic-cache").objectStore("semantic-cache").getAll();
+      read.onsuccess = () => resolve(read.result);
+      read.onerror = () => reject(read.error);
+    });
+    db.close();
+    return Object.keys(JSON.parse(rows[0]).entries).length;
+  });
+  assert.equal(count, 2);
+  await page.reload();
+  await card(second).waitFor();
+  await page.getByText("Starting local search…").waitFor();
+  await key("Meta+f");
+  await page.getByRole("combobox").fill("recurrence");
+  await page.getByText("Text · indexing").waitFor();
+  await key("Escape");
+  await page.evaluate(() => window.startLocalModel());
+  await page.getByText("Starting local search…").waitFor({state:"hidden"});
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForTimeout(180); // Give the 100 ms coalescing timer an opportunity to fire.
+  assert.deepEqual(await page.evaluate(() => [window.embeds, window.puts]), [0, 0]);
+});
+
+it("allows text while a query stalls and rebuilds a coherent fallback after a fatal worker error", async t => {
+  const {page, card, key, button} = await open(t, {files:sample, init: () => {
+    window.Worker = class {
+      postMessage({type, modelId, id, texts}) {
+        if (type === "init") {
+          this.onmessage({data:{type:"ready",modelId}});
+        } else if (texts[0] === "Prove recurrence") {
+          window.failWorker = () => this.onmessageerror();
+        } else {
+          this.onmessage({data:{type:"result",id,vectors:texts.map(() => [1,...Array(383).fill(0)])}});
+        }
+      }
+      terminate() {}
+    };
+  }});
+  await card(second).waitFor();
+  await key("Meta+f");
+  const field = page.getByRole("combobox");
+  await field.fill("Prove recurrence");
+  await key("Enter");
+  await page.getByText("Text only").waitFor();
+  assert.equal(await page.getByRole("option").count(), 1);
+  await page.evaluate(() => window.failWorker());
+  await page.getByText("Relevance", {exact:true}).waitFor();
+  await page.locator(".search-score").first().waitFor();
+  assert.equal(await page.locator(".paper-backdrop").count(),0);
+  assert.equal(await page.getByRole("option").count(), 2);
+  await key("Escape");
+  await button("Workspace options").click();
+  assert.match(await page.locator(".engine-meta").innerText(), /local-hybrid-v2/);
+});

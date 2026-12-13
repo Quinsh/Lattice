@@ -67,23 +67,33 @@ export default function SpaceSearch({ engine, notes, layout, indexing, offline, 
     if (!text || !notes.length || composing || exact || indexing || offline) return;
     const controller = new AbortController();
     const { signal } = controller;
+    let waiting = 0;
     const run = () => {
       window.clearTimeout(timer);
       runNow.current = null;
+      // A slow or unresponsive worker should never make exact text wait for
+      // the full inference deadline, or open a long-forgotten Enter later.
+      waiting = window.setTimeout(() => {
+        submitted.current = false;
+        setFailed(true);
+      }, 500);
       engine.searchNotes(text, notes, signal).then(
         hits => {
+          window.clearTimeout(waiting);
           if (signal.aborted) return;
+          setFailed(false);
           if (submitted.current && hits[0] && document.activeElement === input.current) {
             pick(hits[0].note);
           } else setResults(hits);
         },
-        () => { if (!signal.aborted) setFailed(true); },
+        () => { window.clearTimeout(waiting); if (!signal.aborted) setFailed(true); },
       );
     };
     const timer = window.setTimeout(run, 120);
     runNow.current = run;
     return () => {
       controller.abort();
+      window.clearTimeout(waiting);
       window.clearTimeout(timer);
       runNow.current = null;
     };

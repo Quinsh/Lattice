@@ -69,6 +69,14 @@ export function useSpaceIndex(session: SpaceSession) {
     };
   }, [flushCache]);
 
+  useEffect(() => worker.onBackendFailure(() => {
+    if (suspended.current || !session.snapshot().active.length) return;
+    // Keep the currently displayed graph until all fallback vectors agree.
+    // The input is still usable for literal search while restaging.
+    setRebuilding(true);
+    setRevision(previous => previous + 1);
+  }), [session]);
+
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
