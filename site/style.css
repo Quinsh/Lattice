@@ -55,37 +55,37 @@ a span { color: var(--accent); }
 
 /* Each branch spans from its pin to one related note. Both the thread
    and the card use that same box, including when the group pivots. */
-.cluster { position: absolute; inset: 0 0 50%; pointer-events: none; }
-.diary { --x: 34%; --y: 51%; }
-.piano { --x: 66%; --y: 47%; inset: 50% 0 0; }
-.branch { position: absolute; width: 32%; height: 32%; }
+.cluster {
+  position: absolute;
+  inset: 0 0 37%;
+  --x: 35%;
+  --y: 49%;
+  pointer-events: none;
+}
+.branch { position: absolute; left: var(--x); width: 31%; height: 32%; }
 .upper { bottom: calc(100% - var(--y)); }
 .lower { top: var(--y); }
-.diary .branch { left: var(--x); }
-.piano .branch { right: calc(100% - var(--x)); }
-.diary .note { left: 100%; }
-.piano .note { left: 0; }
+.branch .note { left: 100%; }
 .upper .note { top: 0; }
 .lower .note { top: 100%; }
-.cluster .pinned { left: var(--x); top: var(--y); }
-.diary .upper .thread { transform: scaleY(-1); }
-.piano .lower .thread { transform: scaleX(-1); }
-.piano .upper .thread { transform: rotate(180deg); }
+.pinned { left: var(--x); top: var(--y); }
+.upper .thread { transform: scaleY(-1); }
+.contact { left: 46%; top: 72%; }
+.trip { left: 61%; top: 88%; }
 
 @container (min-width: 328px) {
-  .diary { --x: 28%; }
-  .piano { --x: 72%; }
-  .branch { width: 43%; }
-  .diary .lower { width: 48%; }
-  .piano .upper { width: 46%; }
+  .cluster { --x: 28%; }
+  .upper { width: 42%; }
+  .lower { width: 47%; }
+  .contact { left: 36%; }
+  .trip { left: 66%; }
 }
 @container (min-width: 430px) {
-  .diary { --x: 19%; --y: 48%; }
-  .piano { --x: 76%; --y: 44%; }
-  .diary .upper { width: 47%; height: 30%; }
-  .diary .lower { width: 62%; height: 23%; }
-  .piano .upper { width: 55%; height: 32%; }
-  .piano .lower { width: 43%; height: 35%; }
+  .cluster { --x: 21%; --y: 50%; }
+  .upper { width: 44%; height: 31%; }
+  .lower { width: 57%; height: 26%; }
+  .contact { left: 26%; top: 65%; }
+  .trip { left: 69%; top: 84%; }
 }
 
 .cluster::before {
@@ -135,7 +135,7 @@ a span { color: var(--accent); }
   transition: border-color .3s, background-color .3s;
 }
 .note span { position: relative; display: block; width: max-content; }
-.pinned span:first-child { color: var(--pearl); font-weight: 600; margin-bottom: .3em; }
+.cluster .note span:first-child { color: var(--pearl); font-weight: 600; margin-bottom: .3em; }
 .pinned { z-index: 1; border-color: #ffffff38; border-top-color: #ffffff5c; }
 .pinned::after, .task::before {
   content: "";
@@ -155,6 +155,12 @@ a span { color: var(--accent); }
   border: 1px solid #ddc9f9c9;
   box-shadow: 0 0 6px #bc99ef33;
 }
+.route, .budget { font-variant-numeric: tabular-nums; }
+.route span + span { line-height: 1.85; }
+.route a { margin-left: .55em; }
+.note a { color: var(--accent); text-underline-offset: .2em; }
+.note a:is(:hover, :focus-visible) { color: var(--pearl); }
+.budget span { display: flex; width: auto; gap: 1.4em; justify-content: space-between; }
 .note:hover { background: #16171c; border-color: #ffffff66; }
 .cluster:has(.note:hover) .thread { stroke: var(--accent); }
 .cluster:has(.note:hover) .note { border-color: #bc99ef80; }
@@ -173,14 +179,11 @@ a span { color: var(--accent); }
 
 @media (prefers-reduced-motion: no-preference) {
   /* Stagger the writing by line, keeping its final dimensions throughout. */
-  .diary { --drift: -1cqw; --dx: 1.7cqw; --settle: 1.3s; }
-  .diary .upper { --start: .25s; }
-  .diary .lower { --start: 1.5s; }
-  .piano { --drift: 1cqw; --dx: -1.7cqw; --phase: -8s; --start: 2.5s; --settle: 3.5s; }
-  .piano .upper { --start: 3.7s; }
-  .piano .lower { --start: 4.7s; }
-  .upper { --dy: -10px; }
-  .lower { --dy: 12px; }
+  .cluster { --drift: -1cqw; --dx: 1.7cqw; --settle: 1.3s; }
+  .upper { --start: .25s; --dy: -10px; }
+  .lower { --start: 1.55s; --dy: 12px; }
+  .contact { --start: 3.25s; --phase: -7s; --drift: 1.2cqw; }
+  .trip { --start: 4.2s; --phase: -3s; --drift: -1.4cqw; }
   .branch {
     --settle: calc(var(--start) + 1s);
     --draw: 1s cubic-bezier(.15,.25,.85,.75) calc(var(--settle) + .9s);
@@ -198,10 +201,12 @@ a span { color: var(--accent); }
   }
   .note span:nth-child(2) { --delay: .38s; }
   .note span:nth-child(3) { --delay: .76s; }
+  .note span:nth-child(4) { --delay: 1.14s; }
   .note span::after {
     content: "";
     position: absolute;
     inset: .16em 0;
+    pointer-events: none;
     border-right: 1px solid var(--accent);
     opacity: 0;
     animation: cursor var(--write);
@@ -224,15 +229,29 @@ a span { color: var(--accent); }
     animation: var(--travel), var(--arc) alternate;
   }
 
+  .task {
+    animation: var(--arrival), drift 9s ease-in-out var(--phase) infinite alternate;
+  }
+
   /* Enable motion only after initialization. Leave a readable anchor on
      screen even when the browser throttles animation on the first frame. */
-  .diary .pinned { animation: var(--level); }
-  .diary .pinned span, .diary .pinned span::after,
+  .pinned { animation: var(--level); }
+  .pinned span, .pinned span::after,
   .constellation:not([data-motion]) div,
   .constellation:not([data-motion]) span,
   .constellation:not([data-motion]) line,
   .constellation:not([data-motion]) .cluster::before,
   .constellation:not([data-motion]) span::after { animation: none; }
+
+  /* Reveal focused text without restarting the writing effect on blur. */
+  .note:focus-within span { clip-path: none !important; }
+  .note:focus-within span::after { visibility: hidden; }
+
+  /* Hold the link target still while pointing or tabbing to it. */
+  .cluster:has(a:is(:hover, :focus)),
+  .cluster:has(a:is(:hover, :focus)) .pinned { animation-play-state: paused; }
+  .cluster:has(a:is(:hover, :focus)) .branch .note { animation-play-state: running, paused, running; }
+  .contact:has(a:is(:hover, :focus)) { animation-play-state: running, paused; }
 
   .constellation[data-paused] :is(div, span, line),
   .constellation[data-paused] .cluster::before,
@@ -264,3 +283,7 @@ a span { color: var(--accent); }
 @keyframes float { from { translate: 0 -6px; } to { translate: 0 6px; } }
 @keyframes orbit { from { rotate: -2deg; } to { rotate: 2deg; } }
 @keyframes sway { from { transform: translateX(var(--drift)); } to { transform: translateX(0); } }
+@keyframes drift {
+  from { translate: calc(-50% + var(--drift)) calc(-50% - 6px); }
+  to { translate: -50% calc(-50% + 6px); }
+}

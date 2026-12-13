@@ -43,7 +43,7 @@ test("Pages renders on a phone even when only the HTML response arrives", async 
         .map(animation => animation.animationName).filter(Boolean));
       if (mode === "animated") assert.ok(animations.includes("orbit"));
       else assert.deepEqual(animations, []);
-      assert.ok(await page.locator(".diary .pinned").isVisible());
+      assert.ok(await page.locator(".cluster .pinned").isVisible());
       if (mode === "animated") {
         // Finish the introductory animations without waiting through their delays.
         await scene.evaluate(el => {
@@ -52,15 +52,34 @@ test("Pages renders on a phone even when only the HTML response arrives", async 
           }
         });
       }
-      assert.equal(await scene.locator(".pinned").count(), 2);
-      assert.equal(await scene.locator(".thread").count(), 4);
+      assert.equal(await scene.locator(".cluster .note").count(), 3);
+      assert.equal(await scene.locator(".pinned").count(), 1);
+      assert.equal(await scene.locator(".thread").count(), 2);
+      assert.deepEqual(await scene.locator(".task").allTextContents().then(texts => texts.map(text => text.trim())), [
+        "contact Kai - closhuh@gmail.com",
+        "go to a fun trip with Lotus",
+      ]);
+      assert.deepEqual(await scene.getByRole("link").evaluateAll(links => links.map(link => link.href)), [
+        "https://inari.jp/en/",
+        "https://www.kiyomizudera.or.jp/en/",
+        "mailto:closhuh@gmail.com",
+      ]);
+      for (const link of await scene.getByRole("link").all()) {
+        await link.evaluate(a => a.scrollIntoView({ block: "center" }));
+        assert.ok(await link.evaluate(a => {
+          const box = a.getBoundingClientRect();
+          return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === a;
+        }), "The writing cursor must not intercept taps");
+      }
+      const [total, ...costs] = await scene.locator(".budget data").evaluateAll(items => items.map(item => Number(item.value)));
+      assert.equal(costs.reduce((sum, amount) => sum + amount, 0), total);
       const visible = await scene.locator(".note").evaluateAll(notes => notes
         .filter(note => {
           const style = getComputedStyle(note);
           return style.visibility === "visible" && style.opacity === "1";
         })
         .map(note => note.getBoundingClientRect().toJSON()));
-      assert.equal(visible.length, 6);
+      assert.equal(visible.length, 5);
       for (const [index, card] of visible.entries()) {
         assert.ok(card.left >= 0 && card.right <= page.viewportSize().width);
         for (const other of visible.slice(0, index)) {
