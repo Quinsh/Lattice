@@ -268,7 +268,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     layout?: WorkspaceLayoutFile,
     signal?: AbortSignal,
   ): Promise<SemanticGraphResult> {
-    return this.processWithOptions(notes, layout, undefined, false, signal);
+    return this.processWithOptions(notes, layout, undefined, undefined, signal);
   }
 
   // Return synchronously on a miss. The caller can present this exact graph
@@ -281,7 +281,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     const requested = isLocalModel(this.config.modelId) ? LOCAL_REVISION : this.config.modelId;
     const restored = restoreIndex(notes, this.index, requested);
     if (!restored) return;
-    return this.processWithOptions(notes, layout, undefined, false, signal, restored);
+    return this.processWithOptions(notes, layout, undefined, undefined, signal, restored);
   }
 
   async onNoteAdded(
@@ -355,7 +355,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     // Only the visible pins nominate one another. Title ambiguity, contacts and
     // tag frequencies must still describe the complete, currently indexed Space.
     const scope = this.indexedNotes;
-    const { index } = await stageIndex(kingNotes, this.index, this.embedder, false);
+    const { index } = await stageIndex(kingNotes, this.index, this.embedder);
     const graph = await scoreGraph(
       kingNotes, index, this.getThreshold(index.revision), this.config, { includePins: false, scope },
     );
@@ -366,15 +366,17 @@ export class LatticeSemanticEngine implements SemanticEngine {
     notes: AtomicNote[],
     layout?: WorkspaceLayoutFile,
     signal?: AbortSignal,
+    // Only retries of the same explicit rebuild share a token.
+    request = Symbol(),
   ): Promise<SemanticGraphResult> {
-    return this.processWithOptions(notes, layout, undefined, true, signal);
+    return this.processWithOptions(notes, layout, undefined, request, signal);
   }
 
   private async processWithOptions(
     notes: AtomicNote[],
     layout?: WorkspaceLayoutFile,
     activeIdsHint?: Set<string>,
-    force = false,
+    rebuild?: symbol,
     signal?: AbortSignal,
     restored?: ReturnType<typeof restoreIndex>,
   ): Promise<SemanticGraphResult> {
@@ -383,7 +385,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       this.index.settledLayout === this.layoutSignature(layout);
     if (!restored) this.pendingCount += notes.length;
     const { index, edited, removed } = restored ?? await stageIndex(
-      notes, this.index, this.embedder, force, signal, {
+      notes, this.index, this.embedder, rebuild, signal, {
         prior: this.incomplete,
         begin: (stage) => {
           if (generation === this.generation) this.incomplete = stage;
@@ -521,7 +523,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
         const next = index.entries.get(id)?.autoPosition;
         return old?.x !== next?.x || old?.y !== next?.y;
       });
-      if (force || removed || edited.size || moved || this.index.revision !== index.revision) this.version++;
+      if (rebuild || removed || edited.size || moved || this.index.revision !== index.revision) this.version++;
       this.index = index;
       this.graphMemo = memo;
       this.indexedNotes = workingNotes;

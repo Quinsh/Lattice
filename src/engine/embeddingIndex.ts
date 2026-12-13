@@ -88,7 +88,11 @@ export function restoreIndex(
   return { index: { ...previous, entries }, edited: new Set<string>(), removed: false };
 }
 
-export type IncompleteIndex = { revision: string; vectors: Map<string, number[]> };
+export type IncompleteIndex = {
+  revision: string;
+  rebuild?: symbol;
+  vectors: Map<string, number[]>;
+};
 
 type IndexJob = {
   prior?: IncompleteIndex;
@@ -102,7 +106,7 @@ export async function stageIndex(
   notes: readonly AtomicNote[],
   previous: EmbeddingIndex,
   embedder: WebWorkerEmbedder,
-  force: boolean,
+  rebuild?: symbol,
   signal?: AbortSignal,
   job?: IndexJob,
 ) {
@@ -121,18 +125,21 @@ export async function stageIndex(
       const prior = previous.entries.get(id);
       const changed = previous.revision !== revision || prior?.contentHash !== hash;
       if (changed || prior?.contextHash !== contextHash) edited.add(id);
-      if (force || changed) missing.add(text);
+      if (rebuild || changed) missing.add(text);
     }
-    // A burst of edits should not repeatedly embed the first N documents.
-    // Reuse only completed rows of this engine's immediately preceding job.
+    // Only completed inputs from the same rebuild can survive an edit.
+    // Ordinary indexing has its own sequence (both tokens undefined).
+    const prior = job?.prior;
+    const completed = prior?.revision === revision && prior.rebuild === rebuild
+      ? prior.vectors : undefined;
     const vectors = new Map<string, number[]>();
     const todo: string[] = [];
     for (const text of missing) {
-      const ready = !force && job?.prior?.revision === revision && job.prior.vectors.get(text);
+      const ready = completed?.get(text);
       if (ready) vectors.set(text, ready);
       else todo.push(text);
     }
-    job?.begin({ revision, vectors });
+    job?.begin({ revision, rebuild, vectors });
     if (missing.size) job?.progress(vectors.size, missing.size);
     if (todo.length) {
       await embedder.embedBatch(todo, signal, (i, vector) => {
@@ -149,7 +156,7 @@ export async function stageIndex(
     const now = Date.now();
     for (const { id, text, hash, contextHash } of inputs) {
       const prior = previous.entries.get(id);
-      if (!force && previous.revision === revision && prior?.contentHash === hash) {
+      if (!rebuild && previous.revision === revision && prior?.contentHash === hash) {
         entries.set(id, { ...prior, contextHash });
       } else {
         entries.set(id, {
