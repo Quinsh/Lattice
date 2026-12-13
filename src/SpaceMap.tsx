@@ -192,7 +192,7 @@ function CameraLayer(p: {
         <svg className={camera.zoom < .2 ? "threads distant" : "threads"} aria-hidden="true">
           <g style={{ transform, transformOrigin: "center" }}>{p.threads}</g>
         </svg>
-        <div className="space-content" style={{ transform }}>
+        <div className={camera.zoom < 1 / 14 ? "space-content miniature" : "space-content"} style={{ transform }}>
           {p.children}
         </div>
         {!view && p.overlay}

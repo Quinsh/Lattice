@@ -824,3 +824,26 @@ for (const motion of ["reduce","no-preference"]) it("offers to show a distant ne
   await page.locator(".glassnote").filter({hasText:"West notes"}).waitFor();
   assert.equal(await action.count(),0);
 });
+
+it("keeps subpixel labels accessible and restores full text at the same coordinates after zoom", async t => {
+  const {page, card, key} = await open(t, ["West book", "Middle task\nSecond line", "East book"],
+    [[-4900,0], [0,0], [4900,0]]);
+  const centerCard = card(1);
+  const dimensions = () => centerCard.evaluate(el => [el.offsetWidth, el.offsetHeight, el.style.transform]);
+  const before = await dimensions();
+  await page.locator(".space-content.miniature").waitFor();
+  assert.equal(await centerCard.locator(".cardtext").isVisible(), false);
+  assert.equal(await centerCard.locator(".pin-dot").isVisible(), true);
+  await page.getByRole("button", {name:/Pinned.*Middle task/}).waitFor();
+  await key("ArrowRight");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.noteId), id(1));
+  await page.locator(".card-peek").getByText("Middle task", {exact:false}).waitFor();
+  for (let i=0;i<5;i++) await key("Meta+=");
+  await centerCard.locator(".cardtext").waitFor();
+  assert.deepEqual(await dimensions(), before);
+  await key("Meta+0");
+  await page.locator(".space-content.miniature").waitFor();
+  assert.deepEqual(await dimensions(), before);
+  await key("Enter");
+  await page.getByRole("article").getByText("Middle task", {exact:false}).waitFor();
+});

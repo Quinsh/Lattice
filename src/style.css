@@ -532,6 +532,24 @@ header,
   max-height: none;
   white-space: pre;
 }
+/* Below one CSS pixel per em, mark the footprint of each note. Keep the
+   button, its accessible name, the exact layout and the readable peek. */
+.miniature .glassnote {
+  background: #40424e;
+  background: color-mix(in srgb, var(--tone) 16%, #23242e);
+  border-color: transparent;
+}
+.miniature .glassnote.pinned {
+  background: color-mix(in srgb, var(--tone) 64%, #23242e);
+}
+.miniature .glassnote:is(:hover, :focus-visible, .selected, .dragging) {
+  background: var(--tone);
+}
+.miniature .glassnote:not(.pinned) .card-head,
+.miniature .cardmark,
+.miniature .cardtext {
+  visibility: hidden;
+}
 .card-peek, .peek-ring {
   position: absolute;
   z-index: 1;
