@@ -756,6 +756,10 @@ mod tests {
         attr(&["-w", tags, plist]);
         let quarantine = "0081;00000001;LatticeTests;";
         attr(&["-w", "com.apple.quarantine", quarantine]);
+        // Preserve legacy Finder type/creator codes along with tag colors.
+        let finder = "5445585474747874000000000000000000000000000000000000000000000000";
+        attr(&["-wx", "com.apple.FinderInfo", finder]);
+        let original_finder = attr(&["-px", "com.apple.FinderInfo"]);
         attr(&["-wx", "org.example.binary", "00ff4200"]);
         attr(&["-w", "org.example.empty", ""]);
         attr(&["-w", "org.example.checksum#C", "stale"]);
@@ -769,11 +773,33 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "new");
         assert_eq!(attr(&["-p", tags]).trim_end(), plist);
         assert_eq!(attr(&["-p", "com.apple.quarantine"]).trim_end(), quarantine);
+        assert_eq!(attr(&["-px", "com.apple.FinderInfo"]), original_finder);
         assert_eq!(attr(&["-px", "org.example.binary"]), binary);
         assert!(attr(&["-px", "org.example.empty"]).trim().is_empty());
         let names = attr(&[]);
         assert!(!names.contains("org.example.checksum#C"));
         assert!(!names.contains("org.example.transient#N"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_keeps_a_document_with_a_resource_fork_intact() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let path = dir.join(FILE);
+        let fork = path.join("..namedfork/rsrc");
+        fs::write(&path, "old").unwrap();
+        fs::write(&fork, b"custom icon or legacy content").unwrap();
+        let error = write_note(dir, NOTE, "edit", Some("old"), None).unwrap_err();
+        assert!(error.contains("resource fork") && error.contains("Save as copy"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "old");
+        assert_eq!(fs::read(fork).unwrap(), b"custom icon or legacy content");
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+        write_note(dir, "2026-12-11@abc1", "edit", None, None).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.join("2026-12-11@abc1.md")).unwrap(),
+            "edit"
+        );
     }
 
     #[cfg(target_os = "macos")]

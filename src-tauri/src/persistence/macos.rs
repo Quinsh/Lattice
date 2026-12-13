@@ -131,9 +131,9 @@ fn read_bytes(read: impl Fn(*mut u8, usize) -> isize) -> io::Result<Vec<u8>> {
 }
 
 fn should_preserve(name: &CStr) -> bool {
-    // Keep quarantine on an edited download. Let macOS manage its own
-    // provenance, access tokens, file-provider state and resource forks.
-    if name == c"com.apple.quarantine" {
+    // Keep Finder labels, the creator code and quarantine on a download.
+    // Leave system provenance, access tokens and file-provider state to macOS.
+    if name == c"com.apple.quarantine" || name == c"com.apple.FinderInfo" {
         return true;
     }
     let bytes = name.to_bytes();
@@ -157,6 +157,11 @@ pub(super) fn preserve(source: &File, tmp: &File) -> io::Result<()> {
     };
     for bytes in names.split_inclusive(|&c| c == 0) {
         let name = CStr::from_bytes_with_nul(bytes).map_err(Error::other)?;
+        // A resource fork can contain a second, independently authored
+        // stream. A Markdown replacement can neither interpret nor drop it.
+        if name == c"com.apple.ResourceFork" {
+            return Err(Error::other("This file has a separate resource fork."));
+        }
         if !should_preserve(name) {
             continue;
         }
