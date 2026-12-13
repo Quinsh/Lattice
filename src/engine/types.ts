@@ -51,6 +51,8 @@ export interface TopicCluster {
 }
 
 export interface NoteLayoutRecord {
+  /** Hides the document in Lattice without touching the portable Markdown. */
+  archivedAt?: number;
   id: string;
   date: string;
   x?: number;
@@ -129,6 +131,7 @@ export interface SemanticEngine {
   processNotes(
     notes: AtomicNote[],
     layout?: WorkspaceLayoutFile,
+    signal?: AbortSignal,
   ): Promise<SemanticGraphResult>;
   onNoteAdded(
     note: AtomicNote,
@@ -143,6 +146,7 @@ export interface SemanticEngine {
   rebuildCache(
     notes: AtomicNote[],
     layout?: WorkspaceLayoutFile,
+    signal?: AbortSignal,
   ): Promise<SemanticGraphResult>;
   getStatus(): {
     modelRevision: string;

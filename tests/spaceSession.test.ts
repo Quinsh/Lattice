@@ -57,3 +57,25 @@ it("cancels a discarded Space load before it can create capture metadata", async
   assert.equal(session.snapshot().ready, false);
   assert.equal((await loadLayoutSnapshot(session.dir)).raw, null);
 });
+
+it("archiving a legacy line preserves its source, pin and order even across reopen", async () => {
+  const session = new SpaceSession("archive");
+  await save(session.dir, date, "- One\n- Two\n");
+  await session.open();
+  const first = date + "@0";
+  session.updateLayout(pinNote(session.snapshot().layout, first, date, -50, 18));
+  const before = session.snapshot().layout.notes[first];
+  session.archive(first, true);
+  await session.flush();
+  assert.deepEqual(await load(session.dir), { [date]: "- One\n- Two\n" });
+  const restored = new SpaceSession(session.dir);
+  await restored.open();
+  assert.equal(restored.snapshot().active.length, 1);
+  assert.equal(restored.snapshot().archived[0].id, first);
+  restored.archive(first, false);
+  await restored.flush();
+  const record = (await loadLayout(session.dir)).notes[first];
+  assert.deepEqual(record, { ...before, updatedAt: record.updatedAt });
+  assert.equal(restored.snapshot().active.length, 2);
+  assert.equal(restored.snapshot().archived.length, 0);
+});

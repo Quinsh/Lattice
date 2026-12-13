@@ -77,6 +77,7 @@ function normalizeLayout(raw: unknown): WorkspaceLayoutFile {
       typeof rec.pinned !== "boolean" ||
       !Number.isSafeInteger(rec.captureOrder) || rec.captureOrder < 0 ||
       rec.captureOrder >= Number.MAX_SAFE_INTEGER ||
+      (rec.archivedAt !== undefined && (!Number.isSafeInteger(rec.archivedAt) || rec.archivedAt <= 0)) ||
       (rec.createdAt !== undefined && !Number.isFinite(rec.createdAt)) ||
       (rec.updatedAt !== undefined && !Number.isFinite(rec.updatedAt)) ||
       ((rec.pinned || rec.x !== undefined || rec.y !== undefined) &&

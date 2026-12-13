@@ -8,6 +8,8 @@ export function message(reason: unknown) {
 
 type SpaceData = {
   notes: AtomicNote[];
+  active: AtomicNote[];
+  archived: AtomicNote[];
   layout: WorkspaceLayoutFile;
   warnings: string[];
   readOnlyLayout: boolean;
@@ -25,7 +27,7 @@ export class SpaceSession {
   private pending = Promise.resolve();
   private listeners = new Set<() => void>();
   private state: SpaceData = {
-    notes: [], layout: emptyLayout(), warnings: [], readOnlyLayout: false,
+    notes: [], active: [], archived: [], layout: emptyLayout(), warnings: [], readOnlyLayout: false,
     layoutError: "", ready: false, loadError: "",
   };
 
@@ -41,6 +43,12 @@ export class SpaceSession {
 
   private publish(next: Partial<SpaceData>) {
     this.state = { ...this.state, ...next };
+    if (next.notes) {
+      const { notes, layout } = this.state;
+      this.state.active = notes.filter(note => !layout.notes[note.id]?.archivedAt);
+      this.state.archived = notes.filter(note => layout.notes[note.id]?.archivedAt)
+        .sort((a, b) => layout.notes[b.id].archivedAt! - layout.notes[a.id].archivedAt!);
+    }
     for (const listener of this.listeners) listener();
   }
 
@@ -88,6 +96,19 @@ export class SpaceSession {
     if (!this.state.ready || this.state.readOnlyLayout || layout === this.state.layout) return;
     this.publish({ layout });
     this.persistLayout(layout);
+  }
+
+  archive(id: string, hidden: boolean) {
+    const { layout, notes, readOnlyLayout, ready } = this.state;
+    const record = layout.notes[id];
+    if (!ready || readOnlyLayout || !record || Boolean(record.archivedAt) === hidden) return;
+    const now = Date.now();
+    const updated = { ...record, updatedAt: now };
+    if (hidden) updated.archivedAt = now;
+    else delete updated.archivedAt;
+    const next = { ...layout, notes: { ...layout.notes, [id]: updated } };
+    this.publish({ notes, layout: next });
+    this.persistLayout(next);
   }
 
   retryLayout = () => {
