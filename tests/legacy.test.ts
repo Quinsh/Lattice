@@ -224,7 +224,7 @@ it("rejects a late override before rebinding an older layout, including a failed
     const session = await open(dir);
     const { raw } = await loadLayoutSnapshot(dir);
     writeBrowserFiles(dir, JSON.stringify({ [date]: changed, [line]: "Restored" }));
-    if (action === "edit") await assert.rejects(session.write(line, "Wrong file"), /changed/);
+    if (action === "edit") await assert.rejects(session.write(line, "Wrong file"), /may override this scratchpad line/);
     else {
       if (action === "pin") session.updateLayout(pinNote(session.snapshot().layout, line, date, 5, 7));
       else session.archive(line, true);
@@ -360,4 +360,62 @@ it("never claims another session's reservation when its numbered revision goes o
     assert.equal(restored.snapshot().active.find(n => n.id === line)?.text, "Edited elsewhere");
     assert.equal(restored.snapshot().layout.notes[line].pinned, pinned);
   }
+});
+
+it("keeps failed reservations out of later writes and permits a verified retry", async t => {
+  const records = new Map<string,string>();
+  let offline: "reads" | "writes" | "" = "";
+  const prior = Object.getOwnPropertyDescriptor(globalThis,"localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem(key: string) {
+      if (offline === "reads" && key.startsWith("lattice-layout:")) throw new Error("Layout unreachable");
+      return records.get(key) ?? null;
+    },
+    setItem(key: string, value: string) {
+      if (offline && key.startsWith("lattice-layout:")) throw new Error("No space");
+      records.set(key,value);
+    },
+    removeItem(key: string) { records.delete(key); },
+  }});
+  t.after(() => prior ? Object.defineProperty(globalThis,"localStorage",prior) : Reflect.deleteProperty(globalThis,"localStorage"));
+  for (const failure of ["reads", "writes"] as const) {
+    for (const action of ["copy", "pin", "retry"]) {
+      const dir = "unconfirmed-" + failure + action;
+      await save(dir,date,source);
+      const session = await open(dir);
+      const raw = (await loadLayoutSnapshot(dir)).raw;
+      offline = failure;
+      await assert.rejects(session.write(line,"Revised"));
+      offline = "";
+      assert.equal((await loadLayoutSnapshot(dir)).raw,raw);
+      assert.equal(session.snapshot().layout.notes[line].legacyOverride,undefined);
+      assert.equal(session.snapshot().readOnlyLayout,false);
+      if (action === "retry") await session.write(line, "Revised");
+      if (action === "pin") session.updateLayout(pinNote(session.snapshot().layout, date+"@0", date, 0, 200));
+      if (action === "copy") await session.write(date+"@abc", "Revised");
+      await session.flush();
+      const restored = (await open(dir)).snapshot();
+      assert.equal(restored.warnings.length,0);
+      assert.equal(restored.active.find(note => note.id === line)?.text,action === "retry" ? "Revised" : "Second");
+      assert.equal(restored.layout.notes[line].legacyOverride,action === "retry" ? true : undefined);
+      if (action === "pin") assert.equal(restored.layout.notes[date+"@0"].y,200);
+      if (action === "copy") assert.equal((await load(dir))[date+"@abc"],"Revised");
+      assert.equal((await load(dir))[date],source);
+    }
+  }
+});
+
+it("retains a concurrent pin while confirming the first scratchpad write", async () => {
+  const dir = "scratchpad-pin";
+  await save(dir,date,source);
+  const session = await open(dir);
+  const writing = session.write(line,"Revised");
+  await Promise.resolve();
+  session.updateLayout(pinNote(session.snapshot().layout, date+"@0", date, 20, 80));
+  await writing;
+  await session.flush();
+  const reloaded = (await open(dir)).snapshot();
+  assert.equal(reloaded.layout.notes[date+"@0"].x,20);
+  assert.ok(reloaded.layout.notes[line].legacyOverride);
+  assert.equal(reloaded.active.find(n => n.id === line)?.text,"Revised");
 });

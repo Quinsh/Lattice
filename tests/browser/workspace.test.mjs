@@ -2211,3 +2211,42 @@ it("recovers a scratchpad draft in place only while its original raw row matches
   await page.reload();
   await card(id).getByText("Buy apples").waitFor();
 });
+
+for (const retry of [false, true]) {
+  it("preserves the original through a temporary layout outage and " + (retry ? "Retry save" : "Save as copy"), async t => {
+    const date = first.slice(0,10);
+    const files = {[date]: "- First\n- Original"};
+    const {page,card,button,field,key,stored,backups} = await open(t,{files,fallback:true});
+    await card(first).click();
+    await button("Edit Markdown").click();
+    await field.fill("My edit");
+    await page.evaluate(denyRead => {
+      const get = Storage.prototype.getItem, set = Storage.prototype.setItem;
+      if (denyRead) Storage.prototype.getItem = function(k) {
+        if (k === "lattice-layout:") throw new Error("Folder unavailable");
+        return get.call(this,k);
+      };
+      Storage.prototype.setItem = function(k,v) {
+        if (k === "lattice-layout:") throw new Error("Layout unavailable");
+        return set.call(this,k,v);
+      };
+      window.allowLayout = () => { Storage.prototype.getItem = get; Storage.prototype.setItem = set; };
+    }, !retry);
+    await key("Shift+Enter");
+    await page.locator(".paper-warning").getByText(/unavailable/).waitFor();
+    assert.equal(await field.inputValue(), "My edit");
+    assert.deepEqual(await stored(), files);
+    assert.equal(await backups(), 1);
+    await page.evaluate(() => window.allowLayout());
+    await button(retry ? "Retry save" : "Save as copy").click();
+    await field.waitFor({state:"hidden"});
+    assert.equal(await backups(), 0);
+    const saved = await stored();
+    assert.equal(saved[date],files[date]);
+    assert.equal(saved[first],retry ? "My edit" : undefined);
+    assert.deepEqual(Object.values(saved).sort(),[files[date],"My edit"].sort());
+    await page.reload();
+    await card(first).getByText(retry ? "My edit" : "Original").waitFor();
+    await page.locator(".glassnote").getByText("My edit").waitFor();
+  });
+}

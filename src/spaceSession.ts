@@ -24,8 +24,6 @@ type SpaceData = {
   loadError: string;
 };
 
-type Reservation = { id: string; result?: "saved" | "archived" };
-
 // One instance per opened Space. Authored writes run in order, independently
 // of indexing. Only a successful write advances the corresponding disk snapshot.
 export class SpaceSession {
@@ -107,22 +105,6 @@ export class SpaceSession {
       return Promise.reject(new Error("The numbered note is unavailable. Reload or save a separate copy."));
     }
     const snapshot = this.files;
-    const claim: Reservation | undefined = !Object.hasOwn(snapshot, id) && numberedRow(id) !== undefined
-      ? { id } : undefined;
-    // Reserve the row before creating an override. A fingerprint alone
-    // cannot distinguish a normal row edit from a missing separate file.
-    if (claim && this.state.ready && !this.state.readOnlyLayout &&
-        !this.state.layoutError && !this.state.layout.notes[id]?.archivedAt) {
-      const layout = this.state.layout.notes[id] ? this.state.layout
-        : ensureCaptureOrders(parse({ [id]: value }), this.state.layout).layout;
-      const row = layout.notes[id];
-      const hash = expectedLineHash(id, snapshot[id.slice(0, 10)] ?? null);
-      if (row.date === id.slice(0, 10) && (!row.legacyOverride || row.legacyLineHash === hash)) {
-        const reserved = reserveOverride(layout, id, hash);
-        this.publish({ layout: reserved });
-        this.persistLayout(reserved, claim);
-      }
-    }
     const writing = this.pending.then(async () => {
       if (!this.state.ready) throw new Error("This Space is unavailable.");
       if (this.state.layout.notes[id]?.archivedAt) {
@@ -131,11 +113,16 @@ export class SpaceSession {
       if (this.state.legacyConflicts.some(c => !c.document && c.date + "@" + (c.line - 1) === id)) {
         throw new Error("This scratchpad line moved. Save a copy to protect the original.");
       }
-      // Another editor can reserve this same row and finish a revision
-      // which subsequently goes offline. Matching its hash is insufficient.
-      if (claim && claim.result !== "saved") {
-        if (claim.result === "archived") throw new Error("This note was archived in another window. Save as copy or reload this Space.");
-        throw new Error("The scratchpad line changed or couldn’t be verified. Reload this Space or use Save as copy.");
+      if (!Object.hasOwn(snapshot, id) && numberedRow(id) !== undefined) {
+        try {
+          await this.reserveRow(id, value, expectedLineHash(id, snapshot[id.slice(0, 10)] ?? null));
+        } catch (reason) {
+          const detail = message(reason).trim();
+          throw new Error(detail + (/[.!?]$/.test(detail) ? " " : ". ") + "Use Save as copy to keep this edit separately.");
+        }
+        if (this.state.layout.notes[id]?.archivedAt) {
+          throw new Error("This note was archived. Restore it before editing or save a separate copy.");
+        }
       }
       const files = { ...this.files, [id]: value };
       const notes = parse(files, this.state.notes, this.state.layout);
@@ -181,48 +168,67 @@ export class SpaceSession {
     if (!this.state.readOnlyLayout && this.state.layoutError) this.persistLayout(this.state.layout);
   };
 
-  // A different window may have moved an unrelated pin. Only mark the
-  // currently verified row. Keep our snapshot stale so a later local pin
-  // cannot overwrite the other window's changes.
-  private async reserveOnNewerLayout(claim: Reservation, hash: string) {
-    const { id } = claim;
-    const { raw, layout } = await loadLayoutSnapshot(this.dir);
-    if (raw === this.layoutRaw) return false;
-    const row = layout.notes[id];
-    if (row?.archivedAt) claim.result = "archived";
-    if (row && !row.archivedAt && !row.legacyOverride && row.date === id.slice(0, 10) && row.legacyLineHash === hash) {
-      await saveLayout(this.dir, reserveOverride(layout, id, hash), raw, this.identity, this.scratchpads, [id]);
-      claim.result = "saved";
+  // A numbered edit needs a durable reservation before creating the file.
+  // Keep the proposed marker private until confirmed. Otherwise an unrelated
+  // pin or Save as copy could later hide the original after a failed write.
+  private async reserveRow(id: string, value: string, hash: string) {
+    const { layout: base, readOnlyLayout, layoutError } = this.state;
+    const conflict = "The scratchpad line changed or couldn’t be verified. Reload this Space.";
+    if (readOnlyLayout || layoutError) throw new Error(layoutError || conflict);
+    const reserve = (layout: WorkspaceLayoutFile) => {
+      if (!layout.notes[id]) layout = ensureCaptureOrders(parse({ [id]: value }), layout).layout;
+      const row = layout.notes[id];
+      if (row.date !== id.slice(0, 10) || (row.legacyOverride && row.legacyLineHash !== hash)) {
+        throw new Error(conflict);
+      }
+      return reserveOverride(layout, id, hash);
+    };
+    const reserved = reserve(base);
+    try {
+      await this.storeLayout(reserved, id);
+    } catch (reason) {
+      if (!this.layoutRaw || this.manualLayoutPending) throw reason;
+      // Another window may have moved an unrelated pin. Reserve only
+      // an unchanged, unclaimed row. Keep our local snapshot stale so a
+      // later pin cannot overwrite changes made in the other window.
+      const { raw, layout } = await loadLayoutSnapshot(this.dir);
+      if (raw === this.layoutRaw) throw reason;
+      const row = layout.notes[id];
+      if (row?.archivedAt) throw new Error("This note was archived in another window. Reload this Space.");
+      if (!row || row.legacyOverride || row.legacyLineHash !== hash) throw new Error(conflict);
+      await saveLayout(this.dir, reserve(layout), raw, this.identity, this.scratchpads, [id]);
     }
-    return true;
+    if (base === this.state.layout) {
+      this.manualLayoutPending = false;
+      this.publish({ layout: reserved });
+    } else {
+      // A drag or archive arrived while storage was busy. Its queued
+      // snapshot predates this reservation, so schedule the merged one.
+      const merged = reserve(this.state.layout);
+      this.publish({ layout: merged });
+      this.persistLayout(merged);
+    }
   }
 
-  private persistLayout(layout: WorkspaceLayoutFile, beforeOverride?: Reservation) {
+  private async storeLayout(layout: WorkspaceLayoutFile, reservation?: string) {
+    const absent = [];
+    for (const [id, hash] of this.changedRows) {
+      if (layout.notes[id]?.legacyLineHash === hash && !Object.hasOwn(this.files, id)) absent.push(id);
+    }
+    if (reservation && !absent.includes(reservation)) absent.push(reservation);
+    this.layoutRaw = await saveLayout(this.dir, layout, this.layoutRaw, this.identity, this.scratchpads, absent);
+    for (const id of absent) this.changedRows.delete(id);
+  }
+
+  private persistLayout(layout: WorkspaceLayoutFile) {
     this.pending = this.pending.then(async () => {
-      // A newer snapshot includes these changes, but may be queued *after*
-      // the numbered document that needs its reservation first.
-      if (!beforeOverride && layout !== this.state.layout) return;
+      if (layout !== this.state.layout) return;
       try {
-        const absent = [];
-        for (const [id, hash] of this.changedRows) {
-          if (layout.notes[id]?.legacyLineHash === hash && !Object.hasOwn(this.files, id)) absent.push(id);
-        }
-        if (beforeOverride && !absent.includes(beforeOverride.id)) absent.push(beforeOverride.id);
-        this.layoutRaw = await saveLayout(this.dir, layout, this.layoutRaw, this.identity, this.scratchpads, absent);
-        if (beforeOverride) beforeOverride.result = "saved";
-        for (const id of absent) this.changedRows.delete(id);
+        await this.storeLayout(layout);
         const completed = layout === this.state.layout && this.manualLayoutPending;
         if (completed) this.manualLayoutPending = false;
         if (completed || this.state.layoutError) this.publish({ layoutError: "", readOnlyLayout: false });
       } catch (reason) {
-        if (beforeOverride && this.layoutRaw && !this.manualLayoutPending) {
-          try {
-            if (await this.reserveOnNewerLayout(beforeOverride, layout.notes[beforeOverride.id].legacyLineHash!)) return;
-          } catch {
-            // Leave this claim unverified. The editor can save a copy.
-            return;
-          }
-        }
         // Generating capture order can fail on first open of a read-only
         // folder. Never trap the user here for automatic metadata alone.
         // An intervening drag or archive still needs Retry or explicit Reload.
