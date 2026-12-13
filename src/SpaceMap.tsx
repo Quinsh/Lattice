@@ -303,7 +303,7 @@ export default function SpaceMap(p: MapProps) {
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = area.current!;
     function wheel(event: WheelEvent) {
       event.preventDefault();
@@ -315,11 +315,13 @@ export default function SpaceMap(p: MapProps) {
       const current = cameraRef.current;
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
       const delta = event.deltaY * unit;
-      setManual(prev => zoomAt(prev ?? current, dx, dy, delta, fitted.zoom));
+      // Start from the visible preview, even if a previous manual camera
+      // exists. Later events in the same render batch use its pending zoom.
+      setManual(prev => zoomAt(prev && prev !== chosen ? prev : current, dx, dy, delta, fitted.zoom));
     }
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
-  }, [fitted]);
+  }, [chosen, fitted.zoom, setManual]);
 
   const droppedPin = useRef<PinMove | null>(null);
   const dragRef = useRef<{
@@ -372,11 +374,14 @@ export default function SpaceMap(p: MapProps) {
         focus.matches(":focus-visible") ? focus : undefined;
       const pos = card && livePositionsRef.current.get(card.dataset.noteId!);
       const bounds = card && { w: card.offsetWidth, h: card.offsetHeight };
-      setManual(prev => pos && bounds
-        ? zoomAtCard(prev ?? current, pos, bounds, size, -100 * direction, fitted.zoom)
-        : zoomAt(prev ?? current, 0, 0, -100 * direction, fitted.zoom));
+      setManual(prev => {
+        const from = prev && prev !== chosen ? prev : current;
+        return pos && bounds
+          ? zoomAtCard(from, pos, bounds, size, -100 * direction, fitted.zoom)
+          : zoomAt(from, 0, 0, -100 * direction, fitted.zoom);
+      });
     },
-  }), [fitted.zoom, p.notes, p.allNotes, p.edges, p.modelRevision, p.nodeDistance, setManual, size, arranging, flushCamera]);
+  }), [chosen, fitted.zoom, p.notes, p.allNotes, p.edges, p.modelRevision, p.nodeDistance, setManual, size, arranging, flushCamera]);
 
   const edges = p.edges;
 
@@ -875,6 +880,16 @@ export default function SpaceMap(p: MapProps) {
   const peek = overview && p.allowPeek && !arranging && !draggingId && inspection
     ? byId.get(inspection.id)?.n
     : undefined;
+  // A modal dialog restores the native focus ring before the map can
+  // inspect a card again. Restore the readable copy on keyboard return.
+  useLayoutEffect(() => {
+    const card = document.activeElement;
+    if (p.allowPeek && overview && card instanceof HTMLButtonElement &&
+        card.parentElement === cardList.current && card.dataset.noteId && card.matches(":focus-visible")) {
+      inspect({ id: card.dataset.noteId, card, keyboard: true });
+    }
+  }, [p.allowPeek, overview]);
+
   // Filtering or archiving can remove a focused card without firing blur.
   useLayoutEffect(() => {
     if (inspection && !inspection.card.isConnected) inspect(undefined);
@@ -958,7 +973,7 @@ export default function SpaceMap(p: MapProps) {
             (n.pinned ? " pinned" : "") +
             (isDragging ? " dragging" : "")
           }
-          aria-keyshortcuts={"ArrowLeft ArrowRight ArrowUp ArrowDown" + (canPin ? " P" : "")}
+          aria-keyshortcuts={"ArrowLeft ArrowRight ArrowUp ArrowDown [ ]" + (canPin ? " P" : "")}
           onKeyDown={e => {
             if (e.currentTarget !== document.activeElement || e.defaultPrevented ||
                 e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
@@ -967,6 +982,13 @@ export default function SpaceMap(p: MapProps) {
             if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
               e.preventDefault();
               focusCard(adjacentCard(n.id, e.key, p.notes, livePositionsRef.current));
+              return;
+            }
+            // Directional neighbors can form a disconnected graph. Cycle
+            // the visible list as well, including perfectly overlapping pins.
+            if (actions.current.allowPeek && (e.key === "[" || e.key === "]") && p.notes.length) {
+              e.preventDefault();
+              focusCard((i + (e.key === "]" ? 1 : -1) + p.notes.length) % p.notes.length);
               return;
             }
             if (actions.current.allowPeek && e.key === "Escape") {

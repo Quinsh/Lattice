@@ -202,6 +202,7 @@ const shortcuts = [
     ["New note", "⌘ N"],
     ["Search this Space", "⌘ F / K"],
     ["Focus and navigate cards", "← ↑ ↓ →"],
+    ["Previous or next card", "[ / ]"],
     ["Open focused card", "Return"],
     ["Pin or release focused card", "P"],
     ["Undo archive or Auto place", "⌘ Z"],

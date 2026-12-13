@@ -747,3 +747,50 @@ it("returns an archived note and its neighbors to their places even before reind
     assert.deepEqual(await map(),original);
   }
 });
+
+it("cycles through every visible card even when none of its neighbors points to it", async t => {
+  const {page, key, card} = await open(t, Array.from({length:6}, (_,i) => "Item " + (i + 1)),
+    [[-390,0],[130,-130],[130,130],[390,-130],[390,130],[260,0]]);
+  const active = () => page.evaluate(() => document.activeElement.dataset.noteId);
+  await key("ArrowRight");
+  const first = await active(), visited = new Set();
+  for (let i = 0; i < 6; i++) {
+    visited.add(await active());
+    await key("]");
+  }
+  assert.equal(visited.size,6);
+  assert.equal(await active(),first);
+  await key("[");
+  const previous = await active();
+  assert.notEqual(previous, first);
+  await key("]");
+  assert.equal(await active(),first);
+  for (let i = 0; i < 6 && await active() !== id(5); i++) await key("]");
+  await page.locator(".card-peek").getByText("Item 6").waitFor();
+  await key("Enter");
+  await page.getByRole("article").getByText("Item 6").waitFor();
+  await key("Escape");
+  await page.locator(".card-peek").getByText("Item 6").waitFor();
+  assert.equal(await active(),id(5));
+  await key("p");
+  assert.equal(await card(5).and(page.locator(".pinned")).count(),0);
+});
+
+for (const manual of [false,true]) it("zooms from the visible search target with prior manual view " + manual, async t => {
+  const {page, key, card} = await open(t, ["West orchard","East gate"], [[-580,0],[580,0]]);
+  if (manual) {
+    const left = await center(card(0));
+    await page.mouse.move(left.x, left.y);
+    await page.mouse.wheel(0,-600);
+    await page.waitForFunction(() => localStorage.getItem("lattice-camera:v1:"));
+  }
+  await key("Meta+f");
+  await page.getByRole("combobox").fill('"East gate"');
+  await card(1).and(page.locator(".search-focus")).waitFor();
+  const at = await center(card(1));
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.wheel(0,-80);
+  await page.getByRole("combobox").waitFor({state:"hidden"});
+  const after = await center(card(1));
+  assert.ok(Math.hypot(after.x-at.x, after.y-at.y) < 2);
+});
