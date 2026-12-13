@@ -1,0 +1,113 @@
+import { fromMarkdown } from "mdast-util-from-markdown";
+import type { Nodes } from "mdast";
+import type { AtomicNote } from "./types.ts";
+
+export type Wikilink = { target: string; alias?: string; start: number; end: number };
+
+// Offsets refer to the original Markdown so a caller can render links without
+// rewriting the author’s source. Ignore code samples, escaped brackets, links
+// and destinations. Avoid parsing notes with no candidate brackets.
+export function parseWikilinks(markdown: string): Wikilink[] {
+  if (!markdown.includes("[[")) return [];
+  const links: Wikilink[] = [];
+  function visit(node: Nodes) {
+    if (node.type === "link" || node.type === "linkReference") return;
+    if ("children" in node) {
+      node.children.forEach(visit);
+      return;
+    }
+    if (node.type !== "text" || !node.position) return;
+    const start = node.position.start.offset ?? 0;
+    const source = markdown.slice(start, node.position.end.offset);
+    for (const match of source.matchAll(/\[\[([^\[\]|\r\n]+)(?:\|([^\[\]\r\n]*))?\]\]/g)) {
+      const target = match[1].trim();
+      const at = start + match.index!;
+      let backslashes = 0;
+      while (markdown[at - 1 - backslashes] === "\\") backslashes++;
+      if (!target || backslashes % 2 !== 0) continue;
+      const alias = match[2]?.trim();
+      links.push({ target, ...(alias ? { alias } : {}), start: at, end: at + match[0].length });
+    }
+  }
+  visit(fromMarkdown(markdown));
+  return links;
+}
+
+function normalize(value: string) {
+  return value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function clean(value: string) {
+  return value.trim().replace(/^(?:[-*+]\s+)?(?:\[[ xX]\]\s+)|^[-*+]\s+|^#{1,6}\s+/, "");
+}
+
+type Lookup = Map<string, AtomicNote | null>;
+
+function register(index: Lookup, value: string, note: AtomicNote) {
+  const key = normalize(value);
+  if (!key) return;
+  if (!index.has(key)) index.set(key, note);
+  else if (index.get(key)?.id !== note.id) index.set(key, null);
+}
+
+/** One resolver for graph evidence, navigation and backlinks within one Space. */
+export function createWikilinkIndex(notes: readonly AtomicNote[]) {
+  const ids: Lookup = new Map();
+  const titles: Lookup = new Map();
+  const fullText: Lookup = new Map();
+  const prefixes: Lookup = new Map();
+  const incoming = new Map<string, AtomicNote[]>();
+  const outgoing = new Map<string, Map<string, { note: AtomicNote; target: string }>>();
+
+  for (const note of notes) {
+    register(ids, note.id, note);
+    const firstLine = (note.previewText || note.markdown || note.text).trim().split(/\r?\n/, 1)[0];
+    register(titles, clean(firstLine), note);
+    if (note.text !== firstLine) register(fullText, clean(note.text), note);
+  }
+
+  function resolve(target: string): AtomicNote | undefined {
+    const key = normalize(target);
+    if (ids.has(key)) return ids.get(key) ?? undefined;
+    if (titles.has(key)) return titles.get(key) ?? undefined;
+    if (fullText.has(key)) return fullText.get(key) ?? undefined;
+    // Keep unambiguous shorthand used by older notes. [[Cat]] cannot force
+    // links to “Category” or “Catch”, nor to two different “Cat …” notes.
+    if (key.length < 3) return;
+    if (!prefixes.has(key)) {
+      let found: AtomicNote | null = null;
+      for (const [title, note] of titles) {
+        if (!title.startsWith(key) || /^[\p{L}\p{M}\p{N}_]/u.test(title.slice(key.length))) continue;
+        if (!note || found) {
+          found = null;
+          break;
+        }
+        found = note;
+      }
+      prefixes.set(key, found);
+    }
+    return prefixes.get(key) ?? undefined;
+  }
+
+  for (const note of notes) {
+    for (const { target } of parseWikilinks(note.markdown ?? note.text)) {
+      const destination = resolve(target);
+      if (!destination || destination.id === note.id) continue;
+      const links = outgoing.get(note.id) ?? new Map();
+      if (links.has(destination.id)) continue;
+      links.set(destination.id, { note: destination, target });
+      outgoing.set(note.id, links);
+      const sources = incoming.get(destination.id) ?? [];
+      sources.push(note);
+      incoming.set(destination.id, sources);
+    }
+  }
+
+  return {
+    resolve,
+    incoming: (id: string): readonly AtomicNote[] => incoming.get(id) ?? [],
+    outgoing: (id: string): readonly AtomicNote[] =>
+      Array.from(outgoing.get(id)?.values() ?? [], (link) => link.note),
+    reference: (source: string, target: string) => outgoing.get(source)?.get(target)?.target,
+  };
+}

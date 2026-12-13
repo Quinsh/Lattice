@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { createWikilinkIndex, parseWikilinks } from "../src/engine/wikilinks.ts";
+import { parse } from "../src/storage.ts";
+
+it("keeps source offsets and ignores wikilinks in examples, links and escaped prose", () => {
+  const markdown = [
+    "🔍 [[約定 | afspraak ]] and [[Two]]",
+    "An inline `[[Example]]` and \\[[Escaped]]",
+    "[external [[Nested]]](https://example.test)",
+    "~~~md", "[[No]]", "~~~", "",
+    "    [[Code]]", "", "also [[Next]]",
+  ].join("\n");
+  const links = parseWikilinks(markdown);
+  assert.deepEqual(links.map((link) => link.target), ["約定", "Two", "Next"]);
+  assert.equal(links[0].alias, "afspraak");
+  assert.equal(markdown.slice(links[0].start, links[0].end), "[[約定 | afspraak ]]");
+});
+
+it("prefers IDs and exact headings, resolves unique word prefixes and deduplicates backlinks", () => {
+  const notes = parse({
+    "2026-01-11@1": "# Cat\n\nCare plan",
+    "2026-01-11@2": "Category theory",
+    "2026-01-11@3": "Catch the bus",
+    "2026-01-11@4": "Read [[CaT|animal]] and [[Cat]], then see [[2026-01-11@2]]",
+    "2026-01-11@5": "A note with no links",
+    "2026-01-11@6": "## 星期二\n\n下雨",
+  });
+  const index = createWikilinkIndex(notes);
+  assert.equal(index.resolve("Cat"), notes[0]);
+  assert.equal(index.resolve("CATEGORY"), notes[1]);
+  assert.equal(index.resolve("Cate"), undefined);
+  assert.equal(index.resolve("星期二"), notes[5]);
+  assert.deepEqual(index.incoming(notes[0].id), [notes[3]]);
+  assert.deepEqual(index.outgoing(notes[3].id), [notes[0], notes[1]]);
+  assert.equal(index.reference(notes[3].id, notes[0].id), "CaT");
+  assert.deepEqual(index.incoming(notes[2].id), []);
+});
+
+it("never chooses arbitrarily between duplicate or ambiguous titles", () => {
+  const notes = parse({
+    "2026-01-12@1": "Book orders", "2026-01-12@2": "Book recommendations",
+    "2026-01-12@3": "Café\n\nFirst visit", "2026-01-12@4": "Café\n\nSecond visit",
+    "2026-01-12@5": "[[Book]], [[CAFÉ]]",
+  });
+  const index = createWikilinkIndex(notes);
+  assert.equal(index.resolve("Book"), undefined);
+  assert.equal(index.resolve("Café"), undefined);
+  assert.deepEqual(index.outgoing(notes[4].id), []);
+});
