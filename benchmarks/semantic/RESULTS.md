@@ -2,7 +2,7 @@
 
 We froze the two synthetic Spaces at `6894a67`, evaluated the original engine at `e02461b`, used the development split to compare candidates and froze the integrated engine at `eddd082` before evaluating the held-out candidate once. Each evaluation uses three repetitions to check repeatability and summarize timing. The bundled MiniLM weights, WASM runtime and both judgment files have matching SHA-256 hashes across revisions. See the [runner and methodology](README.md) and [raw results](results/).
 
-The two sets use different texts and judgments but share an author and the same ordering of 36 intent categories. Baseline aggregates, including breakdowns by intent, were visible before development. The held-out candidate check was therefore only partly blind. Later navigation, identity and parsing changes have separate targeted evaluations. The tables here describe the locked API comparison.
+The two sets use different texts and judgments but share an author and the same sequence of seven intent categories across 36 queries. Baseline aggregates, including breakdowns by intent, were visible before development. The held-out candidate check was therefore only partly blind. Later navigation, identity and parsing changes have separate targeted evaluations. The tables here describe the locked API comparison.
 
 ## Retrieval and relationships
 

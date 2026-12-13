@@ -10,7 +10,7 @@ The first six pairs use the same synthetic notebook on both revisions. The canva
 | --- | --- |
 | ![Original empty Space](screenshots/before-empty.png) | ![First note and keyboard hints](screenshots/after-empty.png) |
 | ![Original nine-note map](screenshots/before-canvas.png) | ![Nine-note map fitted to the available area](screenshots/after-canvas.png) |
-| ![Original note opening in source](screenshots/before-reader.png) | ![Reader with a link to the Markov chains note](screenshots/after-reader.png) |
+| ![Original Preview with literal wikilink brackets](screenshots/before-reader.png) | ![Reader with a link to the Markov chains note](screenshots/after-reader.png) |
 | ![Original search for Markov chains](screenshots/before-search.png) | ![Title result and excerpts for Markov chains](screenshots/after-search.png) |
 | ![Original workspace options](screenshots/before-options.png) | ![Workspace actions and filters](screenshots/after-options.png) |
 | ![Original list of Spaces](screenshots/before-spaces.png) | ![Space picker and creation field](screenshots/after-spaces.png) |

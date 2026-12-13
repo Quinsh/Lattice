@@ -36,6 +36,7 @@ Press **?** on the canvas to open the shortcut guide. Choose the current Space a
 | Save and keep writing | **⌘S** saves the current text. You can continue typing while it saves. |
 | Save and return to the map | **⇧Return** or **⌘Return**. Escape asks before discarding unsaved text. While the first map loads, **Open saved note** returns to the latest capture. If the card lands outside a manual view, choose **Show** to center it. |
 | Read or edit | Click a card. Use **⌘E** to switch between Markdown and Preview. **⌘B** and **⌘I** wrap selected text. Return continues a list. Return again on an empty item ends it. |
+| Check tasks | In Preview, checking an item in a saved note saves it immediately. **⌘Z** and **⇧⌘Z** undo and redo checks in that preview. If you have an unsaved draft, the checks stay with the draft. In Markdown, **⌘Z** changes the text and **⌘S** saves it. |
 | Link notes | Type **[[** and part of a title. Use the arrows and Tab or Return. Preview shows clickable links and backlinks. Accepted choices use the document ID and a readable alias so later title changes cannot redirect them. For an original daily journal line, Lattice adds a fingerprint after the ID. A changed or moved line leaves the alias inactive until the original returns. Handwritten title links still work. When typing a document ID yourself, match the filename’s capitalization. Archived links become plain text until restored. |
 | Follow a reading path | **⌘[** and **⌘]** move back and forward in Preview. **Results** returns to the last search. |
 | Find in a note | **⌘F** finds rendered text in Preview or literal Markdown while editing. Return and ⇧Return cycle through matches. Escape returns to the note. |
@@ -49,7 +50,7 @@ The map fits visible cards until you pan, zoom or drag. Cards wrap at 40 charact
 
 Search combines language-model similarity with literal and keyword matches. A unique full title takes priority. For a missing code such as GR-772, **No exact match** separates related suggestions from literal hits. A relevance score describes the ranking for this query. Search continues with literal matches while the engine warms up or rebuilds. Search and reading history stay in the current session. Archived notes have a separate view.
 
-Generated link labels can use fullwidth punctuation to keep Markdown delimiters and operators visible inside the link. Unquoted Space search treats those forms as equivalent. Use the displayed spelling for quoted text and Find.
+Generated link labels can use fullwidth punctuation to keep Markdown delimiters and operators visible inside the link. Ranked unquoted Space search treats those forms as equivalent. Use the displayed spelling for quoted text and Find.
 
 Lattice respects Reduce Motion. Markdown source disables spelling and punctuation replacement to preserve literal code and prose. Preview blocks remote images. Following a supported external web or email link requires confirmation and hands it off to the default app.
 
