@@ -789,3 +789,56 @@ it("checks the active folder identity when creating a Space and keeps the picker
   await page.locator(".space-picker").filter({hasText:"Design"}).waitFor();
   await page.getByRole("button",{name:"New Space note",exact:true}).waitFor();
 });
+
+it("still allows explicit Space choice after failed folder picker in missing Space recovery", async t => {
+  const records = {"lattice-current-space:": "/temp/Spaces/Unavailable"};
+  const { page, button, capture } = await open(t, {records});
+  await button("Other").waitFor();
+  await page.evaluate(() => { host.failure = "plugin:dialog|open"; });
+  await button("Choose notes folder…").click();
+  await page.getByText("Read-only file system").waitFor();
+  await page.evaluate(() => { host.failure = undefined; });
+  await button("Other").click();
+  await capture.waitFor();
+  await page.locator(".space-picker").filter({hasText:"Other"}).waitFor();
+});
+
+it("ignores late Space discovery replies when an editor has since opened",async t=>{
+  const {page,capture,button,release,field}=await open(t);
+  await capture.waitFor();
+  await page.evaluate(()=>host.hold("list_spaces"));
+  await page.locator(".space-picker").click();
+  await page.getByText("Loading Spaces…").waitFor();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Meta+n");
+  await field.fill("Pending, do not hide");
+  await release("list_spaces");
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await field.inputValue(),"Pending, do not hide");
+  assert.equal(await page.evaluate(()=>host.calls.filter(c=>c==="read_space").length),1);
+  await page.keyboard.press("Shift+Enter");
+  await field.waitFor({state:"hidden"});
+  assert.ok(await page.evaluate(()=>Object.values(host.folders[""].files).includes("Pending, do not hide")));
+});
+for(const gate of ["read_semantic_cache","read_space"]) it("isolates the last selected Space after a delayed "+gate+" and three switches",async t=>{
+  const {page,call,capture,button,release,field}=await open(t,{gate});
+  await call(gate);
+  const choose=async text=>{
+    await page.locator(".space-picker").click();
+    await page.locator(".space-result").getByText(text,{exact:true}).click();
+    await page.locator(".space-picker").getByText(text,{exact:true}).waitFor();
+  };
+  for(const target of ["Other","Space","Other"]) await choose(target);
+  await release(gate);
+  await capture.waitFor();
+  await page.locator(".glassnote").getByText("Other Space",{exact:true}).waitFor();
+  await page.keyboard.press("Meta+n");
+  await field.fill("Pending in Other");
+  await page.keyboard.press("Shift+Enter");
+  await field.waitFor({state:"hidden"});
+  await choose("Space");
+  await page.locator(".glassnote").getByText("Starter",{exact:true}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>Object.values(host.folders[""].files)),["Starter"]);
+  assert.deepEqual(await page.evaluate(()=>Object.values(host.folders["/temp/other"].files)),["Other Space","Pending in Other"]);
+  assert.equal(await page.locator(".glassnote").count(),1);
+});

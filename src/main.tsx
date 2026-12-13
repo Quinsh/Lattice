@@ -113,7 +113,7 @@ function App() {
 
   function selectSpace(next: Space) {
     remember(lastSpace, next.dir);
-    setMissing(undefined);
+    retry();
     setCurrent(next);
   }
 
