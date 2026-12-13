@@ -27,6 +27,8 @@ export interface AtomicNote {
   contextText?: string;
   /** Original journal row or its saved revision. Used by fingerprinted wikilinks. */
   journalHash?: string;
+  /** Visible journal text occupying the slot of an unavailable numbered file. */
+  revisionMissing?: true;
   markdown?: string;
   date: string;
   isTask: boolean;

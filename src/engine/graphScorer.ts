@@ -306,7 +306,8 @@ function reusableRows(
     if (prev && prev.id !== note.id) return;
     if (!prev || memo.vectors[i] !== vectors[i] || prev.text !== note.text ||
         prev.markdown !== note.markdown || prev.previewText !== note.previewText || prev.contextText !== note.contextText ||
-        prev.journalHash !== note.journalHash || prev.embeddingText !== note.embeddingText || prev.captureOrder !== note.captureOrder) changed.add(i);
+        prev.journalHash !== note.journalHash || prev.revisionMissing !== note.revisionMissing ||
+        prev.embeddingText !== note.embeddingText || prev.captureOrder !== note.captureOrder) changed.add(i);
   }
   const dirty = new Set(changed);
   memo.nominations.forEach((list, i) => {

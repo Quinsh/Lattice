@@ -148,7 +148,12 @@ function destinations(notes: readonly AtomicNote[]) {
   }
 
   function find(key: string): AtomicNote | undefined {
-    if (ids.has(key)) return ids.get(key) ?? undefined;
+    if (ids.has(key)) {
+      // A displaced line stays readable by title, but is never the missing
+      // numbered file that owns this ID. Its own anchored link is distinct.
+      const note = ids.get(key);
+      return note && !note.revisionMissing ? note : undefined;
+    }
     if (journalTarget(key)) {
       const [id, hash] = key.split("#");
       const row = ids.get(id);
@@ -161,7 +166,7 @@ function destinations(notes: readonly AtomicNote[]) {
     return shorthand(key);
   }
 
-  return { find, titles, caseVariants };
+  return { find, titles, caseVariants, reserved: (key: string) => ids.get(key)?.revisionMissing };
 }
 
 export type WikilinkIndex = ReturnType<typeof createWikilinkIndex>;
@@ -192,7 +197,7 @@ export function createWikilinkIndex(notes: readonly AtomicNote[], archived: read
       // Retire positions from the old folded-ID resolver only where an
       // explicit target or its former match used uppercase letters.
       if (/[A-F]/.test(key) || all().caseVariants.has(key)) caseLinks = true;
-      if (!resolved && journalTarget(key)) missingRows.add(key);
+      if (!resolved && (journalTarget(key) || all().reserved(key))) missingRows.add(key);
       else if (!resolved && documentTarget.test(key)) missingIds = true;
       const destination = active(resolved);
       if (!destination && archived.length) {

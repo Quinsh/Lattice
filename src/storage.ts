@@ -119,12 +119,15 @@ export function parse(files: Files, previous?: readonly AtomicNote[], layout?: W
     const record = layout?.notes[id];
     const journalHash = original !== undefined ? lineHash(original)
       : record?.legacyOverride && record.legacyLineHash !== lineHash() ? record.legacyLineHash : undefined;
-    if (existing?.markdown === markdown && existing.journalHash === journalHash) {
+    const revisionMissing = original !== undefined ? record?.legacyOverride : undefined;
+    if (existing?.markdown === markdown && existing.journalHash === journalHash &&
+        existing.revisionMissing === revisionMissing) {
       notes.set(id, existing);
       return;
     }
     const note: AtomicNote = documentNote(id, markdown);
     if (journalHash) note.journalHash = journalHash;
+    if (revisionMissing) note.revisionMissing = true;
     notes.set(id, note);
   }
   // Keep old scratchpads intact. A document saved under its original line ID

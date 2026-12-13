@@ -311,3 +311,31 @@ it("keeps fingerprinted links on a revised row after saving, reloading and losin
   writeBrowserFiles(dir,JSON.stringify(saved));
   check(await open(dir));
 });
+
+it("reserves a missing revision's ID even when a different line shifts into view", async () => {
+  const dir = "journal-missing-revision-redirect";
+  const reference = date + "@ace";
+  await save(dir,date,source);
+  const initial = await open(dir);
+  await initial.write(line,"Budget");
+  await initial.write(reference,"Meeting\n\nSee [[" + line + "|Budget]]");
+  await initial.flush();
+  const saved = await load(dir);
+  const revision = saved[line];
+  delete saved[line];
+  saved[date] = "- Rental contract\n- Invoice\n" + source;
+  writeBrowserFiles(dir, JSON.stringify(saved));
+  const missing = await open(dir);
+  for (const phase of ["open", "reparse"]) {
+    if (phase === "reparse") await missing.write(date + "@bee","Separate note");
+    const links = createWikilinkIndex(missing.snapshot().active);
+    assert.equal(links.resolve("Invoice")?.id,line);
+    assert.equal(links.resolve(line),undefined,phase);
+    assert.equal(links.incoming(line).length,0,phase);
+    assert.equal(links.outgoing(reference).length,0,phase);
+  }
+  writeBrowserFiles(dir,JSON.stringify({...await load(dir),[line]:revision}));
+  const restored = createWikilinkIndex((await open(dir)).snapshot().active);
+  assert.equal(restored.resolve(line)?.text,"Budget");
+  assert.equal(restored.incoming(line)[0]?.id,reference);
+});
