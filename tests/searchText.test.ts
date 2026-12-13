@@ -2,7 +2,7 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import { parse } from "../src/storage.ts";
 import { emptyLayout, ensureCaptureOrders } from "../src/layoutStore.ts";
-import { excerptParts, recentNotes, textMatches } from "../src/searchText.ts";
+import { excerptParts, recentNotes, searchQuery, textMatches } from "../src/searchText.ts";
 
 const notes = parse({
   "2026-12-02@a": "Ask about " + "the lab ".repeat(120) + "Q4-[88.3]S next Friday",
@@ -23,4 +23,13 @@ it("locates literal identifiers and link destinations even beyond the card previ
 it("lists the latest captures without changing source order", () => {
   const { layout } = ensureCaptureOrders(notes, emptyLayout());
   assert.deepEqual(recentNotes(notes, layout), [notes[1], notes[0], notes[2]]);
+});
+
+
+it("accepts straight and smart quotes for literal matches and bounds oversized pastes", () => {
+  for (const value of ['  "Q4-[88.3]S" ', '“Q4-[88.3]S”']) {
+    assert.deepEqual(searchQuery(value), { text: "Q4-[88.3]S", exact: true });
+  }
+  assert.deepEqual(searchQuery('  "Partial  '), { text: '"Partial', exact: false });
+  assert.equal(searchQuery('🌿'.repeat(3000)).text.length, 2048);
 });

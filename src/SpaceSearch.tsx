@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import type { AtomicNote, LatticeSemanticEngine, WorkspaceLayoutFile } from "./engine/semanticEngine";
-import { excerptParts, recentNotes, textMatches } from "./searchText";
+import { excerptParts, recentNotes, searchQuery, textMatches } from "./searchText";
 
 export type SearchFocus = { id: string; panelLeft: number };
 
@@ -33,8 +33,9 @@ export default function SpaceSearch({ engine, notes, layout, indexing, offline, 
   const [limit, setLimit] = useState(pageSize);
   const [failed, setFailed] = useState(false);
   const [composing, setComposing] = useState(false);
-  const text = query.trim();
-  const literal = failed || offline || indexing;
+  const { text, exact } = searchQuery(query);
+  const literal = exact || failed || offline || indexing;
+  const submitted = useRef(false);
   const matches = useMemo<Match[] | null>(() => {
     if (composing) return null;
     if (!text) return recentNotes(notes, layout).map(note => ({ note }));
@@ -61,15 +62,21 @@ export default function SpaceSearch({ engine, notes, layout, indexing, offline, 
     setLimit(pageSize);
     setFailed(false);
     setResults(null);
+    submitted.current = false;
     if (list.current) list.current.scrollTop = 0;
-    if (!text || !notes.length || composing || indexing || offline) return;
+    if (!text || !notes.length || composing || exact || indexing || offline) return;
     const controller = new AbortController();
     const { signal } = controller;
     const run = () => {
       window.clearTimeout(timer);
       runNow.current = null;
       engine.searchNotes(text, notes, signal).then(
-        hits => { if (!signal.aborted) setResults(hits); },
+        hits => {
+          if (signal.aborted) return;
+          if (submitted.current && hits[0] && document.activeElement === input.current) {
+            pick(hits[0].note);
+          } else setResults(hits);
+        },
         () => { if (!signal.aborted) setFailed(true); },
       );
     };
@@ -80,7 +87,7 @@ export default function SpaceSearch({ engine, notes, layout, indexing, offline, 
       window.clearTimeout(timer);
       runNow.current = null;
     };
-  }, [engine, notes, text, composing, indexing, offline]);
+  }, [engine, notes, text, exact, composing, indexing, offline, pick]);
 
   useLayoutEffect(() => {
     list.current?.children[active]?.scrollIntoView({ block: "nearest" });
@@ -106,14 +113,19 @@ export default function SpaceSearch({ engine, notes, layout, indexing, offline, 
   const hint = !notes.length ? "This Space is empty"
     : !text ? "Recent captures"
     : !matches ? "Searching…"
-    : !matches.length ? (indexing ? "Indexing notes…" : "No text matches")
+    : !matches.length ? (indexing && !exact ? "Indexing notes…" : "No text matches")
     : `${matches.length} ${matches.length === 1 ? "note" : "notes"}`;
   const visible = useMemo(() => matches?.slice(0, limit).map(hit => ({
     ...hit, parts: excerptParts(hit.note, text),
   })), [matches, limit, text]);
 
   return (
-    <div className="space-search" ref={root} role="search">
+    <div className="space-search" ref={root} role="search" onKeyDown={event => {
+      if (event.key !== "Tab" || composing || event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      if (document.activeElement === input.current) root.current?.querySelector("button")?.focus();
+      else input.current?.focus();
+    }}>
       <div className="search-bar search-open">
         <Search size={14} />
         <input
@@ -140,7 +152,10 @@ export default function SpaceSearch({ engine, notes, layout, indexing, offline, 
               event.preventDefault();
               if (event.repeat) return;
               if (matches?.[active]) pick(matches[active].note);
-              else runNow.current?.();
+              else if (!matches) {
+                submitted.current = true;
+                runNow.current?.();
+              }
             } else if (matches?.length && ["ArrowDown", "ArrowUp"].includes(event.key)) {
               event.preventDefault();
               const step = event.key === "ArrowDown" ? 1 : -1;
@@ -158,7 +173,9 @@ export default function SpaceSearch({ engine, notes, layout, indexing, offline, 
         <section ref={panel} className="search-results panel" aria-label="Search results">
           <div className="search-heading">
             <span role="status">{hint}</span>
-            {text && <span>{literal ? (indexing ? "Text · indexing" : "Text only") : "Relevance"}</span>}
+            {text
+              ? <span>{exact ? "Exact text" : literal ? (indexing ? "Text · indexing" : "Text only") : "Relevance"}</span>
+              : <span>Use “quotes” for exact text</span>}
           </div>
           {!!visible?.length && (
             <>

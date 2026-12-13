@@ -1,5 +1,17 @@
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
 
+export function searchQuery(value: string) {
+  // Bound the work even if a huge document is accidentally pasted into search.
+  const query = value.slice(0, 2048).trim();
+  if (query.length >= 2 && (
+    (query.startsWith('"') && query.endsWith('"')) ||
+    (query.startsWith('“') && query.endsWith('”'))
+  )) {
+    return { text: query.slice(1, -1).trim(), exact: true };
+  }
+  return { text: query, exact: false };
+}
+
 export function recentNotes(notes: readonly AtomicNote[], layout: WorkspaceLayoutFile) {
   return [...notes].sort((a, b) =>
     (layout.notes[b.id]?.captureOrder ?? 0) - (layout.notes[a.id]?.captureOrder ?? 0)
@@ -25,7 +37,7 @@ export function textMatches(notes: readonly AtomicNote[], query: string) {
 // Show context around a literal hit, including identifiers near the end of
 // long documents. Use the actual matched range rather than lowercased offsets.
 export function excerptParts(note: AtomicNote, query: string) {
-  const q = query.trim().normalize();
+  const q = query.slice(0, 2048).trim().normalize();
   const pattern = q && new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
   let text = note.text.normalize();
   let hit = pattern ? pattern.exec(text) : null;
