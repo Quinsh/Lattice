@@ -564,3 +564,23 @@ it("recognizes a durable copy after interruption between writing the file and re
   assert.deepEqual(await page.evaluate(() => host.folders[""].files), written);
   assert.equal(await page.evaluate(() => host.calls.includes("write_day")), false);
 });
+
+it("cycles through kept drafts when the Space remains read-only", async t => {
+  const prefix = 'lattice-draft:v1:"":';
+  const records = Object.fromEntries(["Older", "Newest"].map((text, i) => [
+    prefix + i, JSON.stringify({ id: "2026-12-12@de" + i, baseHash: null, folder: "1:101", text, updated: i + 1 }),
+  ]));
+  const {page, field, button} = await open(t, {records});
+  await field.waitFor();
+  await page.evaluate(() => { host.failure = "write_day"; });
+  for (const expected of ["Newest", "Older", "Newest", "Older"]) {
+    assert.equal(await field.inputValue(), expected);
+    await page.keyboard.press("Shift+Enter");
+    await button("Keep draft and close").click();
+    await button("Review next draft").click();
+    await field.waitFor();
+  }
+  assert.deepEqual(await page.evaluate(prefix => Object.fromEntries(Object.entries(localStorage)
+    .filter(([key]) => key.startsWith(prefix))), prefix), records);
+  assert.deepEqual(await page.evaluate(() => Object.values(host.folders[""].files)), ["Starter"]);
+});

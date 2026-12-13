@@ -1033,8 +1033,8 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
             close={destination => {
               setRecovery(undefined);
               move({ kind: "open", id: "" });
-              if (destination === "draft") {
-                keptDraft();
+              if (typeof destination === "object") {
+                keptDraft(destination.kept);
                 setPop("");
                 setFeedback(undefined);
               } else setPop(destination);

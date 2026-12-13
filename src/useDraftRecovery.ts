@@ -21,6 +21,8 @@ export function useDraftRecovery({
   const [checked, setChecked] = useState(false);
   const [draftCount, setDraftCount] = useState(0);
   const generation = useRef(0);
+  const deferred = useRef(new Map<string, number>());
+  const sequence = useRef(0);
   const ready = loaded && checked;
 
   async function scan(reason: "launch" | "review" | "count") {
@@ -33,7 +35,7 @@ export function useDraftRecovery({
       const { notes, layout } = session.snapshot();
       let damaged = false;
       const next = findDraft(session.dir, notes, layout, {
-        occupied, folder: session.folderIdentity, damaged: () => { damaged = true; },
+        occupied, deferred: deferred.current, folder: session.folderIdentity, damaged: () => { damaged = true; },
       });
       if (damaged && reason !== "count") warn(true);
       const automatic = launch && !next?.differentFolder && !next?.alternatePath && !afterErase && !pop && !switching;
@@ -75,6 +77,9 @@ export function useDraftRecovery({
   return {
     ready, draftCount, reviewDraft: () => void scan("review"),
     // Closing the editor releases its Web Lock. Count again on return.
-    keptDraft: () => setDraftCount(count => count + 1),
+    keptDraft: (key: string) => {
+      deferred.current.set(key, sequence.current++);
+      setDraftCount(count => count + 1);
+    },
   };
 }

@@ -36,7 +36,7 @@ type Props = {
   forward?: (scroll: number) => void;
   save: (body: string) => Promise<void>;
   saveCopy: (id: string, body: string) => Promise<void>;
-  close: (destination: "" | "search" | "draft") => void;
+  close: (destination: "" | "search" | { kept: string }) => void;
 };
 
 type Action = () => void;
@@ -267,7 +267,7 @@ export default function Paper({
       return;
     }
     backup.releaseLock();
-    close("draft");
+    close({ kept: backup.reviewKey });
   }
 
   function edit(next: string) {

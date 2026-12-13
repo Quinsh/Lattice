@@ -14,7 +14,12 @@ type Draft = {
   updated: number;
 };
 type Recovery = { key: string; raw: string; draft: Draft; differentFolder: boolean; alternatePath: boolean };
-type DraftScan = { occupied?: ReadonlySet<string>; folder?: string; damaged?: () => void };
+type DraftScan = {
+  occupied?: ReadonlySet<string>;
+  deferred?: ReadonlyMap<string, number>;
+  folder?: string;
+  damaged?: () => void;
+};
 
 export const newNoteId = () => day() + "@" + crypto.randomUUID();
 const draftPrefix = "lattice-draft:v1:";
@@ -95,6 +100,8 @@ export class DraftBackup {
     this.release?.();
     this.release = undefined;
   }
+
+  get reviewKey() { return this.key; }
 
   // A lock query is only a snapshot. Two windows may both have selected
   // this record. Claim it and check that it still exists before showing it.
@@ -208,10 +215,10 @@ export class DraftBackup {
 }
 
 export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: WorkspaceLayoutFile,
-                          { occupied, folder, damaged }: DraftScan = {}) {
+                          { occupied, deferred, folder, damaged }: DraftScan = {}) {
   const start = prefix(dir);
   let newest: Recovery | undefined;
-  let priority = 3;
+  let priority = Infinity;
   let count = 0;
   let byId: Map<string, string | undefined> | undefined;
   // Discovery is read-only. Even a preexisting match can be an Undo while
@@ -246,7 +253,10 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
         (attemptedCopy && !sameTarget);
       if ((attemptedCopy ? sameTarget : !differentFolder) && byId.get(draft.id) === draft.text) continue;
       ++count;
-      const rank = differentFolder ? 2 : alternatePath ? 1 : 0;
+      // Explicitly deferred records go to the end of this session's queue.
+      // Keep the original order and ownership rules for all other drafts.
+      const order = deferred?.get(key);
+      const rank = order !== undefined ? 3 + order : differentFolder ? 2 : alternatePath ? 1 : 0;
       if (!newest || rank < priority || (rank === priority && draft.updated > newest.draft.updated)) {
         newest = { key, raw, draft, differentFolder, alternatePath };
         priority = rank;
