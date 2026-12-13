@@ -646,3 +646,28 @@ it("keeps the link picker inside a short scrolled editor", async t => {
   await key("Tab");
   assert.match(await field.inputValue(), /\[\[Research notes\]\]$/);
 });
+
+it("shows the first saved notes immediately while inference starts, preserving a pin", async t => {
+  const {page, key, field, stored, card} = await open(t, {init: () => {
+    window.Worker = class {
+      constructor() { window.finishStarting = () => this.onmessage({data:{type:"unavailable"}}); }
+      postMessage() {}
+      terminate() {}
+    };
+  }});
+  for (const text of ["First new idea", "Second new idea"]) {
+    await key("Meta+n");
+    await field.fill(text);
+    await key("Shift+Enter");
+    await page.locator(".glassnote").filter({hasText:text}).waitFor({timeout:1500});
+  }
+  const [id] = Object.keys(await stored());
+  await card(id).focus();
+  await key("p");
+  await card(id).locator(".pin-dot").waitFor();
+  await page.getByText("Indexing notes…").waitFor();
+  await page.evaluate(() => window.finishStarting());
+  await page.getByText("Indexing notes…").waitFor({state:"hidden"});
+  await card(id).locator(".pin-dot").waitFor();
+  assert.equal(await page.locator(".glassnote").count(), 2);
+});

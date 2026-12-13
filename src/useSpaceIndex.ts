@@ -153,19 +153,23 @@ export function useSpaceIndex(session: SpaceSession) {
     };
   }, [ready, notes, revision, session, dir, engine, scheduleCache]);
 
+  // An empty Space has no existing geometry to hydrate from the cache.
+  // Put its first captures on the canvas immediately, even on a cold worker.
+  // Settlement stays provisional until the index matches the saved snapshot.
+  const captures = result?.notes.length === 0 && notes.length ? notes : undefined;
   const source = result?.graph ?? emptyGraph;
   const graph = useMemo(() => {
     // An earlier index job may finish after a drag or unpin. Read final pin
     // state from the authored layout, never from an asynchronous result.
     return {
       ...source,
-      nodes: source.nodes.filter(note => !layout.notes[note.id]?.archivedAt).map(note => {
+      nodes: (captures ?? source.nodes).filter(note => !layout.notes[note.id]?.archivedAt).map(note => {
         const rec = layout.notes[note.id];
         if (rec?.pinned) return { ...note, pinned: true, position: { x: rec.x!, y: rec.y! } };
         return note.pinned ? { ...note, pinned: false } : note;
       }),
     };
-  }, [source, layout]);
+  }, [source, layout, captures]);
 
   const settled = useCallback((positions: Record<string, Point>) => {
     if (suspended.current || error || result?.notes !== session.snapshot().active) return;
