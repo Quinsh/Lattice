@@ -1,4 +1,4 @@
-import { withBrowserWriteLock } from "./browserWriteLock.ts";
+import { writeBrowserSpace, type SpaceIdentity } from "./spaces.ts";
 import { checklistState } from "./markdownTasks.ts";
 import { needsPlainText } from "./markdownSafety.ts";
 import { isDocumentTarget, linkedText, parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
@@ -172,16 +172,16 @@ export async function load(dir: string) {
 
 // A scratchpad line is saved as its own file. Guard both the absent destination
 // and the original scratchpad so an external line insertion cannot change its ID.
-export async function save(dir: string, date: string, body: string, snapshot?: Files, opened?: string) {
+export async function save(dir: string, date: string, body: string, snapshot?: Files, identity: SpaceIdentity = {}) {
   const expected = snapshot?.[date] ?? null;
   const legacy = expected === null && /^\d{4}-\d{2}-\d{2}@\d+$/.test(date)
     ? date.slice(0, 10) : null;
   const expectedLegacy = legacy ? snapshot?.[legacy] ?? null : null;
   if (isTauri()) {
-    await invoke("write_day", { dir, date, body, expected, expectedLegacy, opened });
+    await invoke("write_day", { dir, date, body, expected, expectedLegacy, opened: identity.opened });
     return;
   }
-  await withBrowserWriteLock(dir, () => {
+  await writeBrowserSpace(dir, identity, () => {
     const files = browserFiles(dir);
     if (snapshot && ((files[date] ?? null) !== expected ||
         (legacy && (files[legacy] ?? null) !== expectedLegacy))) {
@@ -196,12 +196,12 @@ export async function save(dir: string, date: string, body: string, snapshot?: F
   });
 }
 
-export async function eraseSpaceNotes(dir: string, expected: Files, expectedRaw?: string | null, opened?: string) {
+export async function eraseSpaceNotes(dir: string, expected: Files, expectedRaw?: string | null, identity: SpaceIdentity = {}) {
   if (isTauri()) {
-    await invoke("erase_space_notes", { dir, expected, expectedRaw: expectedRaw ?? null, opened });
+    await invoke("erase_space_notes", { dir, expected, expectedRaw: expectedRaw ?? null, opened: identity.opened });
     return;
   }
-  await withBrowserWriteLock(dir, () => {
+  await writeBrowserSpace(dir, identity, () => {
     const current = browserFiles(dir);
     const ids = Object.keys(current);
     if (!ids.length || ids.length !== Object.keys(expected).length ||

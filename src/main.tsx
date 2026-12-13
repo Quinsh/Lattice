@@ -174,7 +174,7 @@ function Workspace({ root, space, chooseRoot, selectSpace, reloadSpace, afterEra
   selectSpace: (space: Space) => void;
 }) {
   const dir = space.dir;
-  const [session] = useState(() => new SpaceSession(dir));
+  const [session] = useState(() => new SpaceSession(dir, root));
   const { active: all, archived, notes: documents, layout, ready: loaded, loadError, layoutError, readOnlyLayout, warnings, legacyConflicts } =
     useSyncExternalStore(session.subscribe, session.snapshot);
   const [arranging, setArranging] = useState(false);

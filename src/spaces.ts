@@ -3,6 +3,9 @@ import { withBrowserWriteLock } from "./browserWriteLock.ts";
 import { writeVerified } from "./browserFiles.ts";
 
 export type Space = { name: string; dir: string };
+// The Mac writer checks the open folder's identity. Browser subspaces
+// instead depend on an entry in their parent notebook for discovery.
+export type SpaceIdentity = { opened?: string; root?: string };
 const defaultName = "Space";
 
 function listKey(root: string) {
@@ -29,6 +32,15 @@ function browserEntries(root: string): [string, string][] {
     names.add(name.normalize().toLowerCase());
   }
   return entries;
+}
+
+export function writeBrowserSpace(dir: string, { root }: SpaceIdentity, write: () => void) {
+  return withBrowserWriteLock(dir, () => {
+    if (root !== undefined && dir !== root && !browserEntries(root).some(([, id]) => id === dir)) {
+      throw new Error("This Space is no longer listed. Copy any unsaved text before closing, or restore the Space and retry.");
+    }
+    write();
+  });
 }
 
 export async function listSpaces(root: string, bootstrap = false): Promise<Space[]> {

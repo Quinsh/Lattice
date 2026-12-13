@@ -1,4 +1,4 @@
-import { withBrowserWriteLock } from "./browserWriteLock.ts";
+import { writeBrowserSpace, type SpaceIdentity } from "./spaces.ts";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { parseAuthoredJson } from "./authoredJson.ts";
 import { browserFiles, hasLocalStorage, writeVerified } from "./browserFiles.ts";
@@ -184,15 +184,15 @@ export async function saveLayout(
   dir: string,
   layout: WorkspaceLayoutFile,
   expectedRaw: string | null = null,
-  opened?: string,
+  identity: SpaceIdentity = {},
   scratchpads: Record<string, string> = {},
   absentOverrides: string[] = [],
 ): Promise<string> {
   const serialized = JSON.stringify(normalizeLayout(layout), null, 2);
   if (isTauri()) {
-    await invoke("write_layout", { dir, body: serialized, expectedRaw, opened, scratchpads, absentOverrides });
+    await invoke("write_layout", { dir, body: serialized, expectedRaw, opened: identity.opened, scratchpads, absentOverrides });
   } else {
-    await withBrowserWriteLock(dir, () => {
+    await writeBrowserSpace(dir, identity, () => {
       ensureCurrentLayout(readBrowserLayout(dir), expectedRaw);
       const dates = Object.keys(scratchpads);
       if (dates.length || absentOverrides.length) {

@@ -2137,3 +2137,30 @@ it("keeps a journal link inactive after insertion and restores it with the origi
   await page.getByLabel("Backlinks").getByRole("button",{name:"Meeting notes"}).waitFor();
   assert.equal((await stored())[id],saved[id]);
 });
+
+it("rejects a capture if its browser Space disappears while waiting for the lock", async t => {
+  const list = JSON.stringify([["Field", "field"]]);
+  const {page,field,key,button} = await open(t, {extra: {
+    "lattice-spaces:":list, "lattice-current-space:":"field",
+  },fallback:true});
+  await page.locator(".space-picker").filter({hasText:"Field"}).waitFor();
+  await key("Meta+n");
+  await field.fill("Keep this thought");
+  await page.evaluate(() => new Promise(started => {
+    navigator.locks.request("lattice-space:field", () =>
+      new Promise(done => { window.releaseWriter = done; started(); }));
+  }));
+  await key("Shift+Enter");
+  await page.waitForFunction(async () => (await navigator.locks.query()).pending.some(l => l.name === "lattice-space:field"));
+  await page.evaluate(() => {
+    localStorage.removeItem("lattice-spaces:");
+    window.releaseWriter();
+  });
+  await page.getByText(/no longer listed/).waitFor({timeout:2500});
+  assert.equal(await field.inputValue(), "Keep this thought");
+  assert.equal(await page.evaluate(() => localStorage.getItem("lattice-notes:field")), null);
+  await page.evaluate(entries => localStorage.setItem("lattice-spaces:",entries),list);
+  await button("Retry save").click();
+  await field.waitFor({state:"hidden"});
+  assert.deepEqual(await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("lattice-notes:field")))),["Keep this thought"]);
+});

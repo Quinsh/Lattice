@@ -390,3 +390,29 @@ it("rechecks the override reservation under the writer lock even when its hash s
   assert.equal(values.get(layoutKey), old);
   assert.deepEqual(await load(dir), files);
 });
+
+it("stops writes, archive and erase after a browser Space disappears from its list", async () => {
+  const root = "notebook", key = "lattice-spaces:" + root;
+  const entries = JSON.stringify([["Personal",dir]]);
+  values.set(key, entries);
+  const session = new SpaceSession(dir, root);
+  await session.open();
+  values.delete(key);
+  await assert.rejects(session.write(id, "No orphan"), /no longer listed/);
+  assert.equal(values.has(filesKey), false);
+  assert.equal(values.has(layoutKey), false);
+  values.set(key, entries);
+  await session.write(id, "Visible again");
+  await session.flush();
+  const raw = values.get(layoutKey);
+  values.set(key, JSON.stringify([["Personal","different-folder"]]));
+  await assert.rejects(session.erase(), /no longer listed/);
+  assert.equal(session.archive(id, true), true);
+  await assert.rejects(session.flush(), /Unsaved layout/);
+  assert.equal(values.get(layoutKey), raw);
+  assert.deepEqual(await load(dir), { [id]: "Visible again" });
+  values.set(key, entries);
+  session.retryLayout();
+  await session.flush();
+  assert.ok((await loadLayoutSnapshot(dir)).layout.notes[id].archivedAt);
+});

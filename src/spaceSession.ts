@@ -1,4 +1,5 @@
 import { loadSpace, parse, save, eraseSpaceNotes, type Files } from "./storage.ts";
+import type { SpaceIdentity } from "./spaces.ts";
 import { emptyLayout, ensureCaptureOrders, loadLayoutSnapshot, saveLayout } from "./layoutStore.ts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
 import {
@@ -33,7 +34,7 @@ export class SpaceSession {
   private scratchpads: Files = {};
   private unavailable = new Set<string>();
   private changedRows = new Map<string, string>();
-  private opened?: string;
+  private readonly identity: SpaceIdentity;
   private layoutRaw: string | null = null;
   private manualLayoutPending = false;
   private pending = Promise.resolve();
@@ -43,12 +44,13 @@ export class SpaceSession {
     layoutError: "", ready: false, loadError: "",
   };
 
-  constructor(dir: string) {
+  constructor(dir: string, root?: string) {
     this.dir = dir;
+    this.identity = { root };
   }
 
   snapshot = () => this.state;
-  get folderIdentity() { return this.opened; }
+  get folderIdentity() { return this.identity.opened; }
   get originalLines() { return originalLines(this.scratchpads, this.files, this.unavailable); }
   get hasUnsavedLayout() { return this.manualLayoutPending; }
   subscribe = (listener: () => void) => {
@@ -88,7 +90,7 @@ export class SpaceSession {
       this.changedRows = bound.changed;
       this.layoutRaw = damaged ? null : snapshot.raw;
       this.files = data.files;
-      this.opened = data.native?.opened;
+      this.identity.opened = data.native?.opened;
       this.publish({
         notes, layout: bound.layout, warnings: data.warnings, readOnlyLayout, legacyConflicts: bound.conflicts,
         layoutError: damaged ? snapshot.error : bound.conflicts.length
@@ -137,7 +139,7 @@ export class SpaceSession {
       }
       const files = { ...this.files, [id]: value };
       const notes = parse(files, this.state.notes, this.state.layout);
-      await save(this.dir, id, value, snapshot, this.opened);
+      await save(this.dir, id, value, snapshot, this.identity);
       // A pin may have moved while the native write was in progress.
       const ordered = ensureCaptureOrders(notes, this.state.layout);
       this.files = files;
@@ -189,7 +191,7 @@ export class SpaceSession {
     const row = layout.notes[id];
     if (row?.archivedAt) claim.result = "archived";
     if (row && !row.archivedAt && !row.legacyOverride && row.date === id.slice(0, 10) && row.legacyLineHash === hash) {
-      await saveLayout(this.dir, reserveOverride(layout, id, hash), raw, this.opened, this.scratchpads, [id]);
+      await saveLayout(this.dir, reserveOverride(layout, id, hash), raw, this.identity, this.scratchpads, [id]);
       claim.result = "saved";
     }
     return true;
@@ -206,7 +208,7 @@ export class SpaceSession {
           if (layout.notes[id]?.legacyLineHash === hash && !Object.hasOwn(this.files, id)) absent.push(id);
         }
         if (beforeOverride && !absent.includes(beforeOverride.id)) absent.push(beforeOverride.id);
-        this.layoutRaw = await saveLayout(this.dir, layout, this.layoutRaw, this.opened, this.scratchpads, absent);
+        this.layoutRaw = await saveLayout(this.dir, layout, this.layoutRaw, this.identity, this.scratchpads, absent);
         if (beforeOverride) beforeOverride.result = "saved";
         for (const id of absent) this.changedRows.delete(id);
         const completed = layout === this.state.layout && this.manualLayoutPending;
@@ -246,6 +248,6 @@ export class SpaceSession {
     if (!this.state.ready || this.state.warnings.length || this.state.readOnlyLayout) {
       throw new Error("Reload the complete Space before erasing.");
     }
-    await eraseSpaceNotes(this.dir, this.files, this.layoutRaw, this.opened);
+    await eraseSpaceNotes(this.dir, this.files, this.layoutRaw, this.identity);
   }
 }
