@@ -1067,6 +1067,36 @@ it("cancels pending distance changes without writing transient positions", async
   assert.equal(await floating.inputValue(),"0.95");
 });
 
+it("cancels a round trip on the pin slider without rearranging manual pins", async t => {
+  const {page, slider, button} = await withPins(t);
+  const snapshot = () => page.evaluate(() => localStorage.getItem("lattice-layout:"));
+  const original = await snapshot();
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  for (const back of ["slider", "reset"]) {
+    await slider.press("ArrowRight");
+    await page.locator(".auto-place-button.active").waitFor();
+    if (back === "reset") await button("Reset").click();
+    else await slider.press("ArrowLeft");
+    assert.equal(await slider.inputValue(),"1");
+    await page.waitForTimeout(800);
+    assert.equal(await snapshot(),original);
+    assert.equal(await button("Undo").count(),0);
+  }
+});
+
+it("resets from the last committed spacing even during an interrupted slider move", async t => {
+  const {page, slider, floating, button} = await withPins(t,{nodeDistance:1.4,kingDistance:1.25});
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  await slider.press("End");
+  await page.locator(".auto-place-button.active").waitFor();
+  await button("Reset").click();
+  await page.getByText("Pins rearranged").waitFor();
+  await button("Undo").click();
+  assert.equal(await slider.inputValue(),"1.25");
+  assert.equal(await floating.inputValue(),"1.4");
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].x === -710, first);
+});
+
 it("keeps unsaved spacing visible after pins settle until a preference write succeeds", async t => {
   const {page, slider, floating} = await withPins(t);
   await page.evaluate(() => {

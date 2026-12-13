@@ -536,6 +536,9 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   function updateKingDistance(nextValue: number) {
     cancelAutoPlace();
     const clamped = clampDistance(nextValue, 1);
+    // Scrubbing back before the previous move committed is a cancellation.
+    // Re-running Auto place at the same distance would replace manual pins.
+    if (clamped === committedSpacing.kingDistance) return;
     if (kingCount >= 2) {
       schedulePlacement(beginPlacement({ from: spacing.kingDistance, to: clamped }), clamped);
     } else changeSpacing({ kingDistance: clamped });
@@ -544,9 +547,9 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   function resetSpacingSettings() {
     cancelAutoPlace();
     // Resetting floating spacing alone is not a request to move pins.
-    if (spacing.kingDistance !== 1 && kingCount >= 2 && !readOnlyLayout && !index.indexing && !index.error) {
+    if (committedSpacing.kingDistance !== 1 && kingCount >= 2 && !readOnlyLayout && !index.indexing && !index.error) {
       changeSpacing({ nodeDistance: 1 });
-      setPendingPlacement(beginPlacement({ from: spacing.kingDistance, to: 1, resetFloating: spacing.nodeDistance }));
+      setPendingPlacement(beginPlacement({ from: committedSpacing.kingDistance, to: 1, resetFloating: spacing.nodeDistance }));
       void triggerKingAutoPlace(1);
     } else changeSpacing({ nodeDistance: 1, kingDistance: 1 });
   }
