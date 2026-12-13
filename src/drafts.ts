@@ -233,7 +233,7 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
       const draft = parseAuthoredJson(raw) as Draft;
       // A Mac folder selected by its absolute path can be the same default
       // Space previously addressed by "". Never cross paths on name alone.
-      if (alternatePath && draft?.folder !== folder) continue;
+      if (alternatePath && draft?.folder !== folder && draft?.copyTo !== folder) continue;
       if (!draft || typeof draft.text !== "string" ||
           typeof draft.id !== "string" || !draft.id ||
           (draft.folder !== undefined && typeof draft.folder !== "string") ||
@@ -251,11 +251,14 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
       const sameTarget = draft.copyTo === (folder ?? null);
       const differentFolder = (draft.folder !== undefined && folder !== draft.folder) ||
         (attemptedCopy && !sameTarget);
-      if ((attemptedCopy ? sameTarget : !differentFolder) && byId.get(draft.id) === draft.text) continue;
+      // After a failed write the loaded text can be older than the file.
+      // Honor an explicit Keep draft even if Undo returned to that snapshot.
+      const order = deferred?.get(key);
+      if (order === undefined && (attemptedCopy ? sameTarget : !differentFolder) &&
+          byId.get(draft.id) === draft.text) continue;
       ++count;
       // Explicitly deferred records go to the end of this session's queue.
       // Keep the original order and ownership rules for all other drafts.
-      const order = deferred?.get(key);
       const rank = order !== undefined ? 3 + order : differentFolder ? 2 : alternatePath ? 1 : 0;
       if (!newest || rank < priority || (rank === priority && draft.updated > newest.draft.updated)) {
         newest = { key, raw, draft, differentFolder, alternatePath };
@@ -271,7 +274,9 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
   const current = byId?.get(draft.id);
   // Archived notes still own their files. Recover a differing draft outside
   // the archive, even when it was authored against that same base text.
-  const copy = draft.copyTo !== undefined;
+  // An equal-text recovery must stay dirty until explicitly saved or
+  // discarded. Never let it overwrite the file that failed validation.
+  const copy = draft.copyTo !== undefined || (deferred?.has(newest.key) === true && current === draft.text);
   const changed = (newest.differentFolder && draft.copyTo !== (folder ?? null)) ||
     !/^\d{4}-\d\d-\d\d@[\da-f-]{1,36}$/i.test(draft.id) ||
     !!layout?.notes[draft.id]?.archivedAt ||

@@ -536,7 +536,7 @@ export default function Paper({
         {recovery && dirty && (
           <p className="paper-notice" role="status">
             {recovery.differentFolder
-              ? "This draft belongs to another folder previously at this path. Saving adds a separate copy to this Space."
+              ? "This draft came from another folder. Saving adds a separate copy to this Space."
               : recovery.copy
               ? "Draft recovered. Saving creates a separate copy and leaves the original unchanged."
               : recovery.changed

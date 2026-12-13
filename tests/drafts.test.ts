@@ -275,12 +275,17 @@ it("keeps a failed copy to a replacement folder under explicit review", () => {
   const again = findDraft(dir, [], undefined, replacement)!;
   assert.ok(again.differentFolder && again.copy);
   assert.equal(again.id, replaced.id);
+  const moved = findDraft("/moved/replacement", [], undefined, replacement)!;
+  assert.ok(moved.alternatePath && moved.differentFolder && moved.copy);
+  assert.equal(moved.id, replaced.id);
+  assert.equal(findDraft("/alias", [], undefined, {folder:"3:40"}), undefined);
   const atOriginal = findDraft(dir, parse({ [id]: "Prior" }), undefined, original)!;
   assert.ok(atOriginal.changed && atOriginal.differentFolder);
   assert.notEqual(atOriginal.id, id);
   assert.notEqual(atOriginal.id, replaced.id);
   const arrived = parse({ [replaced.id]: replaced.text });
   assert.equal(findDraft(dir, arrived, undefined, replacement), undefined);
+  assert.equal(findDraft("/moved/replacement", arrived, undefined, replacement), undefined);
   assert.ok(findDraft(dir, arrived, undefined, original)?.differentFolder);
   again.backup.clear();
 });

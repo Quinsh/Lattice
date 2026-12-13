@@ -584,3 +584,26 @@ it("cycles through kept drafts when the Space remains read-only", async t => {
     .filter(([key]) => key.startsWith(prefix))), prefix), records);
   assert.deepEqual(await page.evaluate(() => Object.values(host.folders[""].files)), ["Starter"]);
 });
+
+it("reviews a deliberately kept Undo even when the old in-memory text is identical", async t => {
+  const {page,button,field} = await open(t);
+  const id = "2026-12-12@abc";
+  await page.locator(".glassnote").click();
+  await button("Edit Markdown").click();
+  await field.evaluate(el => el.setSelectionRange(el.value.length,el.value.length));
+  await page.keyboard.insertText(" local change");
+  await page.evaluate(id => { host.folders[""].files[id] = "Changed elsewhere"; },id);
+  await page.keyboard.press("Meta+s");
+  await button("Keep draft and close").waitFor();
+  await page.keyboard.press("Meta+z");
+  assert.equal(await field.inputValue(),"Starter");
+  await button("Keep draft and close").click();
+  await field.waitFor({state:"detached"});
+  await button("Review next draft").click();
+  assert.equal(await field.inputValue(),"Starter");
+  await button("Save as copy").click();
+  await field.waitFor({state:"detached"});
+  const files = await page.evaluate(() => host.folders[""].files);
+  assert.equal(files[id],"Changed elsewhere");
+  assert.deepEqual(Object.values(files).sort(),["Changed elsewhere","Starter"]);
+});
