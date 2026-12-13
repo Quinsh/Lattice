@@ -7,7 +7,8 @@
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
     "build:site": "vite build site --base=./",
-    "test": "node --test tests/*.test.ts"
+    "test": "node --test tests/*.test.ts",
+    "test:browser": "node --test tests/browser/*.test.mjs"
   },
   "license": "ISC",
   "type": "module",
@@ -30,6 +31,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0",
+    "playwright": "1.65.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"

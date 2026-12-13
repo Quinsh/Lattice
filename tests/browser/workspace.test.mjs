@@ -1,0 +1,401 @@
+import assert from "node:assert/strict";
+import { after, before, it } from "node:test";
+import { chromium } from "playwright";
+import { preview } from "vite";
+
+let server, origin, browser;
+before(async () => {
+  server = await preview({ configFile: false, logLevel: "error", preview: { host: "127.0.0.1", port: 0 } });
+  origin = new URL(server.resolvedUrls.local[0]).origin;
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+});
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+const first = "2026-12-01@1", second = "2026-12-01@2";
+const sample = {
+  [first]: "# Research notes\n\nRead [[Markov chains|the lecture]] and *take notes*.\n\n`[[Not a link]]`",
+  [second]: "# Markov chains\n\n- [ ] Prove recurrence\n  - [x] Review notes\n\n```\n- [ ] example\n```",
+};
+async function open(t, { files = {}, extra = {}, init, fallback = false, width = 850 } = {}) {
+  const page = await browser.newPage({
+    viewport: { width, height: width === 850 ? 560 : 800 }, reducedMotion: "reduce", serviceWorkers: "block",
+    storageState: { cookies: [], origins: [{ origin, localStorage: Object.entries({
+      "lattice-days": JSON.stringify(files), ...extra,
+    }).map(([name, value]) => ({ name, value })) }] },
+  });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.context().route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin) return route.continue();
+    errors.push("Unexpected external request " + url.hostname);
+    return route.abort();
+  });
+  if (fallback) await page.addInitScript(() => { window.Worker = undefined; });
+  if (init) await page.addInitScript(init);
+  t.after(async () => {
+    await page.context().close();
+    assert.deepEqual(errors, []);
+  });
+  await page.goto(origin);
+  const key = k => page.keyboard.press(k);
+  const button = name => page.getByRole("button", {name, exact: true});
+  const field = page.locator("textarea");
+  const card = id => page.locator(`[data-note-id="${id}"]`);
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem("lattice-days") || "{}"));
+  const backups = () => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("lattice-draft:")).length);
+  await page.locator(".capture:enabled").waitFor();
+  return {page, key, button, field, card, stored, backups};
+}
+
+it("recovers Unicode drafts, guards IME and retains selection and undo across Preview", async t => {
+  const { page, key, field, button, stored, backups } = await open(t);
+  await key("Enter");
+  await field.fill("臺北\n서울 🌿");
+  await field.dispatchEvent("compositionstart", { data: "漢" });
+  await field.dispatchEvent("keydown", { key: "Enter", shiftKey: true, keyCode: 229, isComposing: true });
+  await field.dispatchEvent("keydown", { key: "Escape", isComposing: true });
+  await field.dispatchEvent("compositionend", { data: "漢" });
+  assert.equal(await field.inputValue(), "臺北\n서울 🌿");
+  assert.equal(await backups(), 1);
+  assert.deepEqual(await stored(), {});
+  await page.reload();
+  await field.waitFor();
+  assert.equal(await field.inputValue(), "臺北\n서울 🌿");
+  await key("Escape");
+  await button("Keep writing").click();
+  await field.evaluate(el => el.setSelectionRange(3, 5));
+  await button("Preview").click();
+  await button("Edit Markdown").click();
+  assert.deepEqual(await field.evaluate(el => [el.selectionStart, el.selectionEnd]), [3, 5]);
+  await page.keyboard.insertText("Seoul");
+  await button("Preview").click();
+  await button("Edit Markdown").click();
+  await key(process.platform === "darwin" ? "Meta+z" : "Control+z");
+  assert.equal(await field.inputValue(), "臺北\n서울 🌿");
+  await key("Shift+Enter");
+  await page.locator(".glassnote").waitFor();
+  assert.deepEqual(Object.values(await stored()), ["臺北\n서울 🌿"]);
+  assert.equal(await backups(), 0);
+});
+
+it("discards only after confirmation and never erases a note via a whitespace save", async t => {
+  const { page, button, card, key, field, stored, backups } = await open(t, { files: sample });
+  await card(first).click();
+  await button("Edit Markdown").click();
+  await field.fill("    \n ");
+  await key("Shift+Enter");
+  assert.equal((await stored())[first], sample[first]);
+  assert.ok(await field.isVisible());
+  await field.fill("unfinished");
+  await page.mouse.click(12, 120);
+  await button("Discard").click();
+  assert.equal(await backups(), 0);
+  assert.deepEqual(await stored(), sample);
+});
+
+it("rejects a stale edit and saves a copy without changing the external revision", async t => {
+  const {page, button, card, field, key, stored, backups} = await open(t, { files: sample });
+  await card(first).click();
+  await button("Edit Markdown").click();
+  await field.fill("My local revision");
+  await page.evaluate(id => {
+    const data = JSON.parse(localStorage.getItem("lattice-days"));
+    data[id] = "Changed in another editor";
+    localStorage.setItem("lattice-days", JSON.stringify(data));
+  }, first);
+  await key("Shift+Enter");
+  await page.getByText(/save failed|changed outside/i).first().waitFor();
+  assert.equal(await field.inputValue(), "My local revision");
+  assert.equal(await backups(), 1);
+  await page.getByRole("button", {name:/save.*copy/i}).click();
+  await page.locator(".paper-backdrop[open]").waitFor({state:"hidden"});
+  const files = await stored();
+  assert.equal(files[first], "Changed in another editor");
+  assert.equal(Object.keys(files).length, 3);
+  assert(Object.values(files).includes("My local revision"));
+  assert.equal(await backups(), 0);
+});
+
+it("restores changed originals as new notes after interruption", async t => {
+  const {page, button, card, field, key, stored} = await open(t, { files: sample });
+  await card(first).click();
+  await button("Edit Markdown").click();
+  await field.fill("Unsaved before restart");
+  await page.evaluate(id => localStorage.setItem("lattice-days", JSON.stringify({[id]: "New on disk"})), first);
+  await page.reload();
+  assert.equal(await field.inputValue(), "Unsaved before restart");
+  await key("Shift+Enter");
+  await field.waitFor({state:"hidden"});
+  assert.equal((await stored())[first], "New on disk");
+  assert(Object.values(await stored()).includes("Unsaved before restart"));
+});
+
+it("keeps other documents usable with malformed layout and deeply nested Markdown", async t => {
+  const {page, card, button, key, field, stored} = await open(t, {
+    files: { [first]: ">".repeat(4500) + "nest [[Good]]", [second]: "Good" },
+    extra: { "lattice-layout:": "{" }, fallback: true,
+  });
+  await page.getByRole("alert").getByText(/pins unavailable/i).waitFor();
+  await card(first).click();
+  await key("Escape");
+  await button("Write a note").click();
+  await field.fill("Saved around damage");
+  await key("Shift+Enter");
+  await field.waitFor({state:"hidden"});
+  assert.equal((await stored())[second], "Good");
+  assert(Object.values(await stored()).includes("Saved around damage"));
+  assert.equal(await page.evaluate(() => localStorage.getItem("lattice-layout:")), "{");
+  await button("Settings").click();
+  assert.ok(await page.locator(".erase-trigger").isDisabled());
+});
+
+it("keeps focus in overlays, switches Spaces, and restores the last one", async t => {
+  const {page, key, button, field, card, stored} = await open(t, { files: sample });
+  await card(first).waitFor();
+  await button("Workspace options").click();
+  await key("Tab");
+  assert.ok(await page.evaluate(() => !!document.activeElement.closest(".filter")));
+  await key("Escape");
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Workspace options");
+  await key("Meta+,");
+  assert.ok(await page.evaluate(() => !!document.activeElement.closest(".settings-panel")));
+  await key("Escape");
+  await page.locator(".space-picker").click();
+  await key("Shift+Tab");
+  await key("Shift+Tab");
+  assert.ok(await page.evaluate(() => !!document.activeElement.closest("dialog")));
+  await page.getByLabel("New Space name").fill("筆記 서울");
+  await button("Create").click();
+  await page.locator(".space-picker").filter({hasText:"筆記 서울"}).waitFor();
+  await page.locator(".capture:enabled").click();
+  await field.fill("Isolated note");
+  await key("Shift+Enter");
+  await page.locator(".glassnote").filter({hasText:"Isolated note"}).waitFor();
+  assert.deepEqual(await stored(), sample);
+  await page.reload();
+  await page.locator(".glassnote").filter({hasText:"Isolated note"}).waitFor();
+  assert.equal(await page.locator(".glassnote").count(), 1);
+  await page.locator(".space-picker").click();
+  await page.locator(".space-result").filter({hasText:/^Space$/}).click();
+  await card(second).waitFor();
+  assert.deepEqual(await stored(), sample);
+});
+
+it("handles filtered captures, recent notes, query cancellation and exact snippets", async t => {
+  const files = {...sample, "2026-12-01@3": "Paragraph. ".repeat(280) + "Q4-8813S"};
+  const { page, key, button, field, card } = await open(t, {files, fallback:true});
+  await card(first).waitFor();
+  await button("Workspace options").click();
+  await page.getByLabel("Notes", {exact:true}).uncheck();
+  await key("Escape");
+  assert.equal(await page.locator(".glassnote").count(), 0);
+  await button("Write a note").click();
+  await field.fill("Fresh capture");
+  await key("Shift+Enter");
+  await page.locator(".glassnote").filter({hasText:"Fresh capture"}).waitFor();
+  await key("Meta+f");
+  const firstResult = page.getByRole("option").first();
+  assert.match(await firstResult.innerText(), /Fresh capture/);
+  const input = page.getByRole("combobox");
+  await input.fill("Markov");
+  await input.fill("Q4-8813S");
+  await firstResult.locator("mark").waitFor();
+  assert.equal(await firstResult.locator("mark").innerText(), "Q4-8813S");
+  await key("ArrowDown");
+  assert.equal(await input.getAttribute("aria-activedescendant"), "match-1");
+  await key("Escape");
+  await key("Meta+f");
+  assert.equal(await input.inputValue(), "");
+});
+
+it("prevents embedded remote requests and preserves task Markdown in nested lists", async t => {
+  const files = {...sample, [second]: sample[second] + "\n\n![blocked](https://image.invalid/remote)"};
+  const {page, card, stored} = await open(t, {files});
+  await card(second).click();
+  const boxes = page.locator(".paper-text input[type=checkbox]");
+  assert.equal(await boxes.count(), 2);
+  await boxes.nth(1).click();
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem("lattice-days"))[id].includes("- [ ] Review notes"), second);
+  assert.equal((await stored())[second], files[second].replace("[x]", "[ ]"));
+});
+
+it("follows a wikilink and its backlink, preserving the viewer history", async t => {
+  const {page, card, button, stored} = await open(t, {files:sample});
+  await card(first).click();
+  await button("the lecture").click();
+  await page.getByRole("heading", {name:"Markov chains"}).waitFor();
+  await page.getByRole("button", {name:/^back( to previous note)?$/i}).click();
+  await page.getByRole("heading", {name:"Research notes"}).waitFor();
+  await button("the lecture").click();
+  await page.locator(".paper-backlinks button").click();
+  await page.getByRole("heading", {name:"Research notes"}).waitFor();
+  assert.equal(await page.locator(".paper-link").count(), 1);
+  assert.deepEqual(await stored(), sample);
+});
+
+it("archives reversibly, including the final note, without modifying Markdown", async t => {
+  const files = {[first]:"Keep the original"};
+  const {page, card, button, stored} = await open(t, {files, fallback:true});
+  await card(first).click();
+  await button("Archive note").click();
+  await button("Undo").click();
+  await card(first).click();
+  await button("Archive note").click();
+  await page.waitForFunction(id => JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].archivedAt > 0, first);
+  await page.reload();
+  await button("View archived notes (1)").click();
+  await page.locator(".archive summary").click();
+  assert.equal(await page.locator(".archive pre").innerText(), files[first]);
+  await button("Restore").click();
+  await card(first).waitFor();
+  assert.deepEqual(await stored(), files);
+});
+
+it("survives a failed note save and retries without duplicate captures", async t => {
+  const {page, field, key, stored, backups} = await open(t, {init: () => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key === "lattice-days" && !window.retry) throw Error("Synthetic quota failure");
+      return set.call(this, key, value);
+    };
+  }});
+  await key("Enter");
+  await field.fill("Keep this text");
+  await key("Shift+Enter");
+  await page.getByText(/Synthetic quota failure/).first().waitFor();
+  assert.equal(await field.inputValue(), "Keep this text");
+  assert.equal(await backups(), 1);
+  await page.evaluate(() => { window.retry = true; });
+  await key("Shift+Enter");
+  await field.waitFor({state:"hidden"});
+  assert.deepEqual(Object.values(await stored()), ["Keep this text"]);
+  assert.equal(await backups(), 0);
+});
+
+it("keeps layout conflicts visible and protects unsaved pin changes from accidental reload", async t => {
+  const {page, card, button, stored} = await open(t, {files:sample, fallback:true});
+  await card(first).waitFor();
+  await page.waitForFunction(() => localStorage.getItem("lattice-layout:"));
+  const external = await page.evaluate(() => {
+    const key = "lattice-layout:";
+    const raw = localStorage.getItem(key) + "\n";
+    localStorage.setItem(key, raw);
+    return raw;
+  });
+  const box = await card(first).boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x+70, y-23, {steps:5});
+  await page.mouse.up();
+  await page.getByText(/Pins not saved/).waitFor();
+  await button("Reload").click();
+  await page.getByRole("dialog", {name:"Reload saved positions?"}).waitFor();
+  await button("Cancel").click();
+  assert.equal(await page.evaluate(() => localStorage.getItem("lattice-layout:")), external);
+  assert.deepEqual(await stored(), sample);
+});
+
+it("checks the live Space snapshot before an erase and keeps other Spaces intact", async t => {
+  const other = { [second]:"Independent" };
+  const {page, button, stored, card} = await open(t, {files:sample, extra:{
+    "lattice-spaces:": JSON.stringify([["Other", "other"]]),
+    "lattice-notes:other": JSON.stringify(other),
+  }, fallback:true});
+  await card(first).waitFor();
+  await button("Settings").click();
+  await page.locator(".erase-trigger").click();
+  await button("Cancel").click();
+  assert.deepEqual(await stored(), sample);
+  await page.locator(".erase-trigger").click();
+  await page.evaluate(id => {
+    const files = JSON.parse(localStorage.getItem("lattice-days"));
+    files[id] = "Changed after confirmation opened";
+    localStorage.setItem("lattice-days", JSON.stringify(files));
+  }, first);
+  await button("Erase all notes").click();
+  await page.locator(".erase-dialog [role='alert']").waitFor();
+  assert.match((await stored())[first], /Changed after/);
+  await page.reload();
+  await card(first).waitFor();
+  await button("Settings").click();
+  await page.locator(".erase-trigger").click();
+  await button("Erase all notes").click();
+  await page.getByText("Your first note starts here").waitFor();
+  assert.deepEqual(await stored(), {});
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("lattice-notes:other"))), other);
+});
+it("keeps in-place saves editable, protects new drafts across recovery, and confirms dirty navigation", async t => {
+  const {page, field, button, card, key, stored, backups} = await open(t,{files:sample, fallback:true});
+  await card(first).click();
+  await key("Meta+e");
+  assert.ok(await field.isVisible());
+  await field.fill("First local revision [[Markov chains|next]]");
+  await key("Meta+s");
+  await page.getByText("Saved locally", {exact:true}).waitFor();
+  assert.equal((await stored())[first],"First local revision [[Markov chains|next]]");
+  assert.equal(await backups(),0);
+  assert.ok(await field.isVisible());
+  await field.fill("Second revision [[Markov chains|next]]");
+  await page.reload();
+  await field.waitFor();
+  assert.equal(await field.inputValue(),"Second revision [[Markov chains|next]]");
+  await key("Meta+e");
+  await button("next").click();
+  await button("Keep writing").click();
+  assert.equal(await backups(),1);
+  await button("next").click();
+  await page.getByRole("alertdialog").getByRole("button",{name:"Save note"}).click();
+  await page.getByRole("heading",{name:"Markov chains"}).waitFor();
+  assert.equal((await stored())[first],"Second revision [[Markov chains|next]]");
+  assert.equal(await backups(),0);
+  await key("Meta+[");
+  await button("next").waitFor();
+});
+
+it("shows failed recovery storage without blocking a manual save", async t => {
+  const {page, field, key, button, stored} = await open(t,{fallback:true,init: () => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key.startsWith("lattice-draft:")) throw Error("No recovery storage");
+      return set.call(this, key, value);
+    };
+  }});
+  await key("Enter");
+  await field.fill("Protect this note");
+  await page.locator("[data-draft-unsafe]").waitFor();
+  await page.getByText(/draft recovery is unavailable/i).waitFor();
+  await key("Meta+s");
+  await page.getByText("Saved locally",{exact:true}).waitFor();
+  assert.deepEqual(Object.values(await stored()), ["Protect this note"]);
+  assert.equal(await page.locator("[data-draft-unsafe]").count(),0);
+  await button("Close note").click();
+});
+
+it("allows confirmation only for deliberate web and plain email links", async t => {
+  const files = {[first]: [
+    "[site](https://example.test/path) and [mail](mailto:test@example.test)",
+    "[bad](javascript:alert(1)) [other](file:///tmp/abc) [leak](//example.test/a)",
+    "[user](https://foo:bar@example.test) [unsafe](mailto:a@test.invalid?body=secret)",
+    "![hidden](https://tracker.invalid/image) <img src='https://tracker.invalid/raw' />",
+  ].join("\n\n")};
+  const {page,card,button,key} = await open(t,{files,fallback:true});
+  await card(first).click();
+  assert.equal(await page.locator(".paper-text img").count(),0);
+  assert.equal(await page.locator(".paper-text a").count(),0);
+  assert.equal(await page.locator(".paper-text button").count(),2);
+  await button("site").click();
+  const link = page.getByRole("link",{name:"Open link"});
+  assert.equal(await link.getAttribute("href"), "https://example.test/path");
+  assert.equal(await link.getAttribute("rel"), "noopener noreferrer");
+  await key("Escape");
+  await button("mail").click();
+  assert.equal(await link.getAttribute("href"), "mailto:test@example.test");
+  await button("Cancel").click();
+  assert.ok(await button("Edit Markdown").isVisible());
+});
