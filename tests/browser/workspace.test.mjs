@@ -1923,3 +1923,31 @@ it("refreshes Spaces on open without switching to the last Space used in another
   await page.locator(".space-picker").filter({hasText:"Seminar"}).waitFor();
   assert.equal(await card(first).count(), 0);
 });
+
+it("keeps derived vectors out of the draft quota when IndexedDB is missing", async t => {
+  const files = Object.fromEntries(Array.from({length:34}, (_,i) =>
+    ["2026-12-12@a" + i, "Book appointment for research study " + i]));
+  const cacheKey = "lattice-semantic-cache:";
+  const {page, key, field, stored, backups} = await open(t, {files, fallback:true,
+    extra:{[cacheKey]:"invalid legacy cache"}, init:() => {
+      Object.defineProperty(window,"indexedDB",{value:undefined});
+    }});
+  await page.waitForFunction(key => !localStorage.getItem(key),cacheKey);
+  // Leave room for one note, its recovery data and the updated layout.
+  // A localStorage fallback for all 34 embeddings would exceed that.
+  await page.evaluate(() => {
+    const used = Object.keys(localStorage).reduce((n,k) => n + k.length + localStorage.getItem(k).length,0);
+    localStorage.setItem("filler", "x".repeat(5 * 1024 * 1024 - used - 64 * 1024));
+  });
+  await key("Meta+n");
+  const body = "x".repeat(8000);
+  await field.fill(body);
+  assert.equal(await backups(),1);
+  await key("Shift+Enter");
+  await field.waitFor({state:"hidden"});
+  assert.ok(Object.values(await stored()).includes(body));
+  assert.equal(await backups(),0);
+  await page.reload();
+  await page.locator(".glassnote").first().waitFor();
+  assert.equal(await page.evaluate(k => localStorage.getItem(k),cacheKey), null);
+});

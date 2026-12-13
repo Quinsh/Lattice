@@ -428,10 +428,8 @@ export async function loadSemanticCache(
       // Fall through to localStorage / memory fallback.
     }
   }
-  if (hasLocalStorage()) {
-    return parseSemanticCache(localStorage.getItem(key));
-  }
-  return parseSemanticCache(memoryCaches.get(key));
+  if (memoryCaches.has(key)) return parseSemanticCache(memoryCaches.get(key));
+  return hasLocalStorage() ? parseSemanticCache(localStorage.getItem(key)) : null;
 }
 
 export async function saveSemanticCache(
@@ -455,11 +453,11 @@ export async function saveSemanticCache(
       throw new Error("Unable to save the local search cache.");
     }
   }
-  if (hasLocalStorage()) {
-    localStorage.setItem(key, serialized);
-    return;
-  }
+  // No IndexedDB. Never let disposable vectors compete with draft backups
+  // for localStorage quota. Keep just the last Space in a browser tab.
+  if (typeof window !== "undefined") memoryCaches.clear();
   memoryCaches.set(key, serialized);
+  if (hasLocalStorage()) localStorage.removeItem(key);
 }
 
 export async function clearSemanticCache(dir: string): Promise<void> {
