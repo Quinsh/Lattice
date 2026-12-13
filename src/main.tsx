@@ -208,9 +208,11 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   const reloadDialog = useRef<HTMLDialogElement>(null);
   const [recovery, setRecovery] = useState<RecoveredDraft>();
   const [reader, move] = useReducer(readerHistory, openReader(""));
+  const [readerSession, nextReader] = useReducer((n: number) => n + 1, 0);
   const selected = reader.current.id;
   const [resumeSearch, setResumeSearch] = useState<Reading>();
   const resultTop = useRef(0);
+  const previousResultsTop = useRef(0);
   const searchOpener = useRef<HTMLElement | null>(null);
   const [spaceError, setSpaceError] = useState("");
   const eraseDialog = useRef<HTMLDialogElement>(null);
@@ -231,6 +233,8 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     [autoPlaceRequest, setAutoPlaceRequest] = useState<AutoPlaceRequest | null>(
       null,
     );
+  const browsing = pop === "note-search";
+  const searching = pop === "search" || browsing;
   const spacingKey = PHYSICS_SETTINGS_KEY + (session.folderIdentity
     ? ":folder:" + session.folderIdentity : ":dir:" + dir);
   const [adjustment, setSpacing] = useState<PhysicsSpacingSettings>();
@@ -300,6 +304,16 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     setPop("editor");
   }, [ready, switching, pop]);
 
+  const cancelSearch = useCallback(() => {
+    if (browsing) {
+      resultTop.current = previousResultsTop.current;
+      setPop("editor");
+    } else {
+      if (searchOpener.current?.isConnected) searchOpener.current.focus({ preventScroll: true });
+      setPop("");
+    }
+  }, [browsing]);
+
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
@@ -363,26 +377,27 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
       }
       if ((e.metaKey || e.ctrlKey) && ["f", "k"].includes(e.key.toLowerCase())) {
         e.preventDefault();
-        if (pop !== "search") {
+        if (!searching) {
           searchOpener.current = !pop && document.activeElement instanceof HTMLElement
             ? document.activeElement : null;
+          setPop("search");
         }
-        setPop("search");
       }
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();
         setPop((v) => (v === "settings" ? "" : "settings"));
       }
       if (e.key === "Escape") {
-        if (pop === "search" && searchOpener.current?.isConnected) {
-          searchOpener.current.focus({ preventScroll: true });
+        if (searching) {
+          e.preventDefault();
+          return cancelSearch();
         }
         setPop("");
       }
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [newNote, pop, switching]);
+  }, [newNote, pop, switching, searching, cancelSearch]);
 
   const filtered = useMemo(
     () =>
@@ -597,16 +612,21 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   }
 
   const pick = useCallback((n: AtomicNote, query?: string) => {
-    if (!ready || switching || (pop && pop !== "search")) return;
+    if (!ready || switching || (pop && !searching)) return;
+    // Picking a match, even in the same document, starts a fresh reading.
+    if (browsing) nextReader();
     setRecovery(undefined);
     move({ kind: "open", id: n.id, query });
     setPop("editor");
-  }, [ready, switching, pop]);
+  }, [ready, switching, pop, searching, browsing]);
 
   useEffect(() => {
-    if (pop !== "search" && resumeSearch) setResumeSearch(undefined);
-    if (pop !== "search" && pop !== "editor") searchOpener.current = null;
-  }, [pop, resumeSearch]);
+    if (!searching && resumeSearch) setResumeSearch(undefined);
+    if (!searching && pop !== "editor") {
+      searchOpener.current = null;
+      if (selected) move({ kind: "open", id: "" });
+    }
+  }, [pop, searching, resumeSearch, selected]);
 
   const toggle = (s: string) => setPop(pop === s ? "" : s);
 
@@ -704,7 +724,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
             />
             {autoPlacing ? "Settling…" : "Auto place"}
           </button>
-          {pop === "search" ? (
+          {searching ? (
             <SpaceSearch
               resume={resumeSearch}
               resultTop={resultTop}
@@ -717,6 +737,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
               offline={!!index.error}
               pick={pick}
               close={() => setPop("")}
+              cancel={cancelSearch}
             />
           ) : (
             <button
@@ -774,20 +795,20 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                 allowPeek={!pop}
                 onArranging={setArranging}
                 layoutReadOnly={readOnlyLayout || !ready}
-                onDragStart={pop === "search" ? () => setPop("") : undefined}
+                onDragStart={searching ? () => setPop("") : undefined}
                 onAutoPlaceCancelled={cancelAutoPlace}
                 edges={graph.edges}
                 pinCandidates={graph.pinCandidates}
-                preview={pop === "search" && searchFocus
+                preview={searching && searchFocus
                   ? graph.nodes.find((note) => note.id === searchFocus.id)
                   : undefined}
-                panelLeft={pop === "search" ? searchFocus?.panelLeft : undefined}
+                panelLeft={searching ? searchFocus?.panelLeft : undefined}
                 selected={pop === "editor" && activeNote ? selected : ""}
                 grid={grid}
                 stars={stars}
                 covered={switching || ["editor", "archive", "spaces", "folder", "shortcuts"].includes(pop)}
                 reset={reset}
-                pick={pop === "search" && searchFocus
+                pick={searching && searchFocus
                   ? note => pick(note, searchFocus.id === note.id ? searchFocus.query : undefined)
                   : pick}
                 onPinNote={handlePinNote}
@@ -798,7 +819,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                 nodeDistance={spacing.nodeDistance}
                 kingDistance={spacing.kingDistance}
               />
-              {(!graph.nodes.length || (arranging && filtered.length > 0)) && pop !== "search" && (
+              {(!graph.nodes.length || (arranging && filtered.length > 0)) && !searching && (
                 <div className="empty-location" role="status">
                   {loadError ? <>
                     <strong>Couldn’t open this Space</strong>
@@ -818,7 +839,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                   </>}
                 </div>
               )}
-              {hidden > 0 && pop !== "search" && (
+              {hidden > 0 && !searching && (
                 <button className={filtered.length ? "filter-count" : "filter-count centered"} onClick={showAll}>
                   {filtered.length ? hidden + " hidden" : "All notes hidden by filters"} · Show all
                 </button>
@@ -1001,9 +1022,14 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
             </button>
           </div>
         </dialog>
-        {pop === "editor" && (
+        {(pop === "editor" || browsing) && (
           <Paper
-            key={selected}
+            key={readerSession + ":" + selected}
+            browsing={browsing}
+            browse={() => {
+              previousResultsTop.current = resultTop.current;
+              setPop("note-search");
+            }}
             canClose={canCloseNote}
             spaceName={space.name}
             dir={dir}

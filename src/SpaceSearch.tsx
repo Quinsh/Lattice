@@ -20,6 +20,7 @@ type Props = {
   resultTop: React.RefObject<number>;
   pick: (note: AtomicNote, query: string) => void;
   close: () => void;
+  cancel: () => void;
 };
 
 // Short lists keep their natural one- or two-line rows. A long list uses a
@@ -105,7 +106,7 @@ function ResultList({ matches, text, active, select, open, resultTop, restore }:
 
 // Query text, navigation and results live only for one search session. Recent
 // captures are derived from the current layout, never from a search history.
-export default function SpaceSearch({ resume, resultTop, engine, notes, layout, findTitle, indexing, offline, pick, close, preview }: Props) {
+export default function SpaceSearch({ resume, resultTop, engine, notes, layout, findTitle, indexing, offline, pick, close, cancel, preview }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -301,7 +302,7 @@ export default function SpaceSearch({ resume, resultTop, engine, notes, layout, 
             }
           }}
         />
-        <button aria-label="Close search" title="Close search (Esc)" onClick={close}>
+        <button aria-label="Close search" title="Close search (Esc)" onClick={cancel}>
           <X size={14} />
         </button>
       </div>

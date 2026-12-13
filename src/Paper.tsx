@@ -22,6 +22,8 @@ type Props = {
   spaceName: string;
   markdown: string;
   isNew: boolean;
+  browsing: boolean;
+  browse: () => void;
   isPinned?: boolean;
   onUnpin?: () => void;
   onArchive?: () => void;
@@ -46,7 +48,7 @@ type Selection = {
 };
 
 export default function Paper({
-  canClose, spaceName, markdown, isNew, isPinned, onUnpin, onArchive,
+  canClose, spaceName, markdown, isNew, browsing, browse, isPinned, onUnpin, onArchive,
   dir, folderIdentity, recovery, links, notes, layout, reading, navigate, back, forward, save, saveCopy, close,
 }: Props) {
   const noteId = reading.id;
@@ -111,10 +113,11 @@ export default function Paper({
     : separate ? "Save as copy" : "Save note";
 
   useLayoutEffect(() => {
+    if (browsing) return;
     const dialog = paper.current!;
     dialog.showModal();
     return () => dialog.close();
-  }, []);
+  }, [browsing]);
 
   // Setting .value erases the native undo stack. A hidden textarea cannot
   // accept editing commands, so replay Preview checkmarks on return to source.
@@ -142,6 +145,7 @@ export default function Paper({
   }, [draft, write]);
 
   useLayoutEffect(() => {
+    if (browsing) return;
     const hit = followHit.current;
     followHit.current = undefined;
     if (!write) {
@@ -168,7 +172,7 @@ export default function Paper({
       el.setSelectionRange(start, end, direction);
       el.scrollTop = top;
     } else revealReading(el, caret.current, highlight, matchFrom.current);
-  }, [write]);
+  }, [write, browsing]);
 
   // Disabling a focused action during a write, or removing Let float, can
   // leave the keyboard outside the dialog. Never move an existing selection.
@@ -222,6 +226,27 @@ export default function Paper({
     (write ? field.current : preview.current)?.focus({ preventScroll: true });
   }
 
+  function rememberSelection() {
+    const el = field.current!;
+    selection.current = {
+      start: el.selectionStart, end: el.selectionEnd,
+      direction: el.selectionDirection, top: el.scrollTop,
+    };
+  }
+
+  function searchSpace() {
+    // Discard and Save must actually leave the draft. Only suspend a
+    // clean note, keeping the native undo stack on the mounted textarea.
+    if (dirty) return requestLeave(() => close("search"));
+    requestLeave(() => {
+      setFinding(undefined);
+      completion.dismiss();
+      if (write) rememberSelection();
+      else previewScroll.current = currentScroll();
+      browse();
+    });
+  }
+
   function toggleMode() {
     if (busy.current || composing.current) return;
     setFinding(undefined);
@@ -229,10 +254,7 @@ export default function Paper({
     found.current = undefined;
     if (write) {
       const el = field.current!;
-      selection.current = {
-        start: el.selectionStart, end: el.selectionEnd,
-        direction: el.selectionDirection, top: el.scrollTop,
-      };
+      rememberSelection();
       if (hit && !(hit instanceof Range) && el.selectionStart === hit.start && el.selectionEnd === hit.end) {
         followHit.current = hit;
       }
@@ -448,7 +470,7 @@ export default function Paper({
           if (!e.repeat) requestLeave(() => forward(currentScroll()));
         } else if (command && ["f", "k"].includes(key)) {
           e.preventDefault();
-          if (!e.repeat) requestLeave(() => close("search"));
+          if (!e.repeat) searchSpace();
         }
       }}
     >

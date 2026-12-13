@@ -375,6 +375,108 @@ it("keeps composition and Return in Find separate from writing, save and global 
   await key("Meta+k");
   await button("Discard").click();
   await page.getByRole("combobox").waitFor();
+  await key("Escape");
+  assert.equal(await field.count(), 0);
+});
+
+it("cancels Space search back to the saved source with its selection, scroll and native Undo", async t => {
+  const text = "# Journal\n\n" + "Daily entry with some detail.\n\n".repeat(80);
+  const { page, key, field, card, button, saved } = await open(t, { [first]: text });
+  await card.click();
+  await key("Meta+e");
+  await field.evaluate(el => el.setSelectionRange(el.value.length,el.value.length));
+  await page.keyboard.insertText("Last thought 서울");
+  await key("Meta+s");
+  await saved();
+  const state = () => field.evaluate(el =>
+    [document.activeElement === el,el.selectionStart,el.selectionEnd,el.selectionDirection,el.scrollTop]);
+  await field.evaluate(el => {
+    el.setSelectionRange(410,420,"backward");
+    el.scrollTop = 440;
+    window.editing = el;
+  });
+  const original = await state();
+  assert.equal(original[4],440);
+  for (const byKey of [true,false]) {
+    await key("Meta+k");
+    const box = page.getByRole("combobox");
+    await box.waitFor();
+    assert.equal(await box.evaluate(el => document.activeElement === el),true);
+    await box.fill("journal");
+    await page.getByRole("option").first().waitFor();
+    assert.equal(await field.isVisible(),false);
+    if (byKey) await key("Escape");
+    else await button("Close search").click();
+    await field.waitFor({timeout:1200});
+    assert.equal(await field.evaluate(el => window.editing === el), true);
+    assert.deepEqual(await state(),original);
+  }
+  await key(process.platform === "darwin" ? "Meta+z" : "Control+z");
+  assert.equal(await field.inputValue(), text);
+  assert.equal(await page.locator(".paper-foot").getByText("Unsaved changes").count(),1);
+  await key("Meta+k");
+  await button("Discard").click();
+  await page.getByRole("combobox").waitFor();
+  await key("Escape");
+  assert.equal(await field.count(),0);
+});
+
+it("resumes reader history after Escape and opens a chosen match as a fresh reading", async t => {
+  const { page, key, field, button, card } = await open(t, {
+    [first]: "# Journal\n\nSee [[Lecture]]",
+    "2026-12-01@2": "# Lecture\n\n" + "Some context\n\n".repeat(60) + "A special formula",
+  });
+  await card.waitFor();
+  await key("Meta+f");
+  const input = page.getByRole("combobox");
+  await input.fill("Journal");
+  await key("Enter");
+  await button("Lecture").click();
+  const article = page.locator("article");
+  await article.evaluate(el => { el.scrollTop = 440; });
+  await key("Meta+k");
+  await input.fill("other words");
+  await key("Escape");
+  await article.waitFor({timeout:1200});
+  assert.equal(await article.evaluate(el => document.activeElement === el && el.scrollTop),440);
+  await key("Meta+[");
+  await button("Forward").waitFor();
+  await button("Back to results").click();
+  assert.equal(await input.inputValue(),"Journal");
+  await input.fill("Lecture");
+  await key("Enter");
+  await page.getByRole("heading",{name:"Lecture"}).waitFor();
+  await key("Meta+e");
+  await field.waitFor();
+  await key("Meta+k");
+  await input.fill('"special formula"');
+  await key("Enter");
+  assert.equal(await article.locator("mark").textContent(),"special formula");
+  assert.ok(await article.evaluate(el => el.scrollTop > 500));
+  await button("Back to results").click();
+  assert.equal(await input.inputValue(),'"special formula"');
+  await key("Escape");
+  assert.equal(await field.count(),0);
+});
+
+it("leaves the note when deliberately returning to the map or capturing from Space search", async t => {
+  const { page, key, field, card } = await open(t, { [first]:"# Journal" });
+  await card.click();
+  await key("Meta+k");
+  await page.getByRole("combobox").waitFor();
+  await page.mouse.click(70,310);
+  await page.getByRole("combobox").waitFor({state:"hidden"});
+  assert.equal(await field.count(),0);
+  await key("Meta+f");
+  await key("Escape");
+  assert.equal(await field.count(),0);
+  await card.click();
+  await key("Meta+k");
+  await key("Meta+n");
+  await field.waitFor();
+  assert.equal(await field.inputValue(),"");
+  await key("Escape");
+  assert.equal(await field.count(),0);
 });
 
 it("lets older WebViews navigate and exit Find without the custom highlight API", async t => {
