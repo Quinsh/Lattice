@@ -30,7 +30,7 @@ import {
 import { pinNote, pinNotesBatch, unpinNote } from "./layoutStore";
 import { placementCurrent, rememberPlacement, undoPlacement, type PlacementUndo } from "./placementUndo";
 import { ArchiveDialog, Popover, ShortcutDialog, SpaceDialog } from "./WorkspaceDialogs";
-import { findDraft, newNoteId, type RecoveredDraft } from "./drafts";
+import { findDraft, newNoteId, occupiedDrafts, type RecoveredDraft } from "./drafts";
 import "./style.css";
 
 const SpaceMap = memo(SpaceMapView);
@@ -154,13 +154,18 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
 }) {
   const dir = space.dir;
   const [session] = useState(() => new SpaceSession(dir));
-  const { active: all, archived, notes: documents, layout, ready, loadError, layoutError, readOnlyLayout, warnings } =
+  const { active: all, archived, notes: documents, layout, ready: loaded, loadError, layoutError, readOnlyLayout, warnings } =
     useSyncExternalStore(session.subscribe, session.snapshot);
+  const [occupied, setOccupied] = useState<Set<string>>();
+  const ready = loaded && !!occupied;
   const index = useSpaceIndex(session);
   const { graph, engine } = index;
   useEffect(() => {
     const controller = new AbortController();
     void session.open(controller.signal);
+    void occupiedDrafts(session.dir).then(keys => {
+      if (!controller.signal.aborted) setOccupied(keys);
+    });
     return () => controller.abort();
   }, [session]);
 
@@ -198,11 +203,11 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
   const activeNote = all.find((n) => n.id === selected);
   const links = useMemo(() => createWikilinkIndex(all), [all]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!ready || recoveryChecked.current) return;
     recoveryChecked.current = true;
     try {
-      const recovered = findDraft(dir, documents, layout);
+      const recovered = findDraft(dir, documents, layout, occupied);
       if (recovered) {
         setRecovery(recovered);
         move({ kind: "open", id: recovered.id });
@@ -211,7 +216,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     } catch {
       notify("Draft recovery is unavailable on this device.");
     }
-  }, [ready, dir, documents, layout]);
+  }, [ready, dir, documents, layout, occupied]);
 
   useEffect(() => {
     remember("lattice-stars", String(stars));

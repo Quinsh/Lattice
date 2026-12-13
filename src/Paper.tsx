@@ -54,6 +54,7 @@ export default function Paper({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [backupFailed, setBackupFailed] = useState(false);
+  useLayoutEffect(() => backup.watch(() => latest.current, setBackupFailed), [backup]);
   const [destination, setDestination] = useState("");
   const [opening, setOpening] = useState(false);
   const [linkError, setLinkError] = useState("");

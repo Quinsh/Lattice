@@ -13,6 +13,26 @@ type Recovery = { key: string; raw: string; draft: Draft };
 export const newNoteId = () => day() + "@" + crypto.randomUUID();
 const prefix = (dir: string) => "lattice-draft:v1:" + JSON.stringify(dir) + ":";
 
+// A recovery record belongs to an open editor until that editor goes away.
+// Browser-managed locks disappear after a crash and need no expiry timestamp.
+export async function occupiedDrafts(dir: string) {
+  const occupied = new Set<string>();
+  if (typeof window === "undefined") return occupied;
+  let timer: number | undefined;
+  try {
+    if (!navigator.locks?.query) return occupied;
+    const locks = await Promise.race([
+      navigator.locks.query(),
+      new Promise<undefined>(resolve => { timer = window.setTimeout(resolve, 300); }),
+    ]);
+    for (const { name } of locks?.held ?? []) {
+      if (name?.startsWith(prefix(dir))) occupied.add(name);
+    }
+  } catch { /* The storage listener below also covers unavailable Web Locks. */ }
+  finally { clearTimeout(timer); }
+  return occupied;
+}
+
 // Every open editor owns a separate recovery record. Never overwrite or
 // discard another window's newer copy, even if both reopened the same draft.
 export class DraftBackup {
@@ -21,6 +41,7 @@ export class DraftBackup {
   private baseHash: string | null;
   private key: string;
   private raw: string | null;
+  private release?: () => void;
 
   constructor(dir: string, id: string, original?: string, recovery?: Recovery) {
     this.dir = dir;
@@ -30,11 +51,50 @@ export class DraftBackup {
     this.raw = recovery?.raw ?? null;
   }
 
+  private reserve() {
+    const done = new Promise<void>(resolve => { this.release = resolve; });
+    try {
+      void navigator.locks?.request(this.key, { ifAvailable: true }, lock => lock ? done : undefined)
+        .catch(() => {});
+    } catch { /* Some WebViews disable Web Locks. */ }
+  }
+
+  watch(current: () => string, failed: (error: boolean) => void) {
+    this.reserve();
+    // Cover simultaneous opens and browsers without Web Locks. If another
+    // window replaced or discarded our live record, fork before it is lost.
+    const verify = () => {
+      if (this.raw === null) return;
+      try {
+        if (localStorage.getItem(this.key) !== this.raw) failed(!this.store(current()));
+      } catch { failed(true); }
+    };
+    const changed = (e: StorageEvent) => {
+      if (e.key === null || e.key === this.key) verify();
+    };
+    const hide = () => { verify(); this.release?.(); };
+    const show = () => { this.release?.(); this.reserve(); verify(); };
+    window.addEventListener("storage", changed);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", show);
+    return () => {
+      window.removeEventListener("storage", changed);
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", show);
+      this.release?.();
+      this.release = undefined;
+    };
+  }
+
   store(text: string): boolean {
     try {
       if (localStorage.getItem(this.key) !== this.raw) {
         this.key = prefix(this.dir) + crypto.randomUUID();
         this.raw = null;
+        if (this.release) {
+          this.release();
+          this.reserve();
+        }
       }
       const draft: Draft = { id: this.id, baseHash: this.baseHash, text, updated: Date.now() };
       const raw = JSON.stringify(draft);
@@ -66,13 +126,14 @@ export class DraftBackup {
   }
 }
 
-export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: WorkspaceLayoutFile) {
+export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: WorkspaceLayoutFile,
+                          occupied?: ReadonlySet<string>) {
   const start = prefix(dir);
   let newest: Recovery | undefined;
   const byId = new Map(notes.map(n => [n.id, n.markdown]));
   for (let i = localStorage.length - 1; i >= 0; --i) {
     const key = localStorage.key(i);
-    if (!key?.startsWith(start)) continue;
+    if (!key?.startsWith(start) || occupied?.has(key)) continue;
     const raw = localStorage.getItem(key);
     if (!raw) continue;
     try {

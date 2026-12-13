@@ -20,12 +20,13 @@ const sample = {
   [second]: "# Markov chains\n\n- [ ] Prove recurrence\n  - [x] Review notes\n\n```\n- [ ] example\n```",
 };
 async function open(t, { files = {}, extra = {}, init, fallback = false, width = 850 } = {}) {
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     viewport: { width, height: width === 850 ? 560 : 800 }, reducedMotion: "reduce", serviceWorkers: "block",
     storageState: { cookies: [], origins: [{ origin, localStorage: Object.entries({
       "lattice-days": JSON.stringify(files), ...extra,
     }).map(([name, value]) => ({ name, value })) }] },
   });
+  const page = await context.newPage();
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -1027,4 +1028,45 @@ it("recovers a new-document draft conflicting with an archived ID as a separate 
   await button("Restore").click();
   await page.locator(".glassnote.pinned").getByText("Archived copy").waitFor();
   assert.deepEqual(await stored(),saved);
+});
+
+it("leaves a live draft alone in a second tab and recovers it when its owner reloads", async t => {
+  const {page, field, key, backups} = await open(t,{fallback:true});
+  await key("Enter");
+  await field.fill("Only in the first window");
+  const other = await page.context().newPage();
+  await other.addInitScript(() => { window.Worker = undefined; });
+  await other.goto(origin);
+  await other.locator(".capture:enabled").waitFor();
+  await other.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await other.locator("textarea").count(),0);
+  await other.keyboard.press("Enter");
+  await other.locator("textarea").fill("Another draft");
+  assert.equal(await backups(),2);
+  await other.keyboard.press("Escape");
+  await other.getByRole("button",{name:"Discard",exact:true}).click();
+  await other.close();
+  assert.equal(await backups(),1);
+  await page.reload();
+  assert.equal(await field.inputValue(),"Only in the first window");
+});
+
+it("forks an active draft after another window discards its copy without Web Locks", async t => {
+  const noLocks = () => Object.defineProperty(navigator,"locks",{value:undefined});
+  const {page, field, key} = await open(t,{fallback:true,init:noLocks});
+  await key("Enter");
+  await field.fill("A live revision");
+  const other = await page.context().newPage();
+  await other.addInitScript(noLocks);
+  await other.goto(origin);
+  const theirs = other.locator("textarea");
+  await theirs.waitFor();
+  assert.equal(await theirs.inputValue(),"A live revision");
+  const before = await page.evaluate(() => Object.keys(localStorage).find(k => k.startsWith("lattice-draft:")));
+  await other.keyboard.press("Escape");
+  await other.getByRole("button",{name:"Discard",exact:true}).click();
+  await page.waitForFunction(old => Object.keys(localStorage).some(k => k !== old && k.startsWith("lattice-draft:")),before);
+  await other.close();
+  await page.reload();
+  assert.equal(await field.inputValue(),"A live revision");
 });
