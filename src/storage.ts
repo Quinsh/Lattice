@@ -1,4 +1,4 @@
-import { firstTask } from "./markdownTasks.ts";
+import { checklistState } from "./markdownTasks.ts";
 import { needsPlainText } from "./markdownSafety.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { toString } from "mdast-util-to-string";
@@ -36,26 +36,28 @@ function multilineText(node: Nodes): string {
 }
 
 function documentNote(id: string, markdown: string): AtomicNote {
-  const task = firstTask(markdown);
   const raw = markdown.trim() || "Untitled note";
-  const source = { id, date: id.slice(0, 10), markdown,
-    isTask: !!task, isCompleted: task?.checked ?? false };
-  const fallbackNote = () => ({ ...source, text: raw.replace(/\s+/g, " "), previewText: raw });
+  const source = { id, date: id.slice(0, 10), markdown };
+  const fallbackNote = () => ({ ...source, isTask: false, isCompleted: false,
+    text: raw.replace(/\s+/g, " "), previewText: raw });
   if (needsPlainText(markdown)) return fallbackNote();
   try {
-    return { ...source, ...documentText(markdown, !!task) };
+    const tree = fromMarkdown(markdown);
+    const task = checklistState(markdown, tree);
+    return { ...source, isTask: !!task, isCompleted: task?.completed ?? false,
+      ...documentText(markdown, !!task, tree) };
   } catch {
     return fallbackNote();
   }
 }
 
-function documentText(markdown: string, isTask: boolean) {
+function documentText(markdown: string, isTask: boolean, tree: Nodes) {
   // Preserve word boundaries across list items and paragraph breaks. Flattening
   // a list with toString(list) concatenates the end of one item with the next.
-  const text = multilineText(fromMarkdown(markdown)).trim();
-  const preview = isTask ? text.replace(/^\[[ xX]\](?:\s+|$)/, "").trim() : text;
+  const text = multilineText(tree).trim();
+  const preview = isTask ? text.replace(/^\[[ \txX]\](?:\s+|$)/, "").trim() : text;
   const fallback = isTask
-    ? markdown.replace(/^\s*[-*+]\s+\[[ xX]\](?:\s+|$)/, "").trim()
+    ? markdown.replace(/^\s*(?:[-*+]|\d+[.)])\s+\[[ \txX]\](?:\s+|$)/, "").trim()
     : markdown.trim();
   return {
     text: preview.replace(/\s+/g, " ") || fallback || "Untitled note",
@@ -76,7 +78,7 @@ export function parse(files: Files, previous?: readonly AtomicNote[]): AtomicNot
     if (date.includes("@")) continue;
     body.split("\n").forEach((line, i) => {
       if (!line.trim()) return;
-      const markdown = /^\s*[-*]\s+\[[ xX]\]/.test(line)
+      const markdown = /^\s*[-*]\s+\[[ \txX]\]/.test(line)
         ? line
         : line.replace(/^\s*[-*]\s+/, "");
       const id = date + "@" + i;

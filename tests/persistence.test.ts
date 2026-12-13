@@ -226,3 +226,17 @@ it("leaves unusable finite coordinates and exhausted ordering metadata untouched
   values.set(layoutKey,JSON.stringify(example));
   assert.deepEqual((await loadLayoutSnapshot(dir)).layout,example);
 });
+
+it("uses all real checkboxes to classify a task-first note and keeps prose notes visible", () => {
+  const [partial, complete, tabbed, prose] = parse({
+    [id]:"- [x] Book train\n- [ ] Hotel",
+    [second]:"1. [x] Book train\n2. [X] Hotel\n\n```\n- [ ] Example only\n```",
+    [date+"@42"]:"- [\t] Leave now",
+    [date+"@43"]:"# Itinerary\n- [x] Leave now",
+  });
+  assert.ok(partial.isTask && !partial.isCompleted);
+  assert.ok(complete.isTask && complete.isCompleted);
+  assert.ok(tabbed.isTask && !tabbed.isCompleted);
+  assert.equal(tabbed.text,"Leave now");
+  assert.ok(!prose.isTask && !prose.isCompleted);
+});
