@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Paper from "./Paper";
 import { createRoot } from "react-dom/client";
 import {
   Ellipsis,
-  Check,
   ChevronDown,
   Layers,
-  Plus,
   Scan,
   Search,
   SlidersHorizontal,
@@ -14,32 +12,22 @@ import {
   X,
 } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import SpaceMap from "./SpaceMap";
 import SpaceSearch, { type SearchFocus } from "./SpaceSearch";
-import { WebWorkerEmbedder } from "./engine/embedder";
+import { createWikilinkIndex } from "./engine/wikilinks";
+import { SpaceSession, message } from "./spaceSession";
+import { useSpaceIndex } from "./useSpaceIndex";
 import { createSpace, listSpaces, type Space } from "./spaces";
 import {
-  type SemanticGraphResult,
-  LatticeSemanticEngine,
   type AtomicNote,
   type AutoPlaceRequest,
   type PhysicsSpacingSettings,
-  type WorkspaceLayoutFile,
 } from "./engine/semanticEngine";
-import {
-  clearSemanticCache,
-  emptyLayout,
-  ensureCaptureOrders,
-  loadLayout,
-  loadSemanticCache,
-  pinNote,
-  pinNotesBatch,
-  saveLayout,
-  saveSemanticCache,
-  unpinNote,
-} from "./layoutStore";
-import { day, eraseSpaceNotes, parse, load, save, type Files } from "./storage";
+import { pinNote, pinNotesBatch, unpinNote } from "./layoutStore";
+import { ArchiveDialog, Popover, SpaceDialog } from "./WorkspaceDialogs";
+import { DraftBackup, findDraft, newNoteId, type RecoveredDraft } from "./drafts";
 import "./style.css";
 
 const PHYSICS_SETTINGS_KEY = "lattice-physics-settings";
@@ -63,12 +51,18 @@ function loadPhysicsSettings(): PhysicsSpacingSettings {
   }
 }
 
-const modelId = "Xenova/all-MiniLM-L6-v2";
-const worker = new WebWorkerEmbedder(modelId);
+function preferred(key: string) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function remember(key: string, value: string) {
+  try { localStorage.setItem(key, value); } catch { /* Preferences are optional. */ }
+}
 
 function App() {
-  const [root, setRoot] = useState(() => localStorage.getItem("lattice-dir") || "");
+  const [root, setRoot] = useState(() => preferred("lattice-dir") || "");
   const [revision, setRevision] = useState(0);
+  const [discovery, setDiscovery] = useState(0);
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [current, setCurrent] = useState<Space | null>(null);
   const [error, setError] = useState("");
@@ -78,18 +72,18 @@ function App() {
     let active = true;
     listSpaces(root).then((items) => {
       if (!active) return;
-      const last = localStorage.getItem(lastSpace);
+      const last = preferred(lastSpace);
       setSpaces(items);
       setCurrent(items.find((s) => s.dir === last) ?? items[0]);
     }).catch((err) => {
       if (active) setError(String(err));
     });
     return () => { active = false; };
-  }, [root, lastSpace]);
+  }, [root, lastSpace, discovery]);
 
   function chooseRoot(path: string) {
-    if (root === path) return;
-    localStorage.setItem("lattice-dir", path);
+    if (root === path) setDiscovery(n => n + 1);
+    remember("lattice-dir", path);
     setCurrent(null);
     setError("");
     setRoot(path);
@@ -98,11 +92,15 @@ function App() {
   if (error) return (
     <div className="overlay">
       <div className="modal panel">
-        <p>{error}</p>
-        <button onClick={async () => {
-          const path = await open({ directory: true });
-          if (path) chooseRoot(path);
-        }}>Choose notes folder…</button>
+        <h2>Couldn’t open your notes folder</h2>
+        <p role="alert">{error}</p>
+        <button onClick={() => { setError(""); setDiscovery(n => n + 1); }}>Try again</button>
+        {isTauri() && <button onClick={async () => {
+          try {
+            const path = await open({ directory: true });
+            if (path) chooseRoot(path);
+          } catch (reason) { setError(message(reason)); }
+        }}>Choose notes folder…</button>}
       </div>
     </div>
   );
@@ -117,7 +115,7 @@ function App() {
       spaces={spaces}
       chooseRoot={chooseRoot}
       selectSpace={(next) => {
-        localStorage.setItem(lastSpace, next.dir);
+        remember(lastSpace, next.dir);
         if (!spaces.some((s) => s.dir === next.dir)) {
           setSpaces([...spaces, next]);
         }
@@ -136,20 +134,30 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
   selectSpace: (space: Space) => void;
 }) {
   const dir = space.dir;
-  const [engine] = useState(() => new LatticeSemanticEngine({ modelId }, null, worker));
-  const [spaceName, setSpaceName] = useState("");
+  const [session] = useState(() => new SpaceSession(dir));
+  const { active: all, archived, notes: documents, layout, ready, loadError, layoutError, readOnlyLayout, warnings } =
+    useSyncExternalStore(session.subscribe, session.snapshot);
+  const index = useSpaceIndex(session);
+  const { graph, engine } = index;
+  useEffect(() => {
+    const controller = new AbortController();
+    void session.open(controller.signal);
+    return () => controller.abort();
+  }, [session]);
+
+  const reloadDialog = useRef<HTMLDialogElement>(null);
+  const [recovery, setRecovery] = useState<RecoveredDraft>();
+  const [backStack, setBackStack] = useState<string[]>([]);
+  const recoveryChecked = useRef(false);
   const [spaceError, setSpaceError] = useState("");
   const eraseDialog = useRef<HTMLDialogElement>(null);
   const eraseStarted = useRef(false);
   const [erasing, setErasing] = useState(false);
   const [eraseError, setEraseError] = useState("");
   const [switching, setSwitching] = useState(false);
-  const [files, setFiles] = useState<Files>({}),
-    [layout, setLayout] = useState<WorkspaceLayoutFile>(emptyLayout),
-    [status, setStatus] = useState("Loading"),
-    [ready, setReady] = useState(false),
-    [grid, setGrid] = useState(false),
-    [stars, setStars] = useState(true),
+  const [status, setStatus] = useState(""),
+    [grid, setGrid] = useState(() => preferred("lattice-grid") === "true"),
+    [stars, setStars] = useState(() => preferred("lattice-stars") !== "false"),
     [pop, setPop] = useState(""),
     [tasks, setTasks] = useState(true),
     [notes, setNotes] = useState(true),
@@ -157,22 +165,46 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     [reset, setReset] = useState(0),
     [searchFocus, setSearchFocus] = useState<SearchFocus | null>(null),
     [selected, setSelected] = useState(""),
-    [engineInfo, setEngineInfo] = useState(() => engine.getStatus()),
     [autoPlacing, setAutoPlacing] = useState(false),
     [autoPlaceRequest, setAutoPlaceRequest] = useState<AutoPlaceRequest | null>(
       null,
     ),
-    [spacing, setSpacing] = useState<PhysicsSpacingSettings>(loadPhysicsSettings),
-    [indexedNotes, setIndexedNotes] = useState<AtomicNote[] | null>(null),
-    [graph, setGraph] = useState<Pick<SemanticGraphResult,
-      "nodes" | "edges" | "clusters" | "pinCandidates"
-    >>({ nodes: [], edges: [], clusters: [] });
-  const queue = useRef(Promise.resolve());
-  const layoutQueue = useRef(Promise.resolve());
-  const cacheQueue = useRef(Promise.resolve());
+    [spacing, setSpacing] = useState<PhysicsSpacingSettings>(loadPhysicsSettings);
   const kingRebalanceTimerRef = useRef<number>(0);
-  const layoutRef = useRef(layout);
-  layoutRef.current = layout;
+  const autoPlaceSeq = useRef(0);
+  const statusTimer = useRef(0);
+  const [undoId, setUndoId] = useState("");
+  const activeNote = all.find((n) => n.id === selected);
+  const links = useMemo(() => createWikilinkIndex(all), [all]);
+  const backup = useMemo(() => recovery?.backup ?? new DraftBackup(dir, selected, activeNote?.markdown),
+    [dir, selected, recovery, activeNote?.markdown]);
+
+  useEffect(() => {
+    if (!ready || recoveryChecked.current) return;
+    recoveryChecked.current = true;
+    try {
+      const recovered = findDraft(dir, all);
+      if (recovered) {
+        setRecovery(recovered);
+        setSelected(recovered.id);
+        setPop("editor");
+      }
+    } catch {
+      notify("Draft recovery is unavailable on this device.");
+    }
+  }, [ready, dir, all]);
+
+  useEffect(() => {
+    remember("lattice-stars", String(stars));
+    remember("lattice-grid", String(grid));
+  }, [stars, grid]);
+
+  function notify(text: string, undo = "") {
+    setUndoId(undo);
+    clearTimeout(statusTimer.current);
+    setStatus(text);
+    statusTimer.current = window.setTimeout(() => {setStatus(""); setUndoId("");}, undo ? 7000 : 3600);
+  }
 
   useEffect(() => {
     engine.setSpacing(spacing);
@@ -184,89 +216,18 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
   }, [spacing]);
 
   useEffect(() => {
-    return () => clearTimeout(kingRebalanceTimerRef.current);
+    return () => {
+      clearTimeout(kingRebalanceTimerRef.current);
+      clearTimeout(statusTimer.current);
+      autoPlaceSeq.current++;
+    };
   }, []);
-
-  const all = useMemo(() => parse(files), [files]);
-  const allRef = useRef(all);
-  allRef.current = all;
-
-  const activeNote = all.find((n) => n.id === selected);
-  const activeGraphNote = graph.nodes.find((n) => n.id === selected);
-  const persistLayoutAsync = useCallback(
-    (nextLayout: WorkspaceLayoutFile) => {
-      if (eraseStarted.current) return;
-      const targetDir = dir;
-      const writing = layoutQueue.current.then(() =>
-        saveLayout(targetDir, nextLayout),
-      );
-      layoutQueue.current = writing.catch(() => {});
-    },
-    [dir],
-  );
-
-  const persistCacheAsync = useCallback(() => {
-    if (eraseStarted.current) return;
-    const targetDir = dir;
-    const snapshot = engine.exportCache();
-    const writing = cacheQueue.current.then(() =>
-      saveSemanticCache(targetDir, snapshot),
-    );
-    cacheQueue.current = writing.catch(() => {});
-  }, [dir]);
-
-  useEffect(() => {
-    let active = true;
-    setReady(false);
-    (async () => {
-      const [f, loadedLayout, loadedCache] = await Promise.all([
-        load(dir),
-        loadLayout(dir),
-        loadSemanticCache(dir),
-      ]);
-      if (!active) return;
-      engine.loadCache(loadedCache);
-      const parsed = parse(f);
-      const ordered = ensureCaptureOrders(parsed, loadedLayout);
-      if (ordered.dirty) {
-        await saveLayout(dir, ordered.layout);
-      }
-      if (!active) return;
-      layoutRef.current = ordered.layout;
-      setLayout(ordered.layout);
-      setFiles(f);
-      setReady(true);
-      setStatus("Saved locally");
-    })().catch((e) => setStatus(String(e)));
-    return () => {
-      active = false;
-    };
-  }, [dir]);
-
-  useEffect(() => {
-    if (!ready) return;
-    let active = true;
-    const ordered = ensureCaptureOrders(all, layoutRef.current);
-    if (ordered.dirty) {
-      layoutRef.current = ordered.layout;
-      setLayout(ordered.layout);
-      persistLayoutAsync(ordered.layout);
-    }
-    engine.processNotes(all, ordered.layout).then((g) => {
-      if (!active) return;
-      setGraph(g);
-      setIndexedNotes(all);
-      setEngineInfo(engine.getStatus());
-      persistCacheAsync();
-    });
-    return () => {
-      active = false;
-    };
-  }, [all, ready, persistLayoutAsync, persistCacheAsync]);
 
   const newNote = useCallback(() => {
     if (!ready) return;
-    setSelected(day() + "@" + crypto.randomUUID());
+    setRecovery(undefined);
+    setBackStack([]);
+    setSelected(newNoteId());
     setPop("editor");
   }, [ready]);
 
@@ -274,6 +235,8 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     function key(e: KeyboardEvent) {
       if (
         eraseDialog.current?.open ||
+        reloadDialog.current?.open ||
+        pop === "spaces" || pop === "folder" || pop === "archive" || switching ||
         pop === "editor" ||
         e.defaultPrevented ||
         e.isComposing ||
@@ -297,6 +260,11 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
         e.preventDefault();
         newNote();
       }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        if (!e.repeat) newNote();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && ["f", "k"].includes(e.key.toLowerCase())) {
         e.preventDefault();
         setPop("search");
@@ -311,7 +279,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [newNote, pop]);
+  }, [newNote, pop, switching]);
 
   const filtered = useMemo(
     () =>
@@ -323,75 +291,48 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     [graph, tasks, notes, completed],
   );
 
+  const hidden = graph.nodes.length - filtered.length;
+  function showAll() {
+    setTasks(true);
+    setCompleted(true);
+    setNotes(true);
+  }
+
   const edges = useMemo(() => {
     const ids = new Set(filtered.map((n) => n.id));
     return graph.edges.filter((e) => ids.has(e.source) && ids.has(e.target));
   }, [graph, filtered]);
 
   async function write(id: string, value: string) {
-    const writing = queue.current.then(() => save(dir, id, value));
-    // A failed save can be retried without blocking later writes.
-    queue.current = writing.catch(() => {});
-    await writing;
-    setFiles((f) => {
-      const next = { ...f, [id]: value };
-      const nextNotes = parse(next);
-      const ordered = ensureCaptureOrders(nextNotes, layoutRef.current);
-      if (ordered.dirty) {
-        layoutRef.current = ordered.layout;
-        setLayout(ordered.layout);
-        persistLayoutAsync(ordered.layout);
-      }
-      return next;
-    });
+    const creating = !session.snapshot().notes.some(n => n.id === id);
+    await session.write(id, value);
+    if (!creating) return;
+    const saved = session.snapshot().notes.find(n => n.id === id);
+    if (!saved) return;
+    if (saved.isTask) {
+      setTasks(true);
+      if (saved.isCompleted) setCompleted(true);
+    } else setNotes(true);
   }
+
+  const cancelAutoPlace = useCallback(() => {
+    autoPlaceSeq.current++;
+    clearTimeout(kingRebalanceTimerRef.current);
+    setAutoPlaceRequest(null);
+    setAutoPlacing(false);
+  }, []);
 
   const handlePinNote = useCallback(
     (id: string, noteDate: string, x: number, y: number) => {
-      setAutoPlacing(false);
-      const nextLayout = pinNote(layoutRef.current, id, noteDate, x, y);
-      layoutRef.current = nextLayout;
-      setLayout(nextLayout);
-      persistLayoutAsync(nextLayout);
-      setGraph((prev) => ({
-        ...prev,
-        nodes: prev.nodes.map((n) =>
-          n.id === id
-            ? {
-                ...n,
-                pinned: true,
-                position: { x, y },
-              }
-            : n,
-        ),
-      }));
-    },
-    [persistLayoutAsync],
+      cancelAutoPlace();
+      session.updateLayout(pinNote(session.snapshot().layout, id, noteDate, x, y));
+    }, [session, cancelAutoPlace],
   );
 
-  const handleUnpinNote = useCallback(
-    (id: string) => {
-      const nextLayout = unpinNote(layoutRef.current, id);
-      layoutRef.current = nextLayout;
-      setLayout(nextLayout);
-      persistLayoutAsync(nextLayout);
-      // Pinning changes forces only. Keep the same graph and let the
-      // visible simulation settle the released note from its live position.
-      setGraph((prev) => ({
-        ...prev,
-        nodes: prev.nodes.map((n) => n.id === id ? { ...n, pinned: false } : n),
-      }));
-    },
-    [persistLayoutAsync],
-  );
-
-  const handlePositionsSettled = useCallback(
-    (positions: Record<string, { x: number; y: number }>) => {
-      engine.updateAutoPositions(positions);
-      persistCacheAsync();
-    },
-    [persistCacheAsync],
-  );
+  const handleUnpinNote = useCallback((id: string) => {
+    cancelAutoPlace();
+    session.updateLayout(unpinNote(session.snapshot().layout, id));
+  }, [session, cancelAutoPlace]);
 
   const kingCount = useMemo(
     () => filtered.filter((n) => n.pinned).length,
@@ -399,33 +340,29 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
   );
 
   async function triggerKingAutoPlace(overrideKingDistance?: number) {
-    if (!ready) return;
+    if (!ready || readOnlyLayout || index.indexing || index.error) return;
     const kings = filtered.filter((n) => n.pinned);
     if (kings.length < 2) return;
+    const seq = ++autoPlaceSeq.current;
     setAutoPlacing(true);
     try {
       const kingEdges = await engine.computeKingEdges(kings);
+      if (seq !== autoPlaceSeq.current) return;
       setAutoPlaceRequest({
-        seq: performance.now(),
-        kingIds: kings.map((n) => n.id),
-        kingEdges,
+        seq, kingIds: kings.map((n) => n.id), kingEdges,
         kingDistance: overrideKingDistance ?? spacing.kingDistance,
       });
     } catch (err) {
-      setAutoPlacing(false);
-      setStatus(String(err));
+      if (seq !== autoPlaceSeq.current) return;
+      cancelAutoPlace();
+      notify(message(err));
     }
   }
 
   async function handleAutoPlaceKings() {
     if (!ready || autoPlacing) return;
     setPop("");
-    const kings = filtered.filter((n) => n.pinned);
-    if (kings.length < 2) {
-      setStatus("Pin at least 2 notes to auto-place king nodes");
-      setTimeout(() => setStatus("Saved locally"), 2400);
-      return;
-    }
+    if (kingCount < 2) return notify("Drag two notes to pin them, then choose Auto place.");
     await triggerKingAutoPlace(spacing.kingDistance);
   }
 
@@ -458,73 +395,53 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
       kingUpdates: Array<{ id: string; date: string; x: number; y: number }>,
       autoPositions: Record<string, { x: number; y: number }>,
     ) => {
-      const nextLayout = pinNotesBatch(layoutRef.current, kingUpdates);
-      layoutRef.current = nextLayout;
-      setLayout(nextLayout);
-      persistLayoutAsync(nextLayout);
-
-      const kingMap = new Map(kingUpdates.map((u) => [u.id, u]));
-      setGraph((prev) => ({
-        ...prev,
-        nodes: prev.nodes.map((n) => {
-          const ku = kingMap.get(n.id);
-          if (ku) {
-            return {
-              ...n,
-              pinned: true,
-              position: { x: ku.x, y: ku.y },
-            };
-          }
-          const ap = autoPositions[n.id];
-          if (ap) {
-            return {
-              ...n,
-              position: { x: ap.x, y: ap.y },
-            };
-          }
-          return n;
-        }),
-      }));
-
-      engine.updateAutoPositions(autoPositions);
-      persistCacheAsync();
-      setAutoPlacing(false);
-    },
-    [persistLayoutAsync, persistCacheAsync],
+      const latest = session.snapshot().layout;
+      if (kingUpdates.every(u => latest.notes[u.id]?.pinned)) {
+        session.updateLayout(pinNotesBatch(latest, kingUpdates));
+        if (!hidden) index.settled(autoPositions);
+      }
+      cancelAutoPlace();
+    }, [session, cancelAutoPlace, index.settled, hidden],
   );
 
-  async function handleRebuildCache() {
-    if (!ready) return;
-    setStatus("Rebuilding semantic cache…");
+  function handleRebuildCache() {
     setPop("");
-    await clearSemanticCache(dir);
-    const g = await engine.rebuildCache(allRef.current, layoutRef.current);
-    setGraph(g);
-    setEngineInfo(engine.getStatus());
-    persistCacheAsync();
-    setStatus("Semantic cache rebuilt");
-    setTimeout(() => setStatus("Saved locally"), 1800);
+    cancelAutoPlace();
+    index.rebuild();
   }
 
   async function flushWrites() {
-    await queue.current;
-    await layoutQueue.current;
-    await cacheQueue.current;
+    await session.flush();
+    await index.flushCache();
   }
 
+  useEffect(() => {
+    if (!isTauri()) return;
+    const unregister = getCurrentWindow().onCloseRequested(async event => {
+      // Draft text is already backed up on input. Keep the window open if a
+      // draft could not be backed up or a pin still needs the user's attention.
+      if (eraseStarted.current || document.querySelector("[data-draft-unsafe]")) {
+        event.preventDefault();
+        return;
+      }
+      try {
+        await session.flush();
+        await index.flushCache();
+      } catch {
+        event.preventDefault();
+      }
+    });
+    return () => { void unregister.then(stop => stop()).catch(() => {}); };
+  }, [session, index.flushCache]);
+
   async function eraseAll() {
-    if (!ready || !all.length || eraseStarted.current) return;
+    if (!ready || !documents.length || eraseStarted.current) return;
     eraseStarted.current = true;
     setErasing(true);
     setEraseError("");
     clearTimeout(kingRebalanceTimerRef.current);
     try {
-      await flushWrites();
-      await clearSemanticCache(dir);
-      await eraseSpaceNotes(dir, files);
-      if (!isTauri()) await saveLayout(dir, emptyLayout());
-      // Remount with a fresh engine so old positions and in-flight results
-      // cannot repopulate this Space after erasure.
+      await index.erase();
       reloadSpace();
     } catch (err) {
       eraseStarted.current = false;
@@ -533,7 +450,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     }
   }
 
-  async function switchSpace(target?: Space) {
+  async function switchSpace(spaceName: string, target?: Space) {
     if (switching) return;
     setSwitching(true);
     setSpaceError("");
@@ -543,7 +460,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
       selectSpace(next);
       setPop("");
     } catch (err) {
-      setSpaceError(err instanceof Error ? err.message : String(err));
+      setSpaceError(message(err));
     } finally {
       setSwitching(false);
     }
@@ -551,22 +468,45 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
 
   function pick(n: AtomicNote) {
     if (!ready) return;
+    setRecovery(undefined);
+    setBackStack([]);
     setSelected(n.id);
     setPop("editor");
   }
 
   const toggle = (s: string) => setPop(pop === s ? "" : s);
 
+  function restore(id: string) {
+    session.archive(id, false);
+    showAll();
+    setPop("");
+    notify("Note restored");
+  }
+
   async function folder() {
-    if (isTauri()) {
+    if (!isTauri()) return setPop("folder");
+    try {
       const path = await open({ directory: true });
       if (path) {
         await flushWrites();
         setPop("");
         chooseRoot(path);
       }
-    } else setPop("folder");
+    } catch (err) { notify(message(err)); }
   }
+
+  async function reload() {
+    setPop("");
+    try {
+      await flushWrites();
+      reloadSpace();
+    } catch {
+      reloadDialog.current?.showModal();
+    }
+  }
+
+  const autoPlaceDisabled = !ready || readOnlyLayout || index.indexing || !!index.error || autoPlacing;
+  const notice = layoutError || warnings[0] || index.error || index.cacheError;
 
   return (
     <main>
@@ -578,7 +518,6 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
             aria-expanded={pop === "spaces"}
             onClick={() => {
               setSpaceError("");
-              setSpaceName("");
               toggle("spaces");
             }}
           >
@@ -589,11 +528,11 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
           <button
             className={"auto-place-button" + (autoPlacing ? " active" : "")}
             aria-busy={autoPlacing}
-            disabled={!ready}
+            disabled={autoPlaceDisabled}
             title={
               kingCount >= 2
-                ? `Auto-place ${kingCount} fixed king notes by semantic affinity`
-                : "Drag at least 2 notes to fix them as king notes, then click Auto place"
+                ? `Arrange ${kingCount} pinned notes by similarity`
+                : "Drag two notes to pin them, then choose Auto place"
             }
             onClick={() => void handleAutoPlaceKings()}
           >
@@ -607,7 +546,10 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
             <SpaceSearch
               preview={setSearchFocus}
               engine={engine}
-              notes={indexedNotes === all ? all : null}
+              notes={all}
+              layout={layout}
+              indexing={!ready || index.indexing}
+              offline={!!index.error}
               pick={pick}
               close={() => setPop("")}
             />
@@ -658,7 +600,10 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
               <SpaceMap
                 clusters={graph.clusters}
                 notes={filtered}
-                emptySpace={indexedNotes !== null && graph.nodes.length === 0}
+                emptySpace={ready && all.length === 0}
+                allNotes={graph.nodes}
+                layoutReadOnly={readOnlyLayout || !ready}
+                onAutoPlaceCancelled={cancelAutoPlace}
                 edges={edges}
                 pinCandidates={graph.pinCandidates}
                 preview={pop === "search" && searchFocus
@@ -672,25 +617,47 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                 pick={pick}
                 onPinNote={handlePinNote}
                 onUnpinNote={handleUnpinNote}
-                onPositionsSettled={handlePositionsSettled}
+                onPositionsSettled={index.settled}
                 autoPlaceRequest={autoPlaceRequest}
                 onKingAutoPlaceSettled={handleKingAutoPlaceSettled}
                 nodeDistance={spacing.nodeDistance}
                 kingDistance={spacing.kingDistance}
               />
+              {!graph.nodes.length && pop !== "search" && (
+                <div className="empty-location" role="status">
+                  {loadError ? <>
+                    <strong>Couldn’t open this Space</strong>
+                    <span>{loadError}</span>
+                    <button onClick={reloadSpace}>Try again</button>
+                    {isTauri() && <button onClick={folder}>Choose notes folder…</button>}
+                  </> : !ready ? "Opening Space…" : all.length ? <>
+                    <strong>Organizing {all.length} {all.length === 1 ? "note" : "notes"}…</strong>
+                    <span>You can write or search while the map loads.</span>
+                  </> : archived.length ? <>
+                    <strong>No active notes</strong>
+                    <button onClick={() => setPop("archive")}>View archived notes ({archived.length})</button>
+                  </> : warnings.length ? "No readable notes" : <>
+                    <strong>Your first note starts here</strong>
+                    <span>Press <kbd>Enter</kbd> to write. Drag a note to pin it.</span>
+                  </>}
+                </div>
+              )}
+              {hidden > 0 && pop !== "search" && (
+                <button className={filtered.length ? "filter-count" : "filter-count centered"} onClick={showAll}>
+                  {filtered.length ? hidden + " hidden" : "All notes hidden by filters"} · Show all
+                </button>
+              )}
               {pop === "options" && (
-                <>
-                  <button
-                    className="dismiss"
-                    title="Dismiss options"
-                    onClick={() => setPop("")}
-                  />
-                  <div className="filter panel">
-                    <button onClick={newNote}>New Markdown note</button>
+                <Popover name="Workspace options" className="filter" close={() => setPop("")}>
+                    <button onClick={newNote} disabled={!ready}>New Markdown note <kbd>⌘ N</kbd></button>
                     <button onClick={() => setPop("search")}>
                       Search notes <kbd>⌘ F</kbd>
                     </button>
+                    {archived.length > 0 && <button onClick={() => setPop("archive")}>
+                      Archived notes ({archived.length})
+                    </button>}
                     <button onClick={folder}>Choose notes folder…</button>
+                    <button onClick={reload}>{isTauri() ? "Reload from disk" : "Reload Space"}</button>
                     <button
                       onClick={() => {
                         setReset(reset + 1);
@@ -699,10 +666,10 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                     >
                       Fit map
                     </button>
-                    <button onClick={() => void handleAutoPlaceKings()}>
+                    <button disabled={autoPlaceDisabled} onClick={() => void handleAutoPlaceKings()}>
                       Auto place pinned notes
                     </button>
-                    <button onClick={() => void handleRebuildCache()}>
+                    <button disabled={!ready || !all.length || index.rebuilding} onClick={handleRebuildCache}>
                       Rebuild semantic cache
                     </button>
                     <button onClick={() => setPop("settings")}>
@@ -713,35 +680,25 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                       ["Notes", notes, setNotes],
                       ["Completed tasks", completed, setCompleted],
                       ["Starfield", stars, setStars],
-                      ["Lattice", grid, setGrid],
+                      ["Grid", grid, setGrid],
                     ].map(([l, v, fn]) => (
                       <label key={String(l)}>
                         <input
                           type="checkbox"
                           checked={Boolean(v)}
-                          onChange={() => (fn as (b: boolean) => void)(!v)}
+                          onChange={() => { cancelAutoPlace(); (fn as (b: boolean) => void)(!v); }}
                         />
                         {String(l)}
                       </label>
                     ))}
                     <small className="engine-meta">
-                      Engine: {engineInfo.modelRevision}
+                      {!all.length ? "Local search" : index.indexing ? "Indexing locally…"
+                        : "Engine: " + engine.getStatus().modelRevision}
                     </small>
-                  </div>
-                </>
+                </Popover>
               )}
               {pop === "settings" && (
-                <>
-                  <button
-                    className="dismiss"
-                    title="Dismiss settings"
-                    onClick={() => setPop("")}
-                  />
-                  <div
-                    className="settings-panel panel"
-                    role="dialog"
-                    aria-label="Settings"
-                  >
+                <Popover name="Settings" className="settings-panel" close={() => setPop("")}>
                     <div className="settings-head">
                       <b>Settings</b>
                       <div>
@@ -767,14 +724,14 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                     </div>
                     <label className="setting-group">
                       <span className="setting-row">
-                        <span>Node distance</span>
+                        <span>Floating note distance</span>
                         <span className="setting-value">
                           {Math.round(spacing.nodeDistance * 100)}%
                         </span>
                       </span>
                       <input
                         type="range"
-                        aria-label="Node distance"
+                        aria-label="Floating note distance"
                         min="0.5"
                         max="2.5"
                         step="0.05"
@@ -784,19 +741,20 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                         }
                       />
                       <small className="setting-hint">
-                        General settling distance between floating notes
+                        Space between notes as they settle
                       </small>
                     </label>
                     <label className="setting-group">
                       <span className="setting-row">
-                        <span>King node distance</span>
+                        <span>Pinned note distance</span>
                         <span className="setting-value">
                           {Math.round(spacing.kingDistance * 100)}%
                         </span>
                       </span>
                       <input
                         type="range"
-                        aria-label="King node distance"
+                        disabled={readOnlyLayout}
+                        aria-label="Pinned note distance"
                         min="0.5"
                         max="2.5"
                         step="0.05"
@@ -806,13 +764,13 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                         }
                       />
                       <small className="setting-hint">
-                        Equilibrium spacing between fixed king notes
+                        Adjusting this rearranges pinned notes
                       </small>
                     </label>
                     <div className="erase-section">
                       <button
                         className="erase-trigger"
-                        disabled={!ready || !all.length}
+                        disabled={!ready || !documents.length || !!layoutError || !!warnings.length || autoPlacing}
                         onClick={() => {
                           setEraseError("");
                           eraseDialog.current?.showModal();
@@ -821,8 +779,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                         <Trash2 size={14} /> Erase all notes in this Space…
                       </button>
                     </div>
-                  </div>
-                </>
+                </Popover>
               )}
             </div>
           </section>
@@ -843,11 +800,11 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
           aria-describedby="erase-message"
           onCancel={(e) => { if (erasing) e.preventDefault(); }}
         >
-          <h2 id="erase-title">Erase {all.length === 1 ? "1 note" : `all ${all.length} notes`} from “{space.name}”?</h2>
+          <h2 id="erase-title">Erase {documents.length === 1 ? "1 note" : `all ${documents.length} notes`} from “{space.name}”?</h2>
           <p id="erase-message">
             {isTauri() && navigator.userAgent.includes("Mac")
-              ? "This moves the notes and their pin layout to Trash, including notes hidden by filters."
-              : "This permanently deletes all notes and pins, including notes hidden by filters."}
+              ? "This moves the notes and their pin layout to Trash, including archived and filtered notes."
+              : "This permanently deletes all notes and pins, including archived and filtered notes."}
             {" "}The Space will stay. Other Spaces won’t change.
           </p>
           {eraseError && <p role="alert">{eraseError}</p>}
@@ -864,75 +821,79 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
           <Paper
             key={selected}
             spaceName={space.name}
+            noteId={selected}
+            backup={backup}
+            recovery={recovery}
+            links={links}
+            onArchive={!activeNote || readOnlyLayout || layoutError ? undefined : () => {
+              cancelAutoPlace();
+              session.archive(selected, true);
+              setPop("");
+              setRecovery(undefined);
+              setSelected("");
+              notify("Note archived", selected);
+            }}
+            saveCopy={async value => {
+              await write(newNoteId(), value);
+              notify("Saved a separate copy. Reload to see changes from disk.");
+            }}
+            navigate={id => {
+              setRecovery(undefined);
+              if (session.snapshot().active.some(note => note.id === selected)) {
+                setBackStack(stack => [...stack, selected]);
+              }
+              setSelected(id);
+            }}
+            back={backStack.length ? () => {
+              setRecovery(undefined);
+              setSelected(backStack[backStack.length - 1]);
+              setBackStack(stack => stack.slice(0, -1));
+            } : undefined}
             markdown={activeNote?.markdown ?? ""}
             isNew={!activeNote}
             isPinned={Boolean(
-              activeGraphNote?.pinned ?? layout.notes[selected]?.pinned,
+              !readOnlyLayout && layout.notes[selected]?.pinned,
             )}
             onUnpin={() => handleUnpinNote(selected)}
-            save={(value) => write(selected, value)}
-            close={setPop}
+            save={async value => {
+              await write(selected, value);
+              setRecovery(undefined);
+            }}
+            close={destination => {
+              setRecovery(undefined);
+              setSelected("");
+              setPop(destination);
+            }}
           />
         )}
-        {status !== "Saved locally" && (
+        <dialog ref={reloadDialog} className="discard-note erase-dialog" aria-labelledby="reload-title">
+          <h2 id="reload-title">Reload saved positions?</h2>
+          <p>Unsaved pin changes will be lost. Your Markdown notes will stay on disk.</p>
+          <div>
+            <button onClick={() => reloadDialog.current?.close()}>Cancel</button>
+            <button onClick={reloadSpace}>Reload</button>
+          </div>
+        </dialog>
+        {notice && (
+          <aside className="workspace-notice panel" role="alert">
+            <span>{layoutError ? (readOnlyLayout ? "Pins unavailable. " : "Pins not saved. ") : ""}{notice}</span>
+            {layoutError && !readOnlyLayout && <button onClick={session.retryLayout}>Retry</button>}
+            <button onClick={reload}>Reload</button>
+          </aside>
+        )}
+        {(status || (index.indexing && graph.nodes.length > 0)) && (
           <div className="savefeedback" role="status">
-            {status}
+            {status || (index.rebuilding ? "Rebuilding search index…" : "Indexing notes…")}
+            {undoId && <button onClick={() => restore(undoId)}>Undo</button>}
           </div>
         )}
       </div>
+      {pop === "archive" && (
+        <ArchiveDialog notes={archived} restore={note => restore(note.id)} close={() => setPop("")} />
+      )}
       {["spaces", "folder"].includes(pop) && (
-        <div className="overlay" onClick={() => setPop("")}>
-          <div className="modal panel" onClick={(e) => e.stopPropagation()}>
-            <div className="modalhead">
-              <b>{pop === "spaces" ? "Spaces" : "Local workspace"}</b>
-              <button title="Close" onClick={() => setPop("")}>
-                <X size={16} />
-              </button>
-            </div>
-            {pop === "spaces" ? (
-              <>
-                <form className="new-space" onSubmit={(event) => {
-                  event.preventDefault();
-                  void switchSpace();
-                }}>
-                  <input
-                    autoFocus
-                    aria-label="New Space name"
-                    placeholder="New Space name"
-                    maxLength={64}
-                    value={spaceName}
-                    onChange={(event) => {
-                      setSpaceName(event.target.value);
-                      setSpaceError("");
-                    }}
-                  />
-                  <button disabled={switching || !spaceName.trim()} type="submit">
-                    <Plus size={14} /> Create
-                  </button>
-                </form>
-                {spaceError && <p role="alert">{spaceError}</p>}
-                {spaces.map((item) => (
-                  <button
-                    className="result space-result"
-                    aria-current={item.dir === dir}
-                    key={item.dir}
-                    disabled={switching}
-                    onClick={() => void switchSpace(item)}
-                  >
-                    <Layers size={15} />
-                    <span>{item.name}</span>
-                    {item.dir === dir && <Check size={15} />}
-                  </button>
-                ))}
-              </>
-            ) : (
-              <p>
-                Browser preview saves notes on this device. Open the desktop app
-                to select your Markdown folder.
-              </p>
-            )}
-          </div>
-        </div>
+        <SpaceDialog spaces={spaces} dir={dir} busy={switching} error={spaceError}
+          folder={pop === "folder"} choose={switchSpace} close={() => setPop("")} />
       )}
     </main>
   );

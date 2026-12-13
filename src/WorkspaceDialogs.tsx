@@ -1,0 +1,164 @@
+import { Check, Layers, Plus, X } from "lucide-react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import type { AtomicNote } from "./engine/types";
+import type { Space } from "./spaces";
+
+function cycleEdges(event: KeyboardEvent<HTMLDialogElement>) {
+  if (event.key !== "Tab" || event.nativeEvent.isComposing) return;
+  const controls = event.currentTarget.querySelectorAll<HTMLElement>(
+    "button:enabled, input:enabled, summary, a[href]",
+  );
+  if (!controls.length) return;
+  const from = event.shiftKey ? 0 : controls.length - 1;
+  if (document.activeElement === controls[from]) {
+    event.preventDefault();
+    controls[event.shiftKey ? controls.length - 1 : 0].focus();
+  }
+}
+
+// Keep Tab navigation inside an open popover without swallowing clicks on
+// another header control. Native modal dialogs already do this for the editor.
+export function Popover({ name, className, close, children }: {
+  name: string; className: string; close: () => void; children: ReactNode;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const controls = () => Array.from(panel.current!.querySelectorAll<HTMLElement>(
+    "button:enabled, input:enabled, a[href]",
+  ));
+  useLayoutEffect(() => {
+    const opener = document.activeElement;
+    const first = panel.current!.querySelector<HTMLInputElement>('input[type="range"]');
+    (first ?? controls()[0])?.focus({ preventScroll: true });
+    return () => {
+      if (opener instanceof HTMLElement && panel.current?.contains(document.activeElement)) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+  return (
+    <>
+      <div className="dismiss" onClick={close} />
+      <div className={className + " panel"} ref={panel} role="dialog" aria-label={name}
+        onKeyDown={event => {
+          if (event.key !== "Tab" || event.nativeEvent.isComposing) return;
+          const list = controls();
+          const at = list.indexOf(document.activeElement as HTMLElement);
+          if (!list.length) return;
+          event.preventDefault();
+          list[(at + (event.shiftKey ? -1 : 1) + list.length) % list.length].focus();
+        }}>
+        {children}
+      </div>
+    </>
+  );
+}
+
+export function SpaceDialog({ spaces, dir, busy, error, folder, choose, close }: {
+  spaces: readonly Space[]; dir: string; busy: boolean; error: string; folder: boolean;
+  choose: (name: string, target?: Space) => void; close: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState("");
+  const composing = useRef(false);
+  const backdrop = useRef(false);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    el.showModal();
+    input.current?.focus();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog ref={ref} onKeyDown={cycleEdges} className="modal panel" aria-labelledby="spaces-title"
+      onCancel={event => {
+        event.preventDefault();
+        if (!busy && !composing.current) close();
+      }}
+      onPointerDown={event => {
+        const r = event.currentTarget.getBoundingClientRect();
+        backdrop.current = event.clientX < r.left || event.clientX > r.right ||
+          event.clientY < r.top || event.clientY > r.bottom;
+      }}
+      onClick={event => {
+        if (!busy && backdrop.current && event.target === event.currentTarget) close();
+        backdrop.current = false;
+      }}>
+      <div className="modalhead">
+        <b id="spaces-title">{folder ? "Local workspace" : "Spaces"}</b>
+        <button title="Close" aria-label="Close" disabled={busy} onClick={close}>
+          <X size={16} />
+        </button>
+      </div>
+      {folder ? (
+        <p>Browser preview saves notes on this device. Open the desktop app to select your Markdown folder.</p>
+      ) : (
+        <>
+          <form className="new-space" onSubmit={event => {
+            event.preventDefault();
+            if (!composing.current && !busy && name.trim()) choose(name);
+          }}>
+            <input ref={input} aria-label="New Space name" placeholder="New Space name"
+              maxLength={64} value={name} disabled={busy}
+              onCompositionStart={() => { composing.current = true; }}
+              onCompositionEnd={() => { composing.current = false; }}
+              onChange={e => setName(e.target.value)} />
+            <button disabled={busy || !name.trim()} type="submit">
+              <Plus size={14} /> Create
+            </button>
+          </form>
+          {error && <p role="alert">{error}</p>}
+          {spaces.map(item => (
+            <button className="result space-result" aria-current={item.dir === dir}
+              key={item.dir} disabled={busy} onClick={() => choose("", item)}>
+              <Layers size={15} />
+              <span>{item.name}</span>
+              {item.dir === dir && <Check size={15} />}
+            </button>
+          ))}
+        </>
+      )}
+    </dialog>
+  );
+}
+
+export function ArchiveDialog({ notes, restore, close }: {
+  notes: readonly AtomicNote[]; restore: (note: AtomicNote) => void; close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState("");
+  const matches = notes.filter(n => n.text.toLowerCase().includes(query.trim().toLowerCase()));
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    el.querySelector("input")?.focus();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog className="modal panel archive" ref={dialog} aria-labelledby="archive-name"
+      onKeyDown={cycleEdges} onCancel={e => { e.preventDefault(); close(); }}
+      onClick={event => {
+        if (event.target !== event.currentTarget) return;
+        const r = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < r.left || event.clientX > r.right ||
+            event.clientY < r.top || event.clientY > r.bottom) close();
+      }}>
+      <div className="modalhead">
+        <b id="archive-name">Archived notes</b>
+        <button aria-label="Close archive" onClick={close}><X size={16} /></button>
+      </div>
+      <p>These notes stay in your Markdown folder. Restore a note to return it to the map and search.</p>
+      {notes.length > 6 && <input placeholder="Find an archived note" aria-label="Find an archived note"
+        value={query} onChange={event => setQuery(event.target.value)} />}
+      {!matches.length && <p>No matching notes</p>}
+      {matches.map(note => (
+        <div className="archive-row" key={note.id}>
+          <details>
+            <summary title="Read Markdown">{note.text.slice(0, 110)}</summary>
+            <pre>{note.markdown}</pre>
+          </details>
+          <button onClick={() => restore(note)}>Restore</button>
+        </div>
+      ))}
+    </dialog>
+  );
+}

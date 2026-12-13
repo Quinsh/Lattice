@@ -1,34 +1,46 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
-import type { AtomicNote, LatticeSemanticEngine } from "./engine/semanticEngine";
-import { excerpt } from "./storage";
+import type { AtomicNote, LatticeSemanticEngine, WorkspaceLayoutFile } from "./engine/semanticEngine";
+import { excerptParts, recentNotes, textMatches } from "./searchText";
 
 export type SearchFocus = { id: string; panelLeft: number };
 
 type Props = {
   preview: (focus: SearchFocus | null) => void;
   engine: LatticeSemanticEngine;
-  notes: AtomicNote[] | null;
+  notes: AtomicNote[];
+  layout: WorkspaceLayoutFile;
+  indexing: boolean;
+  offline: boolean;
   pick: (note: AtomicNote) => void;
   close: () => void;
 };
 
-type Match = { note: AtomicNote; score: number };
+type Match = { note: AtomicNote; score?: number };
+const pageSize = 40;
 
-// Mounted only for one search session. Neither the query nor the results
-// enter Workspace state. Only the inspected note ID and panel bounds leave here.
-export default function SpaceSearch({ engine, notes, pick, close, preview }: Props) {
+// Query text, navigation and results live only for one search session. Recent
+// captures are derived from the current layout, never from a search history.
+export default function SpaceSearch({ engine, notes, layout, indexing, offline, pick, close, preview }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const runNow = useRef<(() => void) | null>(null);
   const [query, setQuery] = useState("");
-  const [matches, setMatches] = useState<Match[] | null>(null);
+  const [results, setResults] = useState<Match[] | null>(null);
   const [active, setActive] = useState(0);
+  const [limit, setLimit] = useState(pageSize);
   const [failed, setFailed] = useState(false);
   const [composing, setComposing] = useState(false);
   const text = query.trim();
+  const literal = failed || offline || indexing;
+  const matches = useMemo<Match[] | null>(() => {
+    if (composing) return null;
+    if (!text) return recentNotes(notes, layout).map(note => ({ note }));
+    if (literal) return textMatches(notes, text);
+    return results;
+  }, [composing, results, literal, notes, layout, text]);
 
   useLayoutEffect(() => () => preview(null), [preview]);
 
@@ -46,27 +58,29 @@ export default function SpaceSearch({ engine, notes, pick, close, preview }: Pro
 
   useLayoutEffect(() => {
     setActive(0);
+    setLimit(pageSize);
     setFailed(false);
-    setMatches(null);
-    if (!text || !notes?.length || composing) return;
+    setResults(null);
+    if (list.current) list.current.scrollTop = 0;
+    if (!text || !notes.length || composing || indexing || offline) return;
     const controller = new AbortController();
     const { signal } = controller;
     const run = () => {
       window.clearTimeout(timer);
       runNow.current = null;
       engine.searchNotes(text, notes, signal).then(
-        (results) => { if (!signal.aborted) setMatches(results); },
+        hits => { if (!signal.aborted) setResults(hits); },
         () => { if (!signal.aborted) setFailed(true); },
       );
     };
-    const timer = window.setTimeout(run, 240);
+    const timer = window.setTimeout(run, 120);
     runNow.current = run;
     return () => {
       controller.abort();
       window.clearTimeout(timer);
       runNow.current = null;
     };
-  }, [engine, notes, text, composing]);
+  }, [engine, notes, text, composing, indexing, offline]);
 
   useLayoutEffect(() => {
     list.current?.children[active]?.scrollIntoView({ block: "nearest" });
@@ -74,8 +88,7 @@ export default function SpaceSearch({ engine, notes, pick, close, preview }: Pro
 
   const activeId = matches?.[active]?.note.id;
   useLayoutEffect(() => {
-    // Keep the current framing while the next query is being computed.
-    if (!text || failed || matches?.length === 0) {
+    if (!text || matches?.length === 0) {
       preview(null);
       return;
     }
@@ -88,39 +101,38 @@ export default function SpaceSearch({ engine, notes, pick, close, preview }: Pro
     inspect();
     window.addEventListener("resize", inspect);
     return () => window.removeEventListener("resize", inspect);
-  }, [activeId, failed, matches, preview, text]);
+  }, [activeId, matches, preview, text]);
 
-  const hint = !notes ? "Indexing notes…"
-    : !notes.length ? "This Space is empty"
-    : failed ? "Search unavailable. Try again."
+  const hint = !notes.length ? "This Space is empty"
+    : !text ? "Recent captures"
     : !matches ? "Searching…"
-    : !matches.length ? "No matches"
-    : "";
+    : !matches.length ? (indexing ? "Indexing notes…" : "No text matches")
+    : `${matches.length} ${matches.length === 1 ? "note" : "notes"}`;
+  const visible = useMemo(() => matches?.slice(0, limit).map(hit => ({
+    ...hit, parts: excerptParts(hit.note, text),
+  })), [matches, limit, text]);
 
   return (
     <div className="space-search" ref={root} role="search">
       <div className="search-bar search-open">
         <Search size={14} />
         <input
-          ref={input}
-          autoFocus
-          role="combobox"
-          aria-autocomplete="list"
+          ref={input} autoFocus role="combobox" aria-autocomplete="list"
           aria-label="Search this Space"
           aria-expanded={Boolean(matches?.length)}
           aria-controls={matches?.length ? "semantic-results" : undefined}
-          aria-activedescendant={matches?.length ? `match-${active}` : undefined}
-          autoComplete="off"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          placeholder="Search by meaning…"
+          aria-activedescendant={activeId ? `match-${active}` : undefined}
+          autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+          placeholder="Search by word or meaning…"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={event => setQuery(event.target.value)}
           onCompositionStart={() => setComposing(true)}
           onCompositionEnd={() => setComposing(false)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          onKeyDown={event => {
+            if (composing || event.nativeEvent.isComposing || event.keyCode === 229) {
+              event.stopPropagation();
+              return;
+            }
             if ((event.metaKey || event.ctrlKey) && ["f", "k"].includes(event.key.toLowerCase())) {
               event.preventDefault();
               input.current?.select();
@@ -132,7 +144,9 @@ export default function SpaceSearch({ engine, notes, pick, close, preview }: Pro
             } else if (matches?.length && ["ArrowDown", "ArrowUp"].includes(event.key)) {
               event.preventDefault();
               const step = event.key === "ArrowDown" ? 1 : -1;
-              setActive((i) => (i + step + matches.length) % matches.length);
+              const next = (active + step + matches.length) % matches.length;
+              setLimit(n => Math.max(n, next + 1));
+              setActive(next);
             }
           }}
         />
@@ -140,31 +154,29 @@ export default function SpaceSearch({ engine, notes, pick, close, preview }: Pro
           <X size={14} />
         </button>
       </div>
-      {text && (
-        <section ref={panel} className="search-results panel" aria-label="Semantic matches">
+      {!composing && (
+        <section ref={panel} className="search-results panel" aria-label="Search results">
           <div className="search-heading">
-            <span role="status">{hint || `${matches!.length} ${matches!.length === 1 ? "note" : "notes"}`}</span>
-            <span title="Cosine similarity from −1 to 1. Higher scores mean closer matches.">
-              Similarity
-            </span>
+            <span role="status">{hint}</span>
+            {text && <span>{literal ? (indexing ? "Text · indexing" : "Text only") : "Relevance"}</span>}
           </div>
-          {!!matches?.length && (
+          {!!visible?.length && (
             <>
-              <div id="semantic-results" role="listbox" aria-label="Notes by similarity" ref={list}>
-                {matches.map(({ note, score }, i) => (
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={i === active}
-                    id={`match-${i}`}
-                    key={note.id}
-                    tabIndex={-1}
+              <div id="semantic-results" role="listbox" aria-label={text ? "Matching notes" : "Recent captures"}
+                ref={list} onScroll={event => {
+                  const el = event.currentTarget;
+                  if (el.scrollHeight - el.scrollTop - el.clientHeight < 100 && limit < matches!.length) {
+                    setLimit(n => n + pageSize);
+                  }
+                }}>
+                {visible.map(({ note, score, parts }, i) => (
+                  <button type="button" role="option" aria-selected={i === active}
+                    aria-posinset={i + 1} aria-setsize={matches!.length} id={`match-${i}`}
+                    key={note.id} tabIndex={-1}
                     onPointerMove={() => { if (active !== i) setActive(i); }}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => pick(note)}
-                  >
-                    <span>{excerpt(note.text)}</span>
-                    <span className="search-score">{score.toFixed(3)}</span>
+                    onMouseDown={event => event.preventDefault()} onClick={() => pick(note)}>
+                    <span>{parts.before}{parts.match && <mark>{parts.match}</mark>}{parts.after}</span>
+                    {score !== undefined && <span className="search-score">{score.toFixed(3)}</span>}
                   </button>
                 ))}
               </div>
