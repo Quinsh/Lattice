@@ -80,6 +80,7 @@ type MapProps = {
 };
 
 type PlanePos = { x: number; y: number };
+type PinMove = { from: PlanePos & { id: string }; nodes: PhysicsCardNode[]; distance: number };
 const DRAG_THRESHOLD_PX = 5;
 // A single animated step at this scale can take more than a display frame
 // once style, layout and painting are included. Defer gravity until release.
@@ -320,6 +321,7 @@ export default function SpaceMap(p: MapProps) {
     return () => el.removeEventListener("wheel", wheel);
   }, [fitted]);
 
+  const droppedPin = useRef<PinMove | null>(null);
   const dragRef = useRef<{
     id: string;
     pointerId: number;
@@ -336,6 +338,7 @@ export default function SpaceMap(p: MapProps) {
     lastY: number;
     sim: SpaceSimulation | null;
     snapshot?: Map<string, PlanePos>;
+    pinMove?: PinMove;
     graphDeferred?: boolean;
     lastFrameTime: number;
     simFrame: number;
@@ -469,6 +472,7 @@ export default function SpaceMap(p: MapProps) {
     options: Omit<PhysicsOptions, "mode">,
     animate: boolean,
     onAutoPlace?: (nodes: PhysicsCardNode[]) => void,
+    preview = nodes,
   ) {
     // Solve to the same destination at every refresh rate. Only a live
     // pointer drag uses an open-ended, frame-by-frame physics simulation.
@@ -481,7 +485,7 @@ export default function SpaceMap(p: MapProps) {
       }
     };
     const solved = (target: PhysicsCardNode[]) => {
-      const motion = animate && layoutMotion(nodes, target,
+      const motion = animate && layoutMotion(preview, target,
         next => commitPositions(next, false), () => done(target));
       if (!motion) return done(target);
       const play = () => {
@@ -496,7 +500,7 @@ export default function SpaceMap(p: MapProps) {
     if (!onAutoPlace && (animate || background)) {
       pendingMotion.current = options.activeIds ?? "all";
       if (!hasMountedRef.current) setArranging(true);
-      else commitPositions(nodes, false);
+      else commitPositions(preview, false);
     }
     if (!background) {
       solved(new SpaceSimulation(nodes, edges, options).settleAll());
@@ -556,6 +560,8 @@ export default function SpaceMap(p: MapProps) {
       if (dragRef.current && !p.notes.some(n => n.id === dragRef.current?.id)) cancelDrag();
       return;
     }
+    const drop = droppedPin.current;
+    droppedPin.current = null;
     const provisional = p.allNotes.some(n => n.embeddingPending);
     const { winners, changedFollowers: changed } = provisional && prevGraph
       ? { winners: prevGraph.winners, changedFollowers: new Set<string>() }
@@ -711,14 +717,24 @@ export default function SpaceMap(p: MapProps) {
     }
     const instant = initial || deferMotion(p.allNotes.length) || (!changed.size && !pinsChanged);
     const distance = p.nodeDistance ?? 1;
+    // Resolve every winner before reusing a settled group. A live drag is
+    // a preview, so solve from the same geometry regardless of frame count.
+    const move = drop && drop.distance === distance && !pending && !linksChanged && !membershipChanged &&
+      changed.size === 1 && changed.has(drop.from.id) && prevGraph?.pinCandidates === p.pinCandidates &&
+      drop.nodes.length === physicsNodes.length && drop.nodes.every((n, i) => {
+        const now = physicsNodes[i];
+        return n.id === now.id && n.pinned === now.pinned && n.width === now.width && n.height === now.height;
+      }) ? drop : undefined;
+    const seed = move ? move.nodes.map((n, i) => n.pinned ? physicsNodes[i] : n) : physicsNodes;
     if (!instant) setSettlingIds(new Set(activeIds ?? changed));
-    settleCards(physicsNodes, {
+    settleCards(seed, {
+      pinOrigin: move?.from,
       pinWinners: winners, nodeDistanceScale: distance, activeIds,
       repulsionRange: 90 * distance,
       existingAnchor: .016,
       newAnchor: initial ? .016 : 0,
       maxTicks: initial ? 90 : undefined,
-    }, !instant);
+    }, !instant, undefined, physicsNodes);
   }, [p.notes, p.allNotes, edges, p.pinCandidates, p.emptySpace, p.layoutReadOnly, reconcile]);
 
   useLayoutEffect(() => {
@@ -1014,6 +1030,10 @@ export default function SpaceMap(p: MapProps) {
               drag.moved = true;
               cancelAutoPlace();
               drag.snapshot = new Map(livePositionsRef.current);
+              const start = n.pinned && drag.snapshot.get(n.id);
+              if (start && !drag.graphDeferred && hasMountedRef.current && !pendingMotion.current) {
+                drag.pinMove = { from: { id: n.id, ...start }, nodes: liveNodes(), distance: p.nodeDistance ?? 1 };
+              }
               stopMotion();
               setHeld({ id: n.id, camera: view });
               actions.current.onDragStart?.();
@@ -1023,6 +1043,7 @@ export default function SpaceMap(p: MapProps) {
                   edges,
                   {
                     mode: "space",
+                    pinOrigin: drag.pinMove?.from,
                     pinCandidates: p.pinCandidates,
                     nodeDistanceScale: p.nodeDistance ?? 1,
                     repulsionRange: 90 * (p.nodeDistance ?? 1),
@@ -1067,6 +1088,7 @@ export default function SpaceMap(p: MapProps) {
                 setPositions(prev => ({ ...prev, [n.id]: pos }));
               }
               liveVelocitiesRef.current.set(n.id, { vx: 0, vy: 0 });
+              droppedPin.current = drag.graphDeferred ? null : drag.pinMove ?? null;
               p.onPinNote?.(n.id, n.date, drag.lastX, drag.lastY);
               return;
             }

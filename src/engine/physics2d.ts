@@ -1,4 +1,4 @@
-import type { CardDimensions, PinCandidates } from "./types.ts";
+import type { CardDimensions, PinCandidates, Point } from "./types.ts";
 
 export interface PhysicsCardNode {
   id: string;
@@ -31,6 +31,8 @@ export interface PhysicsOptions {
   pinCandidates?: PinCandidates;
   /** Already resolved against exactly this graph and its current pins. */
   pinWinners?: PinWinners;
+  /** Only this pin moved since the last settlement. All assignments are unchanged. */
+  pinOrigin?: Point & { id: string };
   mode?: "instant" | "space";
   gap?: number;
   extraSpace?: number;
@@ -687,6 +689,7 @@ export class SpaceSimulation {
   private pins: PhysicsCardNode[];
   private peerScale = new Map<string, number>();
   private activeNeighbors = new Set<string>();
+  private translatePin?: () => boolean;
   private adaptiveSpeed: boolean;
   private spaceCenterX: number;
   private spaceCenterY: number;
@@ -852,6 +855,66 @@ export class SpaceSimulation {
     const regrouping = this.pinPulls.size > 0 && !this.kingAutoPlace;
     const motionBudget = SPACE_PHYSICS_DEFAULTS.maxTicks * (regrouping ? 2 : 1);
     this.maxTicks = options.maxTicks ?? (isSpace ? motionBudget : DEFAULT_MAX_TICKS);
+    if (options.pinOrigin && !this.kingAutoPlace && !this.rebalanceSpacing && !this.activeIds &&
+        this.adaptiveSpeed && this.stiffness > 0 && this.damping > 0 &&
+        this.nodes.every(n => n.hasSavedPosition && !n.isNew && !n.vx && !n.vy)) {
+      this.translatePin = this.isolatedPinMove(options.pinOrigin);
+    }
+  }
+
+  // Translation preserves every distance within a settled group. Use it
+  // only when the swept area stays clear of other cards and their forces.
+  private isolatedPinMove(origin: Point & { id: string }) {
+    const held = this.pins.find(n => n.id === origin.id);
+    if (!held) return;
+    const follows = (id: string) => this.pinPulls.get(id)?.pin === held;
+    const others = this.nodes.filter(n => n !== held && !follows(n.id));
+    // A peer without a pin can still attract a member across groups.
+    const unbound = new Set(others.filter(n => !n.pinned && !this.pinPulls.has(n.id)).map(n => n.id));
+    if (unbound.size && this.edges.some(({ source, target }) =>
+        (follows(source) && unbound.has(target)) || (follows(target) && unbound.has(source)))) return;
+
+    let left = origin.x - held.width / 2, right = origin.x + held.width / 2;
+    let bottom = origin.y - held.height / 2, top = origin.y + held.height / 2;
+    let reach = 0;
+    const followers: { n: PhysicsCardNode; x: number; y: number; radius: number }[] = [];
+    for (const n of this.nodes) {
+      if (!follows(n.id)) continue;
+      left = Math.min(left, n.x - n.width / 2);
+      right = Math.max(right, n.x + n.width / 2);
+      bottom = Math.min(bottom, n.y - n.height / 2);
+      top = Math.max(top, n.y + n.height / 2);
+      const radius = Math.hypot(n.x - origin.x, n.y - origin.y);
+      reach = Math.max(reach, radius);
+      followers.push({ n, x: n.x, y: n.y, radius });
+    }
+    const pad = this.gap + Math.max(this.repulsionRange, springSpacing(0, this.extraSpace));
+    return () => {
+      const dx = held.x - origin.x, dy = held.y - origin.y;
+      for (const other of others) {
+        const { x, y, width, height } = other;
+        if (x + width / 2 > left + Math.min(0, dx) - pad &&
+            x - width / 2 < right + Math.max(0, dx) + pad &&
+            y + height / 2 > bottom + Math.min(0, dy) - pad &&
+            y - height / 2 < top + Math.max(0, dy) + pad) return false;
+        // Even with clear rectangles a long move could put an outer
+        // follower closer to the wrong pin. Fall back without reranking.
+        const d = Math.hypot(x - held.x, y - held.y);
+        if (other.pinned && d <= 2 * reach && followers.some(f =>
+            Math.hypot(x - f.x - dx, y - f.y - dy) <= f.radius &&
+            Math.hypot(x - f.x, y - f.y) >= f.radius)) return false;
+        const owner = this.pinPulls.get(other.id)?.pin;
+        if (owner) {
+          const radius = Math.hypot(x - owner.x, y - owner.y);
+          if (d <= radius && Math.hypot(x - origin.x, y - origin.y) >= radius) return false;
+        }
+      }
+      for (const { n, x, y } of followers) {
+        n.x = x + dx;
+        n.y = y + dy;
+      }
+      return true;
+    };
   }
 
   private computeMovableMask(): boolean[] {
@@ -1015,6 +1078,14 @@ export class SpaceSimulation {
       return true;
     }
 
+    if (this.translatePin) {
+      if (this.translatePin()) {
+        this.settled = true;
+        return true;
+      }
+      // Stay with full physics after first contact during a live drag.
+      this.translatePin = undefined;
+    }
     const canMove = this.computeMovableMask();
     const fx = new Float64Array(count);
     const fy = new Float64Array(count);

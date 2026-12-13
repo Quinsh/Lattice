@@ -483,6 +483,43 @@ it("protects a new capture even when a previous card still holds the pointer and
   }
 });
 
+it("moves a settled pin's isolated group without disturbing another group, in both motion modes and on reload", async t => {
+  const move = async reducedMotion => {
+    const texts = ["West orchard", "East gate",
+      ...Array.from({ length: 18 }, (_, i) => (i % 2 ? "East gate " : "West orchard ") + (i + 1))];
+    const { page, card } = await open(t, texts, [[-1200,0],[1200,0]], reducedMotion);
+    await page.waitForFunction(() => window.writes.at(-1)?.settledLayout);
+    const signature = await page.evaluate(() => window.writes.at(-1).settledLayout);
+    const geometry = () => page.locator(".glassnote").evaluateAll(cards => cards.map(el =>
+      el.style.transform.match(/-?[\d.]+/g).slice(0, 2).map(Number)));
+    const original = await geometry();
+    const { x, y } = await center(card(0));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 6, y, { steps: 3 });
+    if (reducedMotion === "no-preference") {
+      await page.waitForFunction(x => Number(document.querySelectorAll(".glassnote")[2]
+        .style.transform.match(/-?[\d.]+/)[0]) !== x, original[2][0]);
+      assert.deepEqual((await geometry()).filter((_, i) => i % 2), original.filter((_, i) => i % 2));
+    }
+    await page.mouse.up();
+    await page.waitForFunction(before => window.writes.at(-1)?.settledLayout &&
+      window.writes.at(-1).settledLayout !== before, signature);
+    const after = await geometry();
+    const dx = after[0][0] - original[0][0];
+    assert.ok(dx > 0);
+    for (const [i, [x, y]] of original.entries()) {
+      assert.ok(Math.abs(after[i][0] - x - (i % 2 ? 0 : dx)) < .001);
+      assert.equal(after[i][1], y);
+    }
+    await page.reload();
+    await card(0).waitFor();
+    assert.deepEqual(await geometry(), after);
+    return after;
+  };
+  assert.deepEqual(await move("no-preference"), await move("reduce"));
+});
+
 it("restores a pin's displaced followers after a live drag returns home and leaves Fit active", async t => {
   const { page, card } = await open(t,
     ["West orchard", "East gate", "[[West orchard]] pruning"], [[-580,0],[580,0]], "no-preference");
