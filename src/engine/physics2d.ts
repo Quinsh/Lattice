@@ -367,6 +367,153 @@ export function seedPosition(
   return { x: bestX, y: bestY };
 }
 
+/**
+ * Cold start or bulk import. Fill an expanding spiral sized to the mean
+ * card footprint. The old ring search tested every earlier card against
+ * up to 112 possible positions for every isolated note. Place compact
+ * connected groups around the same seed, then let actual forces refine it.
+ * A handful of missing cards among saved ones still use precise local seeds.
+ */
+export function seedCloud(
+  nodes: PhysicsCardNode[],
+  edges: readonly PhysicsEdge[],
+  spacing = 1,
+): void {
+  const unplaced = nodes.filter(n => !n.pinned && !n.hasSavedPosition);
+  if (!unplaced.length) return;
+  if (unplaced.length < 24 && unplaced.length < nodes.length) {
+    const placed = nodes.filter(n => n.pinned || n.hasSavedPosition);
+    for (const n of unplaced) {
+      seedPosition(n, placed, edges);
+      placed.push(n);
+    }
+    return;
+  }
+
+  const neighbors = new Map<string, string[]>();
+  const positioned = new Map<string, PhysicsCardNode>();
+  for (const n of nodes) {
+    if (n.pinned || n.hasSavedPosition) positioned.set(n.id, n);
+    neighbors.set(n.id, []);
+  }
+  for (const edge of edges) {
+    neighbors.get(edge.source)?.push(edge.target);
+    neighbors.get(edge.target)?.push(edge.source);
+  }
+  const w = unplaced.reduce((s, n) => s + n.width, 0) / unplaced.length + 54 * spacing;
+  const h = unplaced.reduce((s, n) => s + n.height, 0) / unplaced.length + 41 * spacing;
+  const angle = Math.PI * (3 - Math.sqrt(5));
+  let seeds = 0;
+  for (const n of unplaced) {
+    let x = 0, y = 0, count = 0;
+    for (const id of neighbors.get(n.id) ?? []) {
+      const neighbor = positioned.get(id);
+      if (!neighbor) continue;
+      x += neighbor.x;
+      y += neighbor.y;
+      count++;
+    }
+    const theta = seeds * angle;
+    const radius = Math.sqrt(seeds++ / Math.PI);
+    // Blend a local seed into the global spiral so duplicate text
+    // around one strong hub never starts as a single overloaded point.
+    const local = count ? .72 : 0;
+    n.x = (count ? local * x / count : 0) + (1 - local) * Math.cos(theta) * radius * w;
+    n.y = (count ? local * y / count : 0) + (1 - local) * Math.sin(theta) * radius * h;
+    n.savedX = n.x;
+    n.savedY = n.y;
+    positioned.set(n.id, n);
+  }
+}
+
+// A pair interacts only if the gap between its rectangles is smaller on
+// both axes than the relevant force range. Bucketing centers in cells at
+// least one maximum interaction distance wide limits visits to nine cells.
+// Rebuild for each pass: integration, projection and drag all move cards.
+function visitPairs(
+  nodes: PhysicsCardNode[],
+  canMove: boolean[],
+  padding: number,
+  visit: (i: number, j: number) => void,
+): void {
+  const nearby = (i: number, j: number) => {
+    if (!canMove[i] && !canMove[j]) return;
+    const a = nodes[i], b = nodes[j];
+    if (Math.abs(a.x - b.x) < (a.width + b.width) / 2 + padding &&
+        Math.abs(a.y - b.y) < (a.height + b.height) / 2 + padding) visit(i, j);
+  };
+  if (nodes.length <= 48) {
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) nearby(i, j);
+    }
+    return;
+  }
+
+  let w = 1, h = 1;
+  for (const n of nodes) {
+    w = Math.max(w, n.width + padding);
+    h = Math.max(h, n.height + padding);
+  }
+  const rows = new Map<number, Map<number, number>>();
+  const next = new Int32Array(nodes.length);
+  // Linked lists of indices avoid a separate array allocation per cell.
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const x = Math.floor(nodes[i].x / w), y = Math.floor(nodes[i].y / h);
+    for (let dy = -1; dy <= 1; dy++) {
+      const row = rows.get(y + dy);
+      if (!row) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let j = row.get(x + dx) ?? -1; j >= 0; j = next[j]) nearby(i, j);
+      }
+    }
+    let row = rows.get(y);
+    if (!row) rows.set(y, row = new Map());
+    next[i] = row.get(x) ?? -1;
+    row.set(x, i);
+  }
+}
+
+// When many cards compete for the same anchor, iterative projection can
+// leave a few touching even after many passes. Keep pins and already clear
+// cards fixed. For each remaining card, choose the shorter escape along
+// either axis from the union of intervals blocked by earlier cards.
+function separateRemaining(nodes: PhysicsCardNode[], canMove: boolean[], gap: number) {
+  const placed = nodes.filter((_, i) => !canMove[i]);
+  const horizontal: [number, number][] = [], vertical: [number, number][] = [];
+  function escape(intervals: [number, number][]): number {
+    intervals.sort(([a], [b]) => a - b);
+    let start = Infinity, end = -Infinity;
+    for (const [lo, hi] of intervals) {
+      if (lo > end) {
+        if (lo >= 0) break;
+        start = lo;
+      }
+      end = Math.max(end, hi);
+    }
+    return Math.abs(start) < end ? start : end;
+  }
+  for (let i = 0; i < nodes.length; i++) {
+    if (!canMove[i]) continue;
+    const n = nodes[i];
+    horizontal.length = vertical.length = 0;
+    let overlap = false;
+    for (const other of placed) {
+      const dx = other.x - n.x, dy = other.y - n.y;
+      const w = (other.width + n.width) / 2 + gap;
+      const h = (other.height + n.height) / 2 + gap;
+      if (Math.abs(dy) < h) horizontal.push([dx - w, dx + w]);
+      if (Math.abs(dx) < w) vertical.push([dy - h, dy + h]);
+      if (Math.abs(dx) < w && Math.abs(dy) < h) overlap = true;
+    }
+    if (overlap) {
+      const dx = escape(horizontal), dy = escape(vertical);
+      if (Math.abs(dx) < Math.abs(dy)) n.x += dx;
+      else n.y += dy;
+    }
+    placed.push(n);
+  }
+}
+
 type PinPull = { pin: PhysicsCardNode; score: number; cosine: number };
 
 // Select exactly one live pin per floating card. Position and nomination
@@ -395,7 +542,7 @@ function buildPinPulls(
     for (const note of nodes) {
       if (note.pinned) continue;
       // Lists are sorted by decreasing attraction. Visit all exact ties.
-      for (const match of candidates.get(note.id) ?? []) {
+      for (const match of candidates.get(note.id, pins) ?? []) {
         if (match.similarity < (pulls.get(note.id)?.score ?? 0)) break;
         consider(note.id, match.id, match.similarity, match.rawCosine);
       }
@@ -439,7 +586,8 @@ export class SpaceSimulation {
   private minTicks: number;
   private settleSpeed: number;
   private maxTicks: number;
-  private linkedPairs: Set<string>;
+  private linkedPairs: Set<number>;
+  private readonly indexById: Map<string, number>;
   private pinPulls: Map<string, PinPull>;
   private pins: PhysicsCardNode[];
   private peerScale = new Map<string, number>();
@@ -450,9 +598,13 @@ export class SpaceSimulation {
   private kingAutoPlace?: KingAutoPlaceConfig;
   private kingDistanceScale: number;
   private kingGap: number;
-  private kingLinkedPairs: Set<string>;
+  private kingLinkedPairs: Set<number>;
   private kingCenterX: number;
   private kingCenterY: number;
+  private finish?: {
+    start: number;
+    positions: { x: number; y: number; dx: number; dy: number }[];
+  };
 
   constructor(
     nodes: PhysicsCardNode[],
@@ -470,7 +622,12 @@ export class SpaceSimulation {
       (e) => e.source !== e.target && e.similarity > 0,
     );
     this.adaptiveSpeed = options.maxStep === undefined;
-    this.linkedPairs = new Set<string>();
+    this.indexById = new Map(this.nodes.map((node, i) => [node.id, i]));
+    this.linkedPairs = new Set<number>();
+    const pairKey = (a: string, b: string) => {
+      const i = this.indexById.get(a)!, j = this.indexById.get(b)!;
+      return Math.min(i, j) * this.nodes.length + Math.max(i, j);
+    };
     this.pinPulls = buildPinPulls(this.nodes, this.edges, options.pinCandidates);
     this.pins = this.nodes.filter(n => n.pinned);
     const pins = new Set(this.pins.map(n => n.id));
@@ -481,14 +638,14 @@ export class SpaceSimulation {
       if (pins.has(source) || pins.has(target)) continue;
       degrees.set(source, (degrees.get(source) ?? 0) + 1);
       degrees.set(target, (degrees.get(target) ?? 0) + 1);
-      this.linkedPairs.add(source < target ? source + "::" + target : target + "::" + source);
+      this.linkedPairs.add(pairKey(source, target));
     }
     for (const [id, { pin }] of this.pinPulls) {
       // Bound total peer attraction so a dense cluster cannot hold a note
       // against its preferred pin. Repulsion and collisions stay full strength.
       this.peerScale.set(id, 0.5 / Math.max(1, degrees.get(id) ?? 0));
       if (options.activeIds?.has(pin.id)) this.activeNeighbors.add(id);
-      this.linkedPairs.add(id < pin.id ? id + "::" + pin.id : pin.id + "::" + id);
+      this.linkedPairs.add(pairKey(id, pin.id));
     }
 
     let dxSum = 0;
@@ -509,18 +666,14 @@ export class SpaceSimulation {
       0.4,
       3.0,
     );
-    this.kingLinkedPairs = new Set<string>();
+    this.kingLinkedPairs = new Set<number>();
     let kxSum = 0;
     let kySum = 0;
     let kCount = 0;
     if (this.kingAutoPlace) {
       for (const e of this.kingAutoPlace.kingEdges) {
         if (e.source === e.target || e.similarity <= 0) continue;
-        const key =
-          e.source < e.target
-            ? `${e.source}::${e.target}`
-            : `${e.target}::${e.source}`;
-        this.kingLinkedPairs.add(key);
+        this.kingLinkedPairs.add(pairKey(e.source, e.target));
       }
       for (const n of this.nodes) {
         if (this.kingAutoPlace.kingIds.has(n.id)) {
@@ -673,6 +826,50 @@ export class SpaceSimulation {
     return canMove;
   }
 
+  // Simultaneous fixed pins may intentionally overlap. Never move either
+  // except during an explicit Auto place operation.
+  private project(canMove: boolean[], gap: number, strength: number): boolean {
+    let moved = false;
+    visitPairs(this.nodes, canMove, gap, (i, j) => {
+      const a = this.nodes[i], b = this.nodes[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const ox = (a.width + b.width) / 2 + gap - Math.abs(dx);
+      const oy = (a.height + b.height) / 2 + gap - Math.abs(dy);
+      if (ox <= 0 || oy <= 0) return;
+      const kingA = this.kingAutoPlace?.kingIds.has(a.id);
+      const kingB = this.kingAutoPlace?.kingIds.has(b.id);
+      const share = !canMove[i] ? 0 : !canMove[j] ? 1
+        : kingA !== kingB ? (kingA ? 0 : 1)
+        : a.isNew && !b.isNew ? .8 : b.isNew && !a.isNew ? .2 : .5;
+      const axis = ox <= oy ? "x" : "y";
+      const sign = Math.sign(axis === "x" ? dx : dy) || hashSign(a.id, b.id, axis);
+      const step = sign * (Math.min(ox, oy) + 1e-3) * strength;
+      a[axis] -= share * step;
+      b[axis] += (1 - share) * step;
+      moved = true;
+    });
+    return moved;
+  }
+
+  private maxOverlap(canMove: boolean[]): number {
+    let max = 0;
+    visitPairs(this.nodes, canMove, this.gap, (i, j) => {
+      const a = this.nodes[i], b = this.nodes[j];
+      max = Math.max(max, Math.min(
+        (a.width + b.width) / 2 + this.gap - Math.abs(a.x - b.x),
+        (a.height + b.height) / 2 + this.gap - Math.abs(a.y - b.y),
+      ));
+    });
+    return max;
+  }
+
+  private polish(canMove: boolean[], gap: number) {
+    for (let pass = 0; pass < 24; pass++) {
+      if (!this.project(canMove, gap, 1)) return;
+    }
+    separateRemaining(this.nodes, canMove, gap);
+  }
+
   step(dtScale = 1): boolean {
     if (this.settled) return true;
 
@@ -684,16 +881,27 @@ export class SpaceSimulation {
       return true;
     }
 
+    if (this.finish) {
+      this.ticks = Math.min(this.maxTicks, this.ticks + dt);
+      const t = (this.ticks - this.finish.start) / (this.maxTicks - this.finish.start);
+      const ease = t * t * (3 - 2 * t);
+      for (const [i, pos] of this.finish.positions.entries()) {
+        this.nodes[i].x = pos.x + ease * pos.dx;
+        this.nodes[i].y = pos.y + ease * pos.dy;
+      }
+      this.settled = t >= 1;
+      return this.settled;
+    }
+
     const canMove = this.computeMovableMask();
     const fx = new Float64Array(count);
     const fy = new Float64Array(count);
     const pinTravel = new Float64Array(count);
     const prevX = new Float64Array(count);
     const prevY = new Float64Array(count);
-    const indexById = new Map<string, number>();
+    const indexById = this.indexById;
 
     for (let i = 0; i < count; i++) {
-      indexById.set(this.nodes[i].id, i);
       prevX[i] = this.nodes[i].x;
       prevY[i] = this.nodes[i].y;
     }
@@ -776,128 +984,119 @@ export class SpaceSimulation {
 
     // 2. Separate unrelated neighbors by free space between card boundaries.
     // Wide cards need the same breathing room as narrow cards.
-    for (let i = 0; i < count; i++) {
-      const a = this.nodes[i];
+    const range = kings
+      ? Math.max(this.repulsionRange + this.gap, 220 * this.kingDistanceScale + this.kingGap)
+      : this.repulsionRange + this.gap;
+    visitPairs(this.nodes, canMove, range, (i, j) => {
+      const a = this.nodes[i], b = this.nodes[j];
       const kingA = kings?.kingIds.has(a.id);
-      for (let j = i + 1; j < count; j++) {
-        if (!canMove[i] && !canMove[j]) continue;
-        const b = this.nodes[j];
-        const kingB = kings?.kingIds.has(b.id);
-        const kingPair = kingA && kingB;
-        const range = kingPair ? 220 * this.kingDistanceScale : this.repulsionRange;
-        const gap = kingPair ? this.kingGap : this.gap;
-        // Reject distant pairs before building keys or normalizing vectors.
-        if (
-          Math.abs(a.x - b.x) >= (a.width + b.width) / 2 + gap + range ||
-          Math.abs(a.y - b.y) >= (a.height + b.height) / 2 + gap + range
-        ) continue;
-        const key = a.id < b.id ? `${a.id}::${b.id}` : `${b.id}::${a.id}`;
-        if ((kingPair ? this.kingLinkedPairs : this.linkedPairs).has(key)) continue;
-        const { d, ux, uy } = unitVector(a.x, a.y, b.x, b.y, a.id, b.id);
-        const allowance = directionalAllowance(a, b, ux, uy, gap);
-        const clearance = Math.max(0, d - allowance);
-        if (clearance >= range) continue;
-        const strength = kingPair
-          ? (this.mode === "space" ? 0.24 : 12)
-          : this.repulsionStrength;
-        const force = strength * (1 - clearance / range) ** 2;
-        // During Auto place, floating cards yield to kings.
-        const pushA = kingPair || !kingB ? force : 2 * force;
-        const pushB = kingPair || !kingA ? force : 2 * force;
-        if (kingPair || !kingA) {
-          fx[i] -= pushA * ux;
-          fy[i] -= pushA * uy;
-        }
-        if (kingPair || !kingB) {
-          fx[j] += pushB * ux;
-          fy[j] += pushB * uy;
-        }
+      const kingB = kings?.kingIds.has(b.id);
+      const kingPair = kingA && kingB;
+      const range = kingPair ? 220 * this.kingDistanceScale : this.repulsionRange;
+      const gap = kingPair ? this.kingGap : this.gap;
+      if (kings && (
+        Math.abs(a.x - b.x) >= (a.width + b.width) / 2 + gap + range ||
+        Math.abs(a.y - b.y) >= (a.height + b.height) / 2 + gap + range
+      )) return;
+      const key = i * count + j;
+      if ((kingPair ? this.kingLinkedPairs : this.linkedPairs).has(key)) return;
+      const { d, ux, uy } = unitVector(a.x, a.y, b.x, b.y, a.id, b.id);
+      const allowance = directionalAllowance(a, b, ux, uy, gap);
+      const clearance = Math.max(0, d - allowance);
+      if (clearance >= range) return;
+      const strength = kingPair
+        ? (this.mode === "space" ? 0.24 : 12)
+        : this.repulsionStrength;
+      const force = strength * (1 - clearance / range) ** 2;
+      // During Auto place, floating cards yield to kings.
+      const pushA = kingPair || !kingB ? force : 2 * force;
+      const pushB = kingPair || !kingA ? force : 2 * force;
+      if (kingPair || !kingA) {
+        fx[i] -= pushA * ux;
+        fy[i] -= pushA * uy;
       }
-    }
+      if (kingPair || !kingB) {
+        fx[j] += pushB * ux;
+        fy[j] += pushB * uy;
+      }
+    });
 
     // 2b. Soft overlap cushion in space mode (smooth velocity push instead of snaps).
     if (this.mode === "space") {
-      for (let i = 0; i < count; i++) {
-        const ni = this.nodes[i];
+      visitPairs(this.nodes, canMove, Math.max(this.gap, this.kingGap), (i, j) => {
+        const ni = this.nodes[i], nj = this.nodes[j];
         const kingI = Boolean(this.kingAutoPlace?.kingIds.has(ni.id));
-        for (let j = i + 1; j < count; j++) {
-          if (!canMove[i] && !canMove[j]) continue;
-          const nj = this.nodes[j];
-          const kingJ = Boolean(this.kingAutoPlace?.kingIds.has(nj.id));
-          const dx = nj.x - ni.x;
-          const dy = nj.y - ni.y;
-          const pairGap = this.kingAutoPlace && kingI && kingJ ? this.kingGap : this.gap;
-          const needX = (ni.width + nj.width) / 2 + pairGap;
-          const needY = (ni.height + nj.height) / 2 + pairGap;
-          const ox = needX - Math.abs(dx);
-          const oy = needY - Math.abs(dy);
-          if (ox <= 0 || oy <= 0) continue;
-
-          let ax = 0;
-          let ay = 0;
-          if (ox <= oy) {
-            ax = dx === 0 ? hashSign(ni.id, nj.id, "x") : dx > 0 ? 1 : -1;
-          } else {
-            ay = dy === 0 ? hashSign(ni.id, nj.id, "y") : dy > 0 ? 1 : -1;
-          }
-          const { ux, uy } = unitVector(ni.x, ni.y, nj.x, nj.y, ni.id, nj.id);
-          const bxRaw = 0.65 * ax + 0.35 * ux;
-          const byRaw = 0.65 * ay + 0.35 * uy;
-          const bLen = Math.hypot(bxRaw, byRaw) || 1;
-          const bx = bxRaw / bLen;
-          const by = byRaw / bLen;
-
-          let wi: number;
-          let wj: number;
-          if (this.kingAutoPlace) {
-            if (kingI && kingJ) {
-              wi = 0.5;
-              wj = 0.5;
-            } else if (kingI && !kingJ) {
-              wi = 0;
-              wj = 1;
-            } else if (!kingI && kingJ) {
-              wi = 1;
-              wj = 0;
-            } else if (!canMove[i]) {
-              wi = 0;
-              wj = 1;
-            } else if (!canMove[j]) {
-              wi = 1;
-              wj = 0;
-            } else {
-              wi = 0.5;
-              wj = 0.5;
-            }
+        const kingJ = Boolean(this.kingAutoPlace?.kingIds.has(nj.id));
+        const dx = nj.x - ni.x;
+        const dy = nj.y - ni.y;
+        const pairGap = this.kingAutoPlace && kingI && kingJ ? this.kingGap : this.gap;
+        const needX = (ni.width + nj.width) / 2 + pairGap;
+        const needY = (ni.height + nj.height) / 2 + pairGap;
+        const ox = needX - Math.abs(dx);
+        const oy = needY - Math.abs(dy);
+        if (ox <= 0 || oy <= 0) return;
+        let ax = 0;
+        let ay = 0;
+        if (ox <= oy) {
+          ax = dx === 0 ? hashSign(ni.id, nj.id, "x") : dx > 0 ? 1 : -1;
+        } else {
+          ay = dy === 0 ? hashSign(ni.id, nj.id, "y") : dy > 0 ? 1 : -1;
+        }
+        const { ux, uy } = unitVector(ni.x, ni.y, nj.x, nj.y, ni.id, nj.id);
+        const bxRaw = 0.65 * ax + 0.35 * ux;
+        const byRaw = 0.65 * ay + 0.35 * uy;
+        const bLen = Math.hypot(bxRaw, byRaw) || 1;
+        const bx = bxRaw / bLen;
+        const by = byRaw / bLen;
+        let wi: number;
+        let wj: number;
+        if (this.kingAutoPlace) {
+          if (kingI && kingJ) {
+            wi = 0.5;
+            wj = 0.5;
+          } else if (kingI && !kingJ) {
+            wi = 0;
+            wj = 1;
+          } else if (!kingI && kingJ) {
+            wi = 1;
+            wj = 0;
           } else if (!canMove[i]) {
             wi = 0;
             wj = 1;
           } else if (!canMove[j]) {
             wi = 1;
             wj = 0;
-          } else if (ni.isNew && !nj.isNew) {
-            wi = 0.75;
-            wj = 0.25;
-          } else if (nj.isNew && !ni.isNew) {
-            wi = 0.25;
-            wj = 0.75;
           } else {
             wi = 0.5;
             wj = 0.5;
           }
-
-          // Several notes can share a preferred position. Give them a
-          // firmer cushion near pins while preserving gentle free drift.
-          const crowded = this.pinPulls.has(ni.id) || this.pinPulls.has(nj.id);
-          const stiffness = kingI && kingJ ? 0.0048
-            : this.overlapStiffness * (crowded ? 6 : 1);
-          const pushMag = stiffness * Math.min(ox, oy);
-          fx[i] -= bx * pushMag * (wi * 2);
-          fy[i] -= by * pushMag * (wi * 2);
-          fx[j] += bx * pushMag * (wj * 2);
-          fy[j] += by * pushMag * (wj * 2);
+        } else if (!canMove[i]) {
+          wi = 0;
+          wj = 1;
+        } else if (!canMove[j]) {
+          wi = 1;
+          wj = 0;
+        } else if (ni.isNew && !nj.isNew) {
+          wi = 0.75;
+          wj = 0.25;
+        } else if (nj.isNew && !ni.isNew) {
+          wi = 0.25;
+          wj = 0.75;
+        } else {
+          wi = 0.5;
+          wj = 0.5;
         }
-      }
+        // Several notes can share a preferred position. Give them a
+        // firmer cushion near pins while preserving gentle free drift.
+        const crowded = this.pinPulls.has(ni.id) || this.pinPulls.has(nj.id);
+        const stiffness = kingI && kingJ ? 0.0048
+          : this.overlapStiffness * (crowded ? 6 : 1);
+        const pushMag = stiffness * Math.min(ox, oy);
+        fx[i] -= bx * pushMag * (wi * 2);
+        fy[i] -= by * pushMag * (wi * 2);
+        fx[j] += bx * pushMag * (wj * 2);
+        fy[j] += by * pushMag * (wj * 2);
+      });
     }
 
     // 3. Remembered anchor force (or bounded equilibrium framing for Kings).
@@ -973,59 +1172,8 @@ export class SpaceSimulation {
 
     // 6. Iterative AABB rectangle collision resolution (instant mode only).
     if (this.mode === "instant") {
-      for (let pass = 0; pass < 2; pass++) {
-        for (let i = 0; i < count; i++) {
-          const ni = this.nodes[i];
-          for (let j = i + 1; j < count; j++) {
-            if (!canMove[i] && !canMove[j]) continue;
-            const nj = this.nodes[j];
-            const dx = nj.x - ni.x;
-            const dy = nj.y - ni.y;
-            const needX = (ni.width + nj.width) / 2 + this.gap;
-            const needY = (ni.height + nj.height) / 2 + this.gap;
-            const ox = needX - Math.abs(dx);
-            const oy = needY - Math.abs(dy);
-            if (ox <= 0 || oy <= 0) continue;
-
-            let wi: number;
-            let wj: number;
-            const kingI = Boolean(this.kingAutoPlace?.kingIds.has(ni.id));
-            const kingJ = Boolean(this.kingAutoPlace?.kingIds.has(nj.id));
-            if (this.kingAutoPlace && kingI !== kingJ) {
-              wi = kingI ? 0 : 1;
-              wj = kingJ ? 0 : 1;
-            } else if (!canMove[i]) {
-              wi = 0;
-              wj = 1;
-            } else if (!canMove[j]) {
-              wi = 1;
-              wj = 0;
-            } else if (ni.isNew && !nj.isNew) {
-              wi = 0.8;
-              wj = 0.2;
-            } else if (nj.isNew && !ni.isNew) {
-              wi = 0.2;
-              wj = 0.8;
-            } else {
-              wi = 0.5;
-              wj = 0.5;
-            }
-
-            if (ox <= oy) {
-              const sign =
-                dx === 0 ? hashSign(ni.id, nj.id, "x") : dx > 0 ? 1 : -1;
-              const step = sign * ox * this.collisionStrength;
-              ni.x -= step * wi;
-              nj.x += step * wj;
-            } else {
-              const sign =
-                dy === 0 ? hashSign(ni.id, nj.id, "y") : dy > 0 ? 1 : -1;
-              const step = sign * oy * this.collisionStrength;
-              ni.y -= step * wi;
-              nj.y += step * wj;
-            }
-          }
-        }
+      if (this.project(canMove, this.gap, this.collisionStrength)) {
+        this.project(canMove, this.gap, this.collisionStrength);
       }
     }
 
@@ -1039,73 +1187,39 @@ export class SpaceSimulation {
       maxSpeed = Math.max(maxSpeed, vSpeed, stepDist);
     }
 
-    let maxOverlap = 0;
-    for (let i = 0; i < count; i++) {
-      const ni = this.nodes[i];
-      for (let j = i + 1; j < count; j++) {
-        if (!canMove[i] && !canMove[j]) continue;
-        const nj = this.nodes[j];
-        const { ox, oy } = rectOverlapMetrics(
-          ni.x,
-          ni.y,
-          ni.width,
-          ni.height,
-          nj.x,
-          nj.y,
-          nj.width,
-          nj.height,
-          this.gap,
-        );
-        if (ox > 0 && oy > 0) {
-          maxOverlap = Math.max(maxOverlap, Math.min(ox, oy));
-        }
-      }
-    }
-
     this.ticks += dt;
+    // Large clouds converging on one pin may still overlap near the tick
+    // budget. Reserve the final second to glide to a clear arrangement
+    // instead of teleporting displaced cards on the final frame.
+    const tail = this.maxTicks - Math.min(90, this.maxTicks * .25);
+    if (this.mode === "space" && this.ticks < this.maxTicks &&
+        this.ticks >= tail && this.ticks - dt < tail && this.maxOverlap(canMove) > this.gap) {
+      const positions = this.nodes.map(({ x, y }) => ({ x, y, dx: 0, dy: 0 }));
+      this.polish(canMove, 2);
+      for (const [i, pos] of positions.entries()) {
+        const node = this.nodes[i];
+        pos.dx = node.x - pos.x;
+        pos.dy = node.y - pos.y;
+        node.x = pos.x;
+        node.y = pos.y;
+        node.vx = node.vy = 0;
+      }
+      this.finish = { start: this.ticks, positions };
+      return false;
+    }
+    if (this.ticks < this.maxTicks &&
+        (this.ticks < this.minTicks || maxSpeed >= this.settleSpeed)) return false;
+    const maxOverlap = this.maxOverlap(canMove);
     // The soft cushion can compress slightly at equilibrium. A stationary
     // group with space between the actual card boundaries is safe to stop.
     const overlapCeiling = this.mode === "instant" ? 0.1
       : this.pinPulls.size && !this.kingAutoPlace ? this.gap * 0.5 : 0.35;
-    if (
-      (this.ticks >= this.minTicks &&
-        maxSpeed < this.settleSpeed &&
-        maxOverlap < overlapCeiling) ||
-      this.ticks >= this.maxTicks
-    ) {
-      if (this.mode === "instant" && maxOverlap > 0.001) {
-        // Ensure zero residual AABB overlap when instant settlement finishes.
-        const fixedMask = canMove.map((m) => !m);
-        for (let pass = 0; pass < 24; pass++) {
-          let moved = false;
-          for (let i = 0; i < count; i++) {
-            const ni = this.nodes[i];
-            for (let j = i + 1; j < count; j++) {
-              if (fixedMask[i] && fixedMask[j]) continue;
-              const nj = this.nodes[j];
-              const dx = nj.x - ni.x;
-              const dy = nj.y - ni.y;
-              const ox = (ni.width + nj.width) / 2 + this.gap - Math.abs(dx);
-              const oy = (ni.height + nj.height) / 2 + this.gap - Math.abs(dy);
-              if (ox <= 0 || oy <= 0) continue;
-              const wi = fixedMask[i] ? 0 : fixedMask[j] ? 1 : 0.5;
-              const wj = fixedMask[j] ? 0 : fixedMask[i] ? 1 : 0.5;
-              if (ox <= oy) {
-                const sign = dx === 0 ? hashSign(ni.id, nj.id, "x") : dx > 0 ? 1 : -1;
-                const sep = ox + 1e-3;
-                ni.x -= sign * sep * wi;
-                nj.x += sign * sep * wj;
-              } else {
-                const sign = dy === 0 ? hashSign(ni.id, nj.id, "y") : dy > 0 ? 1 : -1;
-                const sep = oy + 1e-3;
-                ni.y -= sign * sep * wi;
-                nj.y += sign * sep * wj;
-              }
-              moved = true;
-            }
-          }
-          if (!moved) break;
-        }
+    if (maxOverlap < overlapCeiling || this.ticks >= this.maxTicks) {
+      // Animated motion can stop with a compressed cushion. Repair only
+      // visible collisions there, keeping the last frame close to the last tick.
+      const gap = this.mode === "instant" ? this.gap : 2;
+      if (maxOverlap > this.gap - gap + .001) {
+        this.polish(canMove, gap);
       }
       this.settled = true;
     }
@@ -1132,6 +1246,10 @@ export function settleSpace2D(
 ): PhysicsCardNode[] {
   const gap = options.gap ?? DEFAULT_GAP;
   const working = nodes.map((n) => ({ ...n }));
+  if (working.filter(n => !n.pinned && !n.hasSavedPosition).length >= 24) {
+    seedCloud(working, edges, options.nodeDistanceScale);
+    return new SpaceSimulation(working, [...edges], options).settleAll();
+  }
   const placed: PhysicsCardNode[] = [];
 
   for (const n of working) {
