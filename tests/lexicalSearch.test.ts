@@ -83,3 +83,16 @@ it("never treats a neighboring identifier as an unfinished title or a complete c
     assert.equal(missingIdentifier(key, doc("a",text)),false,text);
   }
 });
+
+it("checks the numeric part of a mixed-script code while allowing ordinary CJK particles", () => {
+  for (const [key, longer, valid] of [
+    ["課題-12","課題-123 workshop","明天交課題-12的草稿"],
+    ["수업-12","수업-123 workshop","수업-12를 신청하세요"],
+    ["LAB-12","LAB-123","參加LAB-12的會議"],
+  ]) {
+    const wrong = doc("a",longer), actual = doc("b",valid);
+    assert.equal(missingIdentifier(key,wrong),true,key);
+    assert.equal(missingIdentifier(key,actual),false,key);
+    assert.equal(rankByRelevance(key, [wrong,actual], n => n === actual ? 0 : 1)[0].note.id, "b",key);
+  }
+});

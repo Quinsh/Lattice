@@ -61,17 +61,19 @@ function codeLike(key: string) {
 function hasPhrase(body: string, query: string, code: boolean) {
   let index = body.indexOf(query);
   if (index < 0) return false;
-  if (CJK.test(query)) return true;
-  const word = /[\p{L}\p{N}]/u;
+  if (!code && CJK.test(query)) return true;
+  // Surrounding prose may touch an ID directly in Chinese and Korean.
+  // The numeric part must still match, e.g. 課題-12 versus 課題-123.
+  const word = (ch: string) => /[\p{L}\p{N}]/u.test(ch) && (!code || !CJK.test(ch));
   while (index >= 0) {
-    const start = index === 0 || !word.test(query[0]) || !word.test(body[index - 1]);
+    const start = index === 0 || !word(query[0]) || !word(body[index - 1]);
     const end = index + query.length;
-    if (start && (end === body.length || !word.test(query.at(-1)!) || !word.test(body[end]))) {
+    if (start && (end === body.length || !word(query.at(-1)!) || !word(body[end]))) {
       // A separator inside a longer code is part of the token. Punctuation
       // followed by a space or end of text can still end a sentence.
       const joined = code && (
-        (index >= 2 && /[-_.]/.test(body[index - 1]) && word.test(body[index - 2])) ||
-        (end + 1 < body.length && /[-_.]/.test(body[end]) && word.test(body[end + 1]))
+        (index >= 2 && /[-_.]/.test(body[index - 1]) && word(body[index - 2])) ||
+        (end + 1 < body.length && /[-_.]/.test(body[end]) && word(body[end + 1]))
       );
       if (!joined) return true;
     }

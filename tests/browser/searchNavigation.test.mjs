@@ -334,17 +334,19 @@ it("labels guesses for a missing identifier and keeps queued Return from opening
 
 it("does not open the only similarly numbered title for a shorter missing ID", async t => {
   const {page, box, key, card, reader, hold, waiting, release} = await open(t, [
-    "XS-4187319 receipt", "Unrelated lunch plans",
+    "XS-4187319 receipt", "Unrelated lunch plans", "課題-123 workshop", "수업-123 workshop",
   ]);
-  await hold();
   await key("Meta+k");
-  await box.fill("XS-418731");
-  await key("Enter");
-  await waiting();
-  await release();
-  await page.getByText("No exact match", {exact:true}).waitFor();
-  assert.equal(await reader.count(),0);
-  assert.equal(await card.count(),0);
+  for (const query of ["XS-418731", "課題-12", "수업-12"]) {
+    await hold();
+    await box.fill(query);
+    await key("Enter");
+    await waiting();
+    await release();
+    await page.getByText("No exact match", {exact:true}).waitFor();
+    assert.equal(await reader.count(),0);
+    assert.equal(await card.count(),0);
+  }
   await box.fill("XS-4187319");
   await key("Enter");
   await reader.waitFor();
