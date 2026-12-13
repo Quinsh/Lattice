@@ -48,6 +48,24 @@ export function zoomAt(camera: Camera, dx: number, dy: number, delta: number, fi
   return { x: camera.x + dx * shift, y: camera.y - dy * shift, zoom };
 }
 
+// Hold the focused card's screen position until a growing edge would slip
+// under the header or capture bar. Center an oversized card on that axis.
+export function zoomAtCard(
+  camera: Camera, pos: Point, card: Size, size: Size, delta: number, fit: number,
+): Camera {
+  const { zoom } = zoomAt(camera, 0, 0, delta, fit);
+  const offset = (distance: number, room: number) => {
+    const bound = Math.max(0, room);
+    const pixels = distance * camera.zoom * fullScale;
+    return Math.max(-bound, Math.min(bound, pixels)) / (zoom * fullScale);
+  };
+  return {
+    x: pos.x + offset(camera.x - pos.x, (size.w - card.w * zoom) / 2 - 12),
+    y: pos.y + offset(camera.y - pos.y, (size.h - card.h * zoom) / 2 - 76),
+    zoom,
+  };
+}
+
 // Store a manual camera only when there is a card to return to. A deleted
 // anchor, a changed layout or a smaller window must never reopen on blank sky.
 function inView(camera: Camera, pos: Point, size: Size) {

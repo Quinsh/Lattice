@@ -22,7 +22,7 @@ import {
   type PhysicsCardNode,
 } from "./engine/physics2d";
 import { cardBounds, cardSize, estimateCardDimensions } from "./cards";
-import { adjacentCard, cameraBetween, frameNote, fullScale, zoomAt, type Camera, type Size } from "./camera";
+import { adjacentCard, cameraBetween, frameNote, fullScale, zoomAt, zoomAtCard, type Camera, type Size } from "./camera";
 import { useSpaceCamera } from "./useSpaceCamera";
 import { cardPreview } from "./cardPreview";
 import {
@@ -220,6 +220,7 @@ export default function SpaceMap(p: MapProps) {
   const pan = useRef<{ x: number; y: number; camera: Camera } | null>(null);
   const [hover, setHover] = useState("");
   const [draggingId, setDraggingId] = useState("");
+  const [releasedGraph, setReleasedGraph] = useState(0);
   const [settlingIds, setSettlingIds] = useState<Set<string>>(() => new Set());
   const [activeKingEdges, setActiveKingEdges] = useState<SemanticEdge[]>([]);
   const cardList = useRef<HTMLDivElement>(null);
@@ -327,6 +328,7 @@ export default function SpaceMap(p: MapProps) {
     lastY: number;
     sim: SpaceSimulation | null;
     snapshot?: Map<string, PlanePos>;
+    graphDeferred?: boolean;
     lastFrameTime: number;
     simFrame: number;
   } | null>(null);
@@ -335,9 +337,16 @@ export default function SpaceMap(p: MapProps) {
     zoom(direction) {
       if (dragRef.current || pan.current || !p.notes.length) return;
       const current = cameraRef.current;
-      setManual(prev => zoomAt(prev ?? current, 0, 0, -100 * direction, fitted.zoom));
+      const focus = document.activeElement;
+      const card = focus instanceof HTMLButtonElement && focus.parentElement === cardList.current &&
+        focus.matches(":focus-visible") ? focus : undefined;
+      const pos = card && livePositionsRef.current.get(card.dataset.noteId!);
+      const bounds = card && { w: card.offsetWidth, h: card.offsetHeight };
+      setManual(prev => pos && bounds
+        ? zoomAtCard(prev ?? current, pos, bounds, size, -100 * direction, fitted.zoom)
+        : zoomAt(prev ?? current, 0, 0, -100 * direction, fitted.zoom));
     },
-  }), [fitted.zoom, p.notes.length, setManual]);
+  }), [fitted.zoom, p.notes.length, setManual, size]);
 
   const edges = p.edges;
 
@@ -370,12 +379,17 @@ export default function SpaceMap(p: MapProps) {
     p.onAutoPlaceCancelled();
   }
 
-  function cancelDrag(pointerId?: number) {
-    const drag = dragRef.current;
-    if (!drag || (pointerId !== undefined && drag.pointerId !== pointerId)) return;
+  function endDrag(drag: NonNullable<typeof dragRef.current>) {
     dragRef.current = null;
     cancelAnimationFrame(drag.simFrame);
     setDraggingId("");
+    if (drag.graphDeferred) setReleasedGraph(v => v + 1);
+  }
+
+  function cancelDrag(pointerId?: number) {
+    const drag = dragRef.current;
+    if (!drag || (pointerId !== undefined && drag.pointerId !== pointerId)) return;
+    endDrag(drag);
     if (drag.snapshot) {
       suppressClickIdRef.current = drag.id;
       restorePositions(drag.snapshot);
@@ -441,6 +455,13 @@ export default function SpaceMap(p: MapProps) {
   // Filtering affects drawing and fit only. Keep every active card in the
   // simulation, including hidden pins and the space occupied by hidden cards.
   useLayoutEffect(() => {
+    // A worker can finish between pointerdown and the first move, or while
+    // the drag owns the frame loop. Reconcile the newest graph on release.
+    const drag = dragRef.current;
+    if (drag && !p.layoutReadOnly && p.notes.some(n => n.id === drag.id)) {
+      drag.graphDeferred = true;
+      return;
+    }
     const dims = measureCards(p.notes, cardList.current);
     const prevGraph = previousGraph.current;
     if (prevGraph?.allNotes === p.allNotes && p.allNotes.length && prevGraph.edges === edges &&
@@ -453,9 +474,12 @@ export default function SpaceMap(p: MapProps) {
       if (dragRef.current && !p.notes.some(n => n.id === dragRef.current?.id)) cancelDrag();
       return;
     }
-    const { winners, changedFollowers: changed } = resolvePinGravity(
-      p.allNotes, edges, p.pinCandidates, prevGraph?.allNotes.length ? prevGraph.winners : undefined,
-    );
+    const provisional = p.allNotes.some(n => n.embeddingPending);
+    const { winners, changedFollowers: changed } = provisional && prevGraph
+      ? { winners: prevGraph.winners, changedFollowers: new Set<string>() }
+      : resolvePinGravity(
+          p.allNotes, edges, p.pinCandidates, prevGraph?.allNotes.length ? prevGraph.winners : undefined,
+        );
     previousGraph.current = {
       allNotes: p.allNotes, edges, pinCandidates: p.pinCandidates, layoutReadOnly: p.layoutReadOnly, winners,
     };
@@ -517,7 +541,7 @@ export default function SpaceMap(p: MapProps) {
         : !prev ? !pos || pinned
         : prev.text !== text || prev.pinned !== pinned ||
           (pinned && (prev.x !== x || prev.y !== y));
-      if (needsLayout) {
+      if (needsLayout || n.embeddingPending) {
         changed.add(n.id);
         if (pinned || justReleased) pinsChanged = true;
       }
@@ -578,6 +602,16 @@ export default function SpaceMap(p: MapProps) {
     // Physical pin changes wake every floating note. Other edits wake the
     // edited cards, reassigned followers and their local neighborhoods.
     const activeIds = !initial && !pinsChanged && changed.size ? changed : undefined;
+    if (provisional) {
+      // Place new cards without moving settled ones or applying outdated
+      // forces. Carry all affected IDs forward to the matching graph.
+      pendingMotion.current = activeIds ?? "all";
+      const staged = incoming.length
+        ? resolvePairwiseCollisions(physicsNodes.map(n => n.hasSavedPosition ? { ...n, pinned: true } : n))
+        : physicsNodes;
+      commitPositions(staged, false);
+      return;
+    }
     const instant = initial || reducedMotion() || (!changed.size && !pinsChanged);
     const distance = p.nodeDistance ?? 1;
     const sim = new SpaceSimulation(physicsNodes, edges, {
@@ -597,7 +631,7 @@ export default function SpaceMap(p: MapProps) {
     setSettlingIds(new Set(activeIds ?? changed));
     commitPositions(sim.nodes, false);
     animateFloating(sim);
-  }, [p.notes, p.allNotes, edges, p.pinCandidates, p.emptySpace, p.layoutReadOnly]);
+  }, [p.notes, p.allNotes, edges, p.pinCandidates, p.emptySpace, p.layoutReadOnly, releasedGraph]);
 
   useLayoutEffect(() => {
     const req = p.autoPlaceRequest;
@@ -1004,9 +1038,7 @@ export default function SpaceMap(p: MapProps) {
                   const drag = dragRef.current;
                   if (!drag || drag.id !== n.id || drag.pointerId !== e.pointerId)
                     return;
-                  cancelAnimationFrame(drag.simFrame);
-                  dragRef.current = null;
-                  setDraggingId("");
+                  endDrag(drag);
                   if (e.currentTarget.hasPointerCapture(e.pointerId)) {
                     e.currentTarget.releasePointerCapture(e.pointerId);
                   }

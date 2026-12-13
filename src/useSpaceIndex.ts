@@ -153,23 +153,39 @@ export function useSpaceIndex(session: SpaceSession) {
     };
   }, [ready, notes, revision, session, dir, engine, scheduleCache]);
 
-  // An empty Space has no existing geometry to hydrate from the cache.
-  // Put its first captures on the canvas immediately, even on a cold worker.
-  // Settlement stays provisional until the index matches the saved snapshot.
-  const captures = result?.notes.length === 0 && notes.length ? notes : undefined;
+  // Let the first graph hydrate a saved Space. Once open, never make a save
+  // wait on inference to change the cards, task filters or active membership.
+  const pending = result && result.notes !== notes ? notes : undefined;
   const source = result?.graph ?? emptyGraph;
   const graph = useMemo(() => {
+    let { nodes, edges } = source;
+    if (pending) {
+      const indexed = new Map(nodes.map(n => [n.id, n]));
+      const current = new Set<string>();
+      nodes = pending.map(note => {
+        const prior = indexed.get(note.id);
+        if (prior && prior.markdown === note.markdown) {
+          current.add(note.id);
+          return prior;
+        }
+        return {
+          ...note, position: prior?.position, clusterId: prior?.clusterId,
+          captureOrder: layout.notes[note.id]?.captureOrder, embeddingPending: true,
+        };
+      });
+      edges = edges.filter(e => current.has(e.source) && current.has(e.target));
+    }
     // An earlier index job may finish after a drag or unpin. Read final pin
     // state from the authored layout, never from an asynchronous result.
     return {
-      ...source,
-      nodes: (captures ?? source.nodes).filter(note => !layout.notes[note.id]?.archivedAt).map(note => {
+      ...source, edges,
+      nodes: nodes.map(note => {
         const rec = layout.notes[note.id];
         if (rec?.pinned) return { ...note, pinned: true, position: { x: rec.x!, y: rec.y! } };
         return note.pinned ? { ...note, pinned: false } : note;
       }),
     };
-  }, [source, layout, captures]);
+  }, [source, layout, pending]);
 
   const settled = useCallback((positions: Record<string, Point>) => {
     if (suspended.current || error || result?.notes !== session.snapshot().active) return;

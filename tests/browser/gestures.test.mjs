@@ -1,0 +1,209 @@
+import assert from "node:assert/strict";
+import { after, before, it } from "node:test";
+import { chromium } from "playwright";
+import { preview } from "vite";
+
+let browser, server, origin;
+before(async () => {
+  server = await preview({configFile:false, logLevel:"error", preview:{host:"127.0.0.1", port:0}});
+  origin = new URL(server.resolvedUrls.local[0]).origin;
+  browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+});
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+const id = i => "2026-12-01@" + i;
+
+// Deliver worker replies on demand. East/West have orthogonal vectors, so a
+// completed edit must actually move its follower to the opposite pin.
+function controlledWorker() {
+  window.waiting = [];
+  window.resume = () => {
+    window.hold = false;
+    for (const complete of window.waiting.splice(0)) complete();
+  };
+  window.Worker = class {
+    postMessage({type, id, modelId, texts}) {
+      if (type === "init") return this.onmessage({data:{type:"ready", modelId}});
+      const vectors = texts.map(text => {
+        const vector = Array(384).fill(0);
+        vector[/east/i.test(text) ? 1 : 0] = 1;
+        return vector;
+      });
+      const complete = () => this.onmessage({data:{type:"result", id, vectors}});
+      if (window.hold) window.waiting.push(complete);
+      else complete();
+    }
+    terminate() {}
+  };
+  const put = IDBObjectStore.prototype.put;
+  window.writes = [];
+  IDBObjectStore.prototype.put = function(...args) {
+    if (this.name === "semantic-cache") window.writes.push(JSON.parse(args[0]));
+    return put.apply(this, args);
+  };
+}
+
+async function open(t, texts, pins = [], reducedMotion = "reduce") {
+  const files = Object.fromEntries(texts.map((text, i) => [id(i), text]));
+  const notes = Object.fromEntries(texts.map((_, i) => [id(i), {
+    id:id(i), date:"2026-12-01", captureOrder:i+1, createdAt:1, updatedAt:1,
+    pinned:!!pins[i], ...(pins[i] && {x:pins[i][0], y:pins[i][1]}),
+  }]));
+  const page = await browser.newPage({
+    viewport:{width:850, height:560}, reducedMotion, serviceWorkers:"block",
+    storageState:{cookies:[], origins:[{origin, localStorage:[
+      {name:"lattice-days", value:JSON.stringify(files)},
+      {name:"lattice-layout:", value:JSON.stringify({version:1, nextCaptureOrder:texts.length+1, notes})},
+      {name:"lattice-stars", value:"false"},
+    ]}]},
+  });
+  const errors = [];
+  page.setDefaultTimeout(5000);
+  page.on("pageerror", error => errors.push(error.message));
+  await page.context().route("**/*", route => {
+    if (new URL(route.request().url()).origin === origin) return route.continue();
+    errors.push("Nonlocal request");
+    return route.abort();
+  });
+  t.after(async () => {
+    await page.context().close();
+    assert.deepEqual(errors, []);
+  });
+  await page.addInitScript(controlledWorker);
+  await page.goto(origin);
+  const card = i => page.locator('[data-note-id="' + id(i) + '"]');
+  const key = k => page.keyboard.press(k);
+  const button = name => page.getByRole("button", {name, exact:true});
+  await page.locator(".capture:enabled").waitFor();
+  if (texts.length) await card(0).waitFor();
+  const save = async text => {
+    await page.locator("textarea").fill(text);
+    await key("Shift+Enter");
+    await page.locator("textarea").waitFor({state:"hidden"});
+  };
+  const resume = async () => {
+    await page.evaluate(() => window.resume());
+    await page.locator(".savefeedback").waitFor({state:"hidden"});
+  };
+  return {page, key, button, card, save, resume};
+}
+
+const position = card => card.evaluate(el => el.style.transform);
+const center = async card => {
+  const { x, y, width, height } = await card.boundingBox();
+  return {x:x + width / 2, y:y + height / 2};
+};
+
+it("shows successive saved edits, task filters and captures without writing provisional geometry", async t => {
+  const {page, card, key, button, save, resume} = await open(t,
+    ["West", "East", "West original"], [[-400,0],[400,0]]);
+  await page.waitForFunction(() => window.writes.length > 0);
+  const original = await position(card(2));
+  assert.ok((await center(card(2))).x < 425);
+  await page.evaluate(() => { window.hold = true; window.writes = []; });
+  await card(2).click();
+  await button("Edit Markdown").click();
+  await save("- [x] East revised");
+  await page.waitForFunction(() => window.waiting.length > 0);
+  assert.equal(await card(2).getAttribute("aria-label"), "Completed task, East revised");
+  assert.equal(await position(card(2)), original);
+  await key("Meta+n");
+  await save("East companion");
+  await page.waitForFunction(() => window.waiting.length > 1);
+  await page.locator(".glassnote").filter({hasText:"East companion"}).waitFor();
+  assert.equal(await position(card(2)), original);
+  await button("Workspace options").click();
+  await page.getByLabel("Completed tasks", {exact:true}).uncheck();
+  await key("Escape");
+  assert.equal(await card(2).count(), 0);
+  assert.equal(await page.locator(".glassnote").count(), 3);
+  await page.locator(".filter-count").click();
+  await card(2).locator(".struck").waitFor();
+  await page.waitForTimeout(150); // Let a provisional 100 ms cache write surface.
+  assert.equal(await page.evaluate(() => window.writes.length), 0);
+  await resume();
+  assert.ok((await center(card(2))).x > 425);
+  const final = await position(card(2));
+  await page.waitForFunction(() => window.writes.some(cache =>
+    cache.settledLayout && Object.keys(cache.entries).length === 4));
+  await page.reload();
+  await card(2).waitFor();
+  assert.equal(await position(card(2)), final);
+});
+
+for (const reducedMotion of ["reduce", "no-preference"]) {
+  it("keeps a drag under the pointer through first inference and a rebuild (" + reducedMotion + ")", async t => {
+    const {page, key, button, save, resume} = await open(t, [], [], reducedMotion);
+    const card = page.locator(".glassnote");
+    for (const first of [true, false]) {
+      await page.evaluate(() => { window.hold = true; });
+      if (first) {
+        await key("Meta+n");
+        await save("West capture");
+      } else {
+        await button("Workspace options").click();
+        await button("Rebuild semantic cache").click();
+      }
+      await page.waitForFunction(() => window.waiting.length > 0);
+      const {x,y} = await center(card);
+      const dx = first ? 100 : -120;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx / 2, y + 40, {steps:4});
+      await page.locator(".glassnote.dragging").waitFor();
+      await resume();
+      assert.match(await card.getAttribute("class"), /dragging/);
+      await page.mouse.move(x + dx, y + 40, {steps:4});
+      await page.mouse.up();
+      await page.locator(".glassnote.pinned").waitFor();
+      const end = await center(card);
+      assert.ok(Math.abs(end.x - x - dx) < 1 && Math.abs(end.y - y - 40) < 1);
+      await page.waitForFunction(first => {
+        const stored = Object.values(JSON.parse(localStorage.getItem("lattice-layout:")).notes)[0];
+        return stored.pinned && stored.x === (first ? 50 : -10) && stored.y === (first ? -20 : -40);
+      }, first);
+      assert.equal(await page.locator(".paper-backdrop[open]").count(), 0);
+    }
+  });
+}
+
+it("runs a deferred graph after Escape without committing the interrupted drag", async t => {
+  const {page, card, key, button, save, resume} = await open(t,
+    ["West", "East", "West original"], [[-400,0],[400,0]]);
+  await page.evaluate(() => { window.hold = true; });
+  await card(2).click();
+  await button("Edit Markdown").click();
+  await save("East revised");
+  await page.waitForFunction(() => window.waiting.length > 0);
+  const {x,y} = await center(card(2));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 70, y + 30, {steps:4});
+  await page.locator(".glassnote.dragging").waitFor();
+  await resume();
+  assert.match(await card(2).getAttribute("class"), /dragging/);
+  await key("Escape");
+  await page.mouse.up();
+  assert.ok((await center(card(2))).x > 425);
+  assert.equal(await page.locator(".glassnote.pinned").count(), 2);
+  assert.equal(await page.locator(".paper-backdrop[open]").count(), 0);
+});
+
+it("keeps the arrow-focused card clear of the header on keyboard zoom and leaves Fit intact", async t => {
+  const {page, card, key} = await open(t, ["Center", "North", "South"], [[0,0],[0,260],[0,-260]]);
+  const initial = await card(1).boundingBox();
+  for (let i = 0; i < 14 && !await page.locator(".glassnote:focus").count(); i++) await key("Tab");
+  await key("ArrowUp");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.noteId), id(1));
+  for (const modifier of ["Meta", "Control"]) {
+    await key(modifier + "+=");
+    const box = await card(1).boundingBox();
+    assert.ok(box.width > initial.width);
+    assert.ok(box.y > 50 && box.y + box.height < 490);
+  }
+  await key("Meta+0");
+  assert.deepEqual(await card(1).boundingBox(), initial);
+});
