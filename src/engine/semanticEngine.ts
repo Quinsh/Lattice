@@ -4,6 +4,8 @@ import {
   cosineSimilarity,
   EMBEDDING_DIMENSION,
   hashContent,
+  isLocalModel,
+  LOCAL_REVISION,
   MODEL_CALIBRATION_PROFILES,
   normalizeInput,
   WebWorkerEmbedder,
@@ -141,7 +143,7 @@ function seedSpiralPosition(index: number): { x: number; y: number } {
 }
 
 const DEFAULT_CONFIG: SemanticEngineConfig = {
-  modelId: "local-hybrid-v1",
+  modelId: LOCAL_REVISION,
   maxNominationsPerNote: 3,
   enableContextRules: true,
 };
@@ -170,8 +172,8 @@ export class LatticeSemanticEngine implements SemanticEngine {
       ...DEFAULT_CONFIG,
       ...config,
     };
-    this.embedder = this.config.modelId === "local-hybrid-v1"
-      ? new WebWorkerEmbedder("local-hybrid-v1")
+    this.embedder = isLocalModel(this.config.modelId)
+      ? new WebWorkerEmbedder(LOCAL_REVISION)
       : sharedWorker ?? new WebWorkerEmbedder(this.config.modelId);
     this.index = readIndex(initialCache, this.embedder.activeModelRevision);
   }
@@ -179,7 +181,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
   private getThreshold(revision: string): number {
     const profile = MODEL_CALIBRATION_PROFILES[revision as keyof typeof MODEL_CALIBRATION_PROFILES];
     return this.config.similarityThreshold ?? profile?.threshold ??
-      MODEL_CALIBRATION_PROFILES["local-hybrid-v1"].threshold;
+      MODEL_CALIBRATION_PROFILES[LOCAL_REVISION].threshold;
   }
 
   loadCache(cache: SemanticCacheFile | null): void {
@@ -621,7 +623,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       edges,
       clusters: clustersResult,
       modelRevision: index.revision,
-      backend: index.revision === "local-hybrid-v1" ? "local-hybrid" : "transformers-wasm",
+      backend: isLocalModel(index.revision) ? "local-hybrid" : "transformers-wasm",
     };
   }
 

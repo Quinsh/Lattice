@@ -1,6 +1,7 @@
 import {
   EMBEDDING_DIMENSION,
   hashContent,
+  isLocalModel,
   prepareModelInput,
   validVector,
   type WebWorkerEmbedder,
@@ -28,7 +29,7 @@ export function readIndex(cache: SemanticCacheFile | null, revision: string): Em
   }
   for (const [id, entry] of Object.entries(cache.entries)) {
     if (!entry || typeof entry.contentHash !== "string" ||
-        !validVector(entry.vector, cache.modelRevision === "local-hybrid-v1")) continue;
+        !validVector(entry.vector, isLocalModel(cache.modelRevision))) continue;
     const pos = entry.autoPosition;
     entries.set(id, {
       contentHash: entry.contentHash,

@@ -88,7 +88,8 @@ export interface SemanticCacheFile {
 export type EmbeddingModelId =
   | "Xenova/bge-small-en-v1.5"
   | "Xenova/all-MiniLM-L6-v2"
-  | "local-hybrid-v1";
+  | "local-hybrid-v1" // Accepted for compatibility. New indexes use v2.
+  | "local-hybrid-v2";
 
 export interface SemanticEngineConfig {
   modelId: EmbeddingModelId;

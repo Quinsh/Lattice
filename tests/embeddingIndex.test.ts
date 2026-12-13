@@ -63,7 +63,7 @@ it("never mixes cached ONNX vectors with fallback vectors after a live backend f
   const graph = await update;
   const cache = engine.exportCache();
   assert.equal(graph.backend, "local-hybrid");
-  assert.equal(cache.modelRevision, "local-hybrid-v1");
+  assert.equal(cache.modelRevision, "local-hybrid-v2");
   assert.ok(worker().terminated);
   const local = new LocalHybridEmbedder();
   for (const n of notes) assert.deepEqual(cache.entries[n.id].vector, local.embedSync(n.text));
@@ -81,7 +81,7 @@ it("validates worker output and discards a partially completed batch on failure"
   worker().emit({ type: "result", id: broken.id, vectors: [[0, 1]] });
   await promise;
   const cached = engine.exportCache();
-  assert.equal(cached.modelRevision, "local-hybrid-v1");
+  assert.equal(cached.modelRevision, "local-hybrid-v2");
   assert.deepEqual(cached.entries.a.vector, new LocalHybridEmbedder().embedSync(notes[0].text));
   assert.equal(engine.getStatus().pendingCount, 0);
 });

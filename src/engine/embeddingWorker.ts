@@ -9,7 +9,7 @@
  */
 
 import { env, pipeline } from "@huggingface/transformers";
-import { EMBEDDING_DIMENSION, l2Normalize } from "./embedder.ts";
+import { EMBEDDING_DIMENSION, isLocalModel, l2Normalize } from "./embedder.ts";
 import type { EmbeddingModelId } from "./types.ts";
 
 type FeatureExtractor = (
@@ -94,7 +94,7 @@ if (workerScope) {
 
     if (msg.type === "init") {
       const modelId: EmbeddingModelId =
-        msg.modelId && msg.modelId !== "local-hybrid-v1"
+        msg.modelId && !isLocalModel(msg.modelId)
           ? msg.modelId
           : "Xenova/all-MiniLM-L6-v2";
       const ok = await initModel(modelId);

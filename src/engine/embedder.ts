@@ -1,6 +1,11 @@
 import type { AtomicNote, EmbeddingModelId } from "./types.ts";
 
 export const EMBEDDING_DIMENSION = 384;
+export const LOCAL_REVISION = "local-hybrid-v2";
+
+export function isLocalModel(model: string) {
+  return model === LOCAL_REVISION || model === "local-hybrid-v1";
+}
 
 export const MODEL_CALIBRATION_PROFILES: Record<
   EmbeddingModelId,
@@ -9,6 +14,10 @@ export const MODEL_CALIBRATION_PROFILES: Record<
   "local-hybrid-v1": {
     threshold: 0.34,
     label: "Local Hybrid 384-D (Air-Gapped)",
+  },
+  [LOCAL_REVISION]: {
+    threshold: 0.34,
+    label: "Local Hybrid 384-D (Unicode)",
   },
   "Xenova/bge-small-en-v1.5": {
     threshold: 0.56,
@@ -288,7 +297,7 @@ const IRREGULAR_STEMS: Record<string, string[]> = {
 
 function stemToken(token: string): string[] {
   const lower = token.toLowerCase();
-  if (IRREGULAR_STEMS[lower]) {
+  if (Object.hasOwn(IRREGULAR_STEMS, lower)) {
     return IRREGULAR_STEMS[lower];
   }
   if (lower.length <= 3) return [lower];
@@ -699,9 +708,11 @@ function addSignedFeature(
   const h1 = hashString32(featureKey, seed);
   const h2 = hashString32(featureKey, seed ^ 0x9e3779b9);
   const idx1 = h1 % EMBEDDING_DIMENSION;
-  const sign1 = (h1 & 1) === 0 ? 1 : -1;
+  // The bucket count is even. Using the low bit for the sign gives every
+  // collision in one bucket the same sign, especially biasing long notes.
+  const sign1 = (h1 >>> 31) === 0 ? 1 : -1;
   const idx2 = h2 % EMBEDDING_DIMENSION;
-  const sign2 = (h2 & 1) === 0 ? 1 : -1;
+  const sign2 = (h2 >>> 31) === 0 ? 1 : -1;
   vec[idx1] += sign1 * weight;
   vec[idx2] += sign2 * weight * 0.7;
 }
@@ -732,11 +743,11 @@ const HANDLE_TOKEN_RE = /(?:^|\s)@[A-Za-z0-9_.-]{2,}/g;
  * emit outreach/email concept signals, leaving recipient pairing to contextScorer.
  */
 export class LocalHybridEmbedder {
-  readonly modelRevision = "local-hybrid-v1";
+  readonly modelRevision = LOCAL_REVISION;
   readonly backend = "local-hybrid" as const;
 
   embedSync(text: string): number[] {
-    const normalized = text.trim();
+    const normalized = text.normalize("NFKC").trim();
     if (!normalized) {
       return new Array<number>(EMBEDDING_DIMENSION).fill(0);
     }
@@ -758,12 +769,21 @@ export class LocalHybridEmbedder {
     const rawWords = masked
       .toLowerCase()
       .replace(/['’]/g, "")
-      .split(/[^a-z0-9#]+/)
+      .split(/[^\p{L}\p{N}\p{M}#]+/u)
       .filter(Boolean);
 
     const stemmedTokens: string[] = [];
     const subwordWords: string[] = [];
     for (const raw of rawWords) {
+      if (/[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(raw)) {
+        const letters = Array.from(raw.replace(/^#/, ""));
+        if (letters.length === 1) stemmedTokens.push(letters[0]);
+        for (let i = 1; i < letters.length; i++) {
+          stemmedTokens.push(letters[i - 1] + letters[i]);
+        }
+        subwordWords.push(raw);
+        continue;
+      }
       if (raw.startsWith("#")) {
         const tag = raw.slice(1);
         if (tag && !STOPWORDS.has(tag)) {
@@ -921,7 +941,7 @@ export class WebWorkerEmbedder {
   ) {
     this.requestedModelId = modelId;
     this.fallback = fallback;
-    this.fallenBack = modelId === "local-hybrid-v1" || typeof Worker === "undefined";
+    this.fallenBack = isLocalModel(modelId) || typeof Worker === "undefined";
   }
 
   get activeModelRevision(): string {
