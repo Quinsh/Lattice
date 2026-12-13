@@ -65,12 +65,22 @@ export function linkedText<T>(node: Pick<Text, "position" | "value">, source: st
   if (node.position?.start.offset === undefined || !node.value.includes("[[")) return;
   const start = sourceOffset(source, node.position.start.offset);
   const raw = source.slice(start, sourceOffset(source, node.position.end.offset ?? source.length));
-  // The Markdown parser decodes escapes and entities. Match occurrences in
-  // order, but only make the shared resolver's exact source offsets eligible.
-  const pattern = /\[\[[^\[\]\r\n]+\]\]/g;
-  const original = Array.from(raw.matchAll(pattern));
-  const rendered = Array.from(node.value.matchAll(pattern));
-  if (original.length !== rendered.length) return;
+  // Escaped brackets or character references can turn plain examples into
+  // apparent links. Align individual brackets, then use only source pairs.
+  const offsets = raw === node.value ? undefined : new Map<number, number>();
+  if (offsets) {
+    const rendered = node.value.matchAll(/[\[\]]/g);
+    // CommonMark accepts up to seven decimal or six hex digits. Skip
+    // escaped backslashes and ampersands before recognizing references.
+    const brackets = /\\[\\&]|[\[\]]|&(?:[lr](?:brack|sqb)|#(?:0{0,5}9[13]|[xX]0{0,4}5[bBdD]));/g;
+    for (const token of raw.matchAll(brackets)) {
+      if (token[0][0] === "\\") continue;
+      const bracket = rendered.next().value;
+      if (!bracket || (token[0][0] !== "&" && token[0] !== bracket[0])) return;
+      offsets.set(token.index, bracket.index);
+    }
+    if (!rendered.next().done) return;
+  }
   const parts: (Text | T)[] = [];
   // A decoded entity or escape can have a different UTF-16 length than
   // the adjacent source. Preserve its original start for Find in Preview.
@@ -81,14 +91,17 @@ export function linkedText<T>(node: Pick<Text, "position" | "value">, source: st
     parts.push(decoded && text.value !== raw.slice(rawCursor, rawEnd)
       ? decoded(text, start + rawCursor) : text);
   }
-  rendered.forEach((match, i) => {
-    const part = render(links.get(start + original[i].index), match[0]);
-    if (!part) return;
-    appendText(match.index, original[i].index);
+  for (const match of raw.matchAll(/\[\[[^\[\]\r\n]+\]\]/g)) {
+    const last = match.index + match[0].length - 1;
+    const from = offsets?.get(match.index) ?? match.index;
+    const end = (offsets?.get(last) ?? last) + 1;
+    const part = render(links.get(start + match.index), node.value.slice(from, end));
+    if (!part) continue;
+    appendText(from, match.index);
     parts.push(part);
-    cursor = match.index + match[0].length;
-    rawCursor = original[i].index + original[i][0].length;
-  });
+    cursor = end;
+    rawCursor = last + 1;
+  }
   if (!cursor) return;
   appendText(node.value.length, raw.length);
   return parts;

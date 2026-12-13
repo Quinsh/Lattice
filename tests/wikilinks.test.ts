@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { createWikilinkIndex, journalTarget, parseWikilinks } from "../src/engine/wikilinks.ts";
+import { enhancePreview } from "../src/editorMarkdown.ts";
 import { parse } from "../src/storage.ts";
+import type { Element } from "hast";
 
 it("recognizes handwritten journal references with fullwidth punctuation in the reader and resolver", () => {
   const [row] = parse({ "2026-12-01": "- Budget" });
@@ -115,4 +117,29 @@ it("retains raw link offsets and a final alias after a leading BOM", () => {
   assert.equal(card.markdown, source);
   assert.equal(card.previewText, "登记 🌿\n\n[[Example]] and Plan");
   assert.deepEqual(createWikilinkIndex([card, target]).outgoing(card.id), [target]);
+});
+
+it("keeps literal examples out of links without disabling adjacent aliases", () => {
+  const id = "2026-12-10@abc", link = "[[" + id + "|Map]]";
+  for (const example of ["\\[\\[demo\\]\\]", "&#91;&#x5B;demo&#93;&#x5d;", "&lsqb;&lbrack;demo&rsqb;&rbrack;"]) {
+    const source = "\uFEFF🌊 " + example + " and " + link + " &amp; " + example + " or " + link;
+    const [card, target] = parse({ "2026-12-10@def": source, [id]: "# Map" });
+    assert.equal(card.previewText, "🌊 [[demo]] and Map & [[demo]] or Map");
+    assert.equal(card.embeddingText, card.previewText);
+    assert.ok(card.text.includes(link));
+    assert.deepEqual(createWikilinkIndex([card, target]).outgoing(card.id), [target]);
+  }
+});
+
+it("maps only the authored link when escaped text decodes to the identical syntax", () => {
+  const source = "See \\[\\[Plan|Trip\\]\\] and [[Plan|Trip]]";
+  const paragraph: Element = { type: "element", tagName: "p", properties: {}, children: [{
+    type: "text", value: "See [[Plan|Trip]] and [[Plan|Trip]]",
+    position: { start: { line: 1, column: 1, offset: 0 }, end: { line: 1, column: source.length + 1, offset: source.length } },
+  }] };
+  enhancePreview(source)({ type: "root", children: [paragraph] });
+  const buttons = paragraph.children.filter(node => node.type === "element").filter(node => node.tagName === "button");
+  assert.equal(buttons.length, 1);
+  assert.equal(buttons[0].properties["data-source-block"], source.lastIndexOf("Trip"));
+  assert.equal(buttons[0], paragraph.children.at(-1));
 });
