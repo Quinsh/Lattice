@@ -37,3 +37,29 @@ it("only offers the first-item action when its scope is clear", () => {
   const sample = one + "\r\n\r\n~~~\r\n- [x] Code\r\n~~~";
   assert.deepEqual(footerTask(sample, false), { at: 4, checked: false });
 });
+
+it("counts GFM's own markers, even across lines, and skips table headers", () => {
+  const first = "\uFEFF- [X] Book 🌿\r\n";
+  const open = first + "-\r\n  [ ] Invite 서울\r\n\r\n> -\r\n>   [ ] Sign off\r\n";
+  const table = first + "- [ ] Presenter | Room\r\n  -- | --\r\n  Ivy | 27";
+  const flat = "- [x] Book\r\n- [ ] Invite\r\n";
+  for (const [source, total, at] of [[open, 3, 1], [table, 1, 1], [flat, 2, 0]] as const) {
+    const expected = { completed: total === 1, checked: 1, total, at, firstChecked: true };
+    assert.deepEqual(checklistState(source), expected);
+    assert.deepEqual(checklistState(source, fromMarkdown(source)), expected);
+  }
+  assert.equal(footerTask(open, false), undefined);
+  assert.equal(footerTask(open, true), undefined);
+  assert.deepEqual(footerTask(first, true), { at: 1, checked: true });
+  assert.equal(toggleTask(first, 1), first.replace("[X]", "[ ]"));
+});
+
+it("never offers to change an example, placeholder, setext heading or table header", () => {
+  for (const source of [
+    "-     [ ] Example", "-   \t[ ] Example", "- [ ] ", "-\n [ ] Unindented",
+    "- [ ] Header\n  ===", "- [ ] A | B\n  | --- | --- |\n  | C | D |",
+  ]) {
+    assert.equal(checklistState(source, fromMarkdown(source)), undefined, source);
+    for (const writing of [true, false]) assert.equal(footerTask(source, writing), undefined, source);
+  }
+});

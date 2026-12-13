@@ -69,11 +69,11 @@ const components: Components = {
 
 type Content = { source: string; highlight?: string };
 const RenderMarkdown = memo(function RenderMarkdown({ source, highlight }: Content) {
-  const { beforeGfm, links } = previewWikilinks(source);
+  const { beforeGfm, links, markers } = previewWikilinks(source);
   return (
     <Markdown
       remarkPlugins={[beforeGfm, remarkGfm]}
-      rehypePlugins={[() => enhancePreview(source, highlight, links)]}
+      rehypePlugins={[() => enhancePreview(source, highlight, links, markers)]}
       components={components}
     >
       {source || "*Empty note*"}

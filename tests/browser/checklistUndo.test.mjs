@@ -135,3 +135,43 @@ it("preserves a mixed-newline file through a saved checkbox, Undo and further ty
   await field.waitFor({ state: "hidden" });
   assert.deepEqual(await stored(), { file: original + " here", drafts: [] });
 });
+
+it("keeps a wrapped open item visible and checks its exact bytes with a BOM, CRLF and definitions", async t => {
+  const original = "\uFEFF- [X] Book 🌿\r\n-\r\n  [ ] Invite 서울\r\n" +
+    "- [schedule]: /notes\r\n  [ ] Review schedule\r\n";
+  const { page, key, field, check, stored, saved } = await open(t, original);
+  const card = page.locator(".glassnote");
+  assert.equal(await page.locator(".paper-text input:enabled").count(), 3);
+  await check("Review schedule");
+  await saved();
+  const two = original.replace("[ ] Review", "[x] Review");
+  assert.deepEqual(await stored(), { file: two, drafts: [] });
+  await key("Escape");
+  await page.getByRole("button", { name: "Workspace options" }).click();
+  await page.getByLabel("Completed tasks").uncheck();
+  await key("Escape");
+  assert.equal(await card.locator(".card-progress").textContent(), "2 / 3");
+  await card.click();
+  await check("Invite 서울");
+  await saved();
+  const all = two.replace("[ ] Invite", "[x] Invite");
+  assert.deepEqual(await stored(), { file: all, drafts: [] });
+  await key("Meta+e");
+  assert.equal(await field.inputValue(), all.replaceAll("\r\n", "\n"));
+  await key(undo);
+  assert.deepEqual(await stored(), { file: all, drafts: [two] });
+  await key(redo);
+  assert.deepEqual(await stored(), { file: all, drafts: [] });
+  await key("Escape");
+  await card.waitFor({ state: "hidden" });
+});
+
+it("does not expose a task command for a literal checkbox in list code", async t => {
+  const original = "-     [ ] Example form";
+  const { page, key, field, stored } = await open(t, original);
+  await page.locator(".paper-text pre").waitFor();
+  await key("Meta+e");
+  await field.waitFor();
+  assert.equal(await page.getByRole("button", { name: "Mark complete" }).count(), 0);
+  assert.deepEqual(await stored(), { file: original, drafts: [] });
+});

@@ -1,5 +1,5 @@
 import { markSearchHit } from "./markSearchHit.ts";
-import { isChecked, task } from "./markdownTasks.ts";
+import { checkbox, isChecked, taskMarkers } from "./markdownTasks.ts";
 import type { Element, Root } from "hast";
 import type { Link, Nodes } from "mdast";
 import type {} from "remark-parse";
@@ -40,6 +40,7 @@ function wikiButton(link: Wikilink | undefined, original: string) {
 // the same parser as the graph. Escaped examples stay plain text.
 export function previewWikilinks(source: string) {
   const links = indexLinks(source);
+  const { markers, capture } = taskMarkers(source);
   function visit(node: Nodes) {
     if (!("children" in node) || node.type === "link" || node.type === "linkReference") return;
     const children: Nodes[] = node.children;
@@ -59,22 +60,26 @@ export function previewWikilinks(source: string) {
     }
   }
   function beforeGfm(this: Processor) {
-    if (source.includes("[[")) (this.data().fromMarkdownExtensions ??= []).push({ transforms: [visit] });
+    const extensions = this.data().fromMarkdownExtensions ??= [];
+    extensions.push(capture);
+    if (source.includes("[[")) extensions.push({ transforms: [visit] });
   }
-  return { beforeGfm, links };
+  return { beforeGfm, links, markers };
 }
 
 /** Attach source coordinates to GFM's own checkboxes. No raw HTML is parsed. */
-export function enhancePreview(source: string, highlight?: string, links = indexLinks(source)) {
+export function enhancePreview(
+  source: string, highlight?: string, links = indexLinks(source), markers?: ReadonlyMap<number, number>,
+) {
   function visit(node: Element, item?: number) {
     if (node.position && /^(?:p|li|pre|h[1-6]|tr)$/.test(node.tagName)) {
       node.properties["data-source-block"] = node.position.start.offset;
       node.properties["data-source-end"] = node.position.end.offset;
     }
     if (node.tagName === "code" || node.tagName === "pre" || node.tagName === "a") return;
-    if (node.tagName === "li") item = node.position?.start.offset;
+    if (node.tagName === "li") item = markers?.get(node.position?.start.offset ?? -1);
     if (node.tagName === "input" && node.properties.type === "checkbox" && item !== undefined) {
-      const marker = task.exec(source.slice(item));
+      const marker = checkbox.exec(source.slice(item));
       if (marker && node.properties.checked === isChecked(marker)) {
         node.properties["data-item"] = item;
         node.properties["aria-label"] = source.slice(item + marker[0].length, item + 140)
