@@ -674,3 +674,39 @@ it("commits pin distance with placement and never cancels for decorative toggles
     }
   }
 });
+
+it("returns an archived note and its neighbors to their places even before reindex finishes", async t => {
+  const {page,button,card,key} = await open(t,
+    ["# West garden cherries","# East summer trip","# Quantum computing applications","Harbor lease agreement"],
+    [[-980,0],[1030,0]]);
+  await page.waitForFunction(() => window.writes.at(-1)?.settledLayout);
+  const signature = await page.evaluate(() => window.writes.at(-1).settledLayout);
+  const map = () => page.locator(".glassnote").evaluateAll(cards => cards.map(n => n.style.transform));
+  const original = await map();
+  await page.mouse.move(50,130);
+  await page.mouse.down();
+  await page.mouse.move(392,126,{steps:3});
+  await page.mouse.up();
+  await page.mouse.move(425,280);
+  await page.mouse.wheel(0,-810);
+  await page.waitForFunction(() => localStorage.getItem("lattice-camera:v1:"));
+  for (const i of [2,0]) {
+    await key("Meta+k");
+    await page.getByRole("combobox").fill(i ? "Quantum computing applications" : "West garden cherries");
+    await key("Enter");
+    await button("Archive note").click();
+    await card(i).waitFor({state:"hidden"});
+    await page.waitForFunction(before => window.writes.at(-1)?.settledLayout &&
+      window.writes.at(-1).settledLayout !== before, signature);
+    await page.evaluate(() => { window.hold = true; });
+    await button("Undo").click();
+    await page.waitForFunction(() => window.waiting.length > 0);
+    assert.deepEqual(await map(),original);
+    await page.evaluate(() => window.resume());
+    await page.waitForFunction(before => window.writes.at(-1)?.settledLayout === before, signature);
+    assert.deepEqual(await map(),original);
+    await page.reload();
+    await card(i).waitFor();
+    assert.deepEqual(await map(),original);
+  }
+});

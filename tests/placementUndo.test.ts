@@ -1,7 +1,8 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { emptyLayout, pinNotesBatch, unpinNote } from "../src/layoutStore.ts";
-import { placementCurrent, rememberPlacement, undoPlacement, undoSpacing } from "../src/placementUndo.ts";
+import { canRestoreMap, placementCurrent, rememberPlacement, undoPlacement, undoSpacing } from "../src/placementUndo.ts";
+import { parse } from "../src/storage.ts";
 
 const pins = (x: number, y: number, ids = ["a", "b"]) =>
   ids.map((id, i) => ({id, date:"2026-12-10", x:x + i, y:y - i}));
@@ -52,4 +53,23 @@ it("keeps Auto place, slider changes and Reset separate and respects newer setti
   const reset = rememberPlacement(placed, placed, a, last, {from:1.4, to:1, resetFloating:2});
   assert.deepEqual(undoSpacing({kingDistance:1, nodeDistance:1}, reset),
     {kingDistance:1.4, nodeDistance:2});
+});
+
+it("replays a complete map only when the content, graph, scale and every pin match", () => {
+  const notes = parse({"2026-12-09@a":"Research","2026-12-09@b":"Office hours"});
+  const [a,b] = notes;
+  b.pinned = true;
+  b.position = { x: 418, y: -200 };
+  const edges = [{source:a.id, target:b.id, similarity:.86, rawCosine:.86}];
+  const view = { notes, edges, model:"m", distance:1,
+    positions:new Map([[a.id, {x:5,y:10}], [b.id,b.position]]) };
+  assert(canRestoreMap(view,notes,edges,1,"m"));
+  assert(canRestoreMap(view,notes.map(n => ({...n})),edges.map(e => ({...e})),1,"m"));
+  assert(canRestoreMap(view,[{...a,embeddingPending:true},b],[],1,"m"));
+  assert(!canRestoreMap(view,notes,[],1,"m"));
+  assert(!canRestoreMap(view,notes,edges,1,"new engine"));
+  assert(!canRestoreMap(view,notes,edges,1.5,"m"));
+  assert(!canRestoreMap(view,[a],edges,1,"m"));
+  assert(!canRestoreMap(view,[{...a,markdown:"Revised"},b],edges,1,"m"));
+  assert(!canRestoreMap(view,[a,{...b,position:{x:0,y:0}}],edges,1,"m"));
 });

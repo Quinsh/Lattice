@@ -27,7 +27,7 @@ import {
   type PhysicsSpacingSettings,
 } from "./engine/semanticEngine";
 import { pinNote, pinNotesBatch, unpinNote } from "./layoutStore";
-import { placementCurrent, rememberPlacement, undoPlacement, undoSpacing, type PlacementUndo } from "./placementUndo";
+import { placementCurrent, rememberPlacement, undoPlacement, undoSpacing, type PlacementUndo, type SettledMap } from "./placementUndo";
 import { ArchiveDialog, Popover, ShortcutDialog, SpaceDialog } from "./WorkspaceDialogs";
 import { newNoteId, type RecoveredDraft } from "./drafts";
 import { useDraftRecovery } from "./useDraftRecovery";
@@ -36,7 +36,12 @@ import "./style.css";
 const SpaceMap = memo(SpaceMapView);
 const closeGuard = new CloseGuard();
 const PHYSICS_SETTINGS_KEY = "lattice-physics-settings";
-type Feedback = { text: string; change?: "Archive" | "Pins"; archive?: string; placement?: PlacementUndo };
+type Feedback = {
+  text: string;
+  change?: "Archive" | "Pins";
+  archive?: { id: string; view?: SettledMap };
+  placement?: PlacementUndo;
+};
 
 function clampDistance(value: unknown, fallback = 1): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
@@ -637,9 +642,10 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
 
   const toggle = (s: string) => setPop(pop === s ? "" : s);
 
-  function restore(id: string, reveal = true) {
+  function restore(id: string, reveal = true, view?: SettledMap) {
     if (!session.archive(id, false)) return;
     cancelAutoPlace();
+    if (view) mapControls.current?.restore(view);
     const note = session.snapshot().active.find(n => n.id === id);
     if (reveal && note) revealCategory(note);
     setPop("");
@@ -647,7 +653,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   }
 
   function undo() {
-    if (status?.archive) return restore(status.archive, false);
+    if (status?.archive) return restore(status.archive.id, false, status.archive.view);
     if (!status?.placement) return;
     cancelAutoPlace();
     const latest = session.snapshot().layout;
@@ -806,6 +812,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                 onDragStart={searching ? () => setPop("") : undefined}
                 onAutoPlaceCancelled={cancelAutoPlace}
                 edges={graph.edges}
+                modelRevision={graph.modelRevision}
                 pinCandidates={graph.pinCandidates}
                 preview={searching && searchFocus
                   ? graph.nodes.find((note) => note.id === searchFocus.id)
@@ -1051,11 +1058,12 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
             layout={layout}
             onArchive={!activeNote || readOnlyLayout || layoutError ? undefined : () => {
               cancelAutoPlace();
-              session.archive(selected, true);
+              const view = mapControls.current?.capture();
+              if (!session.archive(selected, true)) return;
               setPop("");
               setRecovery(undefined);
               move({ kind: "open", id: "" });
-              setFeedback({ text: "Note archived", change: "Archive", archive: selected });
+              setFeedback({ text: "Note archived", change: "Archive", archive: { id: selected, view } });
             }}
             saveCopy={async (id, value) => {
               await write(id, value);

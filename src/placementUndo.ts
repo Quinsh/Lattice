@@ -4,21 +4,32 @@ import { pinNotesBatch } from "./layoutStore.ts";
 export type SettledMap = {
   notes: readonly AtomicNote[];
   edges: readonly SemanticEdge[];
+  model: string;
   positions: ReadonlyMap<string, Point>;
   distance: number;
 };
 
-// Only layout edits reuse an indexed graph. Do not replay derived positions
-// over a new indexing result, a changed hidden pin or a different spacing.
+// Layout edits reuse an indexed graph. Archive Undo removes and reinserts
+// one card, so compare the rebuilt graph and all pins, even filtered ones.
 export function canRestoreMap(view: SettledMap, notes: readonly AtomicNote[],
-  edges: readonly SemanticEdge[], distance: number) {
-  return view.edges === edges && view.distance === distance && view.notes.length === notes.length &&
-    notes.every((n, i) => {
-      const before = view.notes[i];
-      return !n.embeddingPending && before.id === n.id && view.positions.has(n.id) &&
-        !!before.pinned === !!n.pinned && (!n.pinned ||
-          (before.position?.x === n.position?.x && before.position?.y === n.position?.y));
-    });
+  edges: readonly SemanticEdge[], distance: number, model?: string) {
+  const pending = notes.some(n => n.embeddingPending);
+  // Restoring the last archived note starts from an empty, model-less graph.
+  if (model !== view.model && !(pending && !model)) return false;
+  if (view.distance !== distance || view.notes.length !== notes.length) return false;
+  if (!notes.every((n, i) => {
+    const before = view.notes[i];
+    return before.id === n.id && before.markdown === n.markdown && before.text === n.text &&
+      before.captureOrder === n.captureOrder &&
+      view.positions.has(n.id) && !!before.pinned === !!n.pinned && (!n.pinned ||
+        (before.position?.x === n.position?.x && before.position?.y === n.position?.y));
+  })) return false;
+  // Show the original positions during inference, then verify the actual
+  // edges before accepting or persisting them as settled.
+  return view.edges === edges || pending ||
+    (view.edges.length === edges.length && edges.every((edge, i) =>
+      edge.source === view.edges[i].source && edge.target === view.edges[i].target &&
+      edge.similarity === view.edges[i].similarity));
 }
 
 export type PlacementUndo = {

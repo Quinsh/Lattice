@@ -9,7 +9,8 @@ import { queueCacheUpdate, waitForCache } from "./cacheQueue";
 
 const modelId = "Xenova/all-MiniLM-L6-v2";
 const worker = new WebWorkerEmbedder(modelId);
-type Graph = Pick<SemanticGraphResult, "nodes" | "edges" | "clusters" | "pinCandidates">;
+type Graph = Pick<SemanticGraphResult, "nodes" | "edges" | "clusters" | "pinCandidates"> &
+  Partial<Pick<SemanticGraphResult, "modelRevision">>;
 const emptyGraph: Graph = { nodes: [], edges: [], clusters: [] };
 
 // The engine and both queues belong to one mounted Space. Only the stateless

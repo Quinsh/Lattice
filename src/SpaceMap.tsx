@@ -57,6 +57,7 @@ type MapProps = {
   onAutoPlaceCancelled: (seq: number) => void;
   emptySpace: boolean;
   edges: SemanticEdge[];
+  modelRevision?: string;
   pinCandidates?: PinCandidates;
   selected: string;
   preview?: AtomicNote;
@@ -348,8 +349,8 @@ export default function SpaceMap(p: MapProps) {
   useImperativeHandle(p.controls, () => ({
     flushCamera,
     capture() {
-      if (!hasMountedRef.current || pendingMotion.current || dragRef.current || kingSimActiveRef.current) return;
-      return { notes: p.allNotes, edges: p.edges, distance: p.nodeDistance ?? 1,
+      if (!hasMountedRef.current || !p.modelRevision || pendingMotion.current || dragRef.current || kingSimActiveRef.current) return;
+      return { notes: p.allNotes, edges: p.edges, model: p.modelRevision, distance: p.nodeDistance ?? 1,
         positions: new Map(livePositionsRef.current) };
     },
     restore(snapshot) {
@@ -372,7 +373,7 @@ export default function SpaceMap(p: MapProps) {
         ? zoomAtCard(prev ?? current, pos, bounds, size, -100 * direction, fitted.zoom)
         : zoomAt(prev ?? current, 0, 0, -100 * direction, fitted.zoom));
     },
-  }), [fitted.zoom, p.notes, p.allNotes, p.edges, p.nodeDistance, setManual, size, arranging, flushCamera]);
+  }), [fitted.zoom, p.notes, p.allNotes, p.edges, p.modelRevision, p.nodeDistance, setManual, size, arranging, flushCamera]);
 
   const edges = p.edges;
 
@@ -592,7 +593,7 @@ export default function SpaceMap(p: MapProps) {
     }
 
     const initial = !hasMountedRef.current;
-    const restoring = checkpoint && canRestoreMap(checkpoint, p.allNotes, edges, p.nodeDistance ?? 1);
+    const restoring = checkpoint && canRestoreMap(checkpoint, p.allNotes, edges, p.nodeDistance ?? 1, p.modelRevision);
     // A save during the very first layout supersedes its geometry. Wait
     // for matching weights instead of showing a stack of unplaced cards.
     if (initial && provisional) return;
@@ -655,7 +656,11 @@ export default function SpaceMap(p: MapProps) {
       // Undo a settled placement exactly. Running gravity from the moved
       // cards can choose a different arrangement under the same pins.
       prevNodeDistanceRef.current = p.nodeDistance ?? 1;
-      commitPositions(physicsNodes, true);
+      if (provisional) {
+        restoreMap.current = checkpoint;
+        pendingMotion.current = "all";
+      }
+      commitPositions(physicsNodes, !provisional);
       return;
     }
     if (!pinsChanged && !changed.size && (initial || membershipChanged || !linksChanged)) {
