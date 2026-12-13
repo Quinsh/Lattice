@@ -176,6 +176,8 @@ try {
   await page.locator("textarea").fill("See [[2026-12-01@3]] for seminar details.");
   await page.keyboard.press("Shift+Enter");
   await card(1).filter({hasText:"seminar details"}).waitFor();
+  // Authored text is visible before the replacement semantic graph settles.
+  await page.locator(".auto-place-button:enabled").waitFor();
   const afterEdit = await world();
   await showTasks();
   assert.deepEqual(visible(await world()), afterEdit, "edit lost the hidden pin's gravity");
@@ -266,6 +268,7 @@ try {
   await page.locator("textarea").fill("# Alpha\n\nBike repair guide explaining how to adjust the bicycle derailleur and lubricate bearings.");
   await page.keyboard.press("Shift+Enter");
   await ready(4);
+  await page.locator(".auto-place-button:enabled").waitFor();
   const right = await world();
   assert.ok(followerX(right) > 1600, "new ambiguity left follower at its old pin");
   for (const pin of pins) assert.equal(right[pin.id], left[pin.id]);
