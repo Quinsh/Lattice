@@ -79,3 +79,17 @@ it("archiving a legacy line preserves its source, pin and order even across reop
   assert.equal(restored.snapshot().active.length, 2);
   assert.equal(restored.snapshot().archived.length, 0);
 });
+
+it("refuses a direct write over an archived document while allowing a separate copy", async () => {
+  const session = new SpaceSession("protected archive");
+  await session.open();
+  await session.write(id, "Original");
+  session.archive(id, true);
+  await assert.rejects(session.write(id,"Stale draft"), /archived/);
+  const other = date + "@deadbeef";
+  await session.write(other,"Draft");
+  await session.flush();
+  assert.deepEqual(await load(session.dir),{[id]:"Original",[other]:"Draft"});
+  assert.deepEqual(session.snapshot().archived.map(n => n.id),[id]);
+  assert.deepEqual(session.snapshot().active.map(n => n.id),[other]);
+});

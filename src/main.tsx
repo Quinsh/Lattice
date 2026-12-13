@@ -202,7 +202,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     if (!ready || recoveryChecked.current) return;
     recoveryChecked.current = true;
     try {
-      const recovered = findDraft(dir, all);
+      const recovered = findDraft(dir, documents, layout);
       if (recovered) {
         setRecovery(recovered);
         move({ kind: "open", id: recovered.id });
@@ -211,7 +211,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     } catch {
       notify("Draft recovery is unavailable on this device.");
     }
-  }, [ready, dir, all]);
+  }, [ready, dir, documents, layout]);
 
   useEffect(() => {
     remember("lattice-stars", String(stars));

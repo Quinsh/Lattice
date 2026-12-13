@@ -1,5 +1,5 @@
 import { hashContent } from "./engine/embedder.ts";
-import type { AtomicNote } from "./engine/types.ts";
+import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
 import { day } from "./storage.ts";
 
 type Draft = {
@@ -66,7 +66,7 @@ export class DraftBackup {
   }
 }
 
-export function findDraft(dir: string, notes: readonly AtomicNote[]) {
+export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: WorkspaceLayoutFile) {
   const start = prefix(dir);
   let newest: Recovery | undefined;
   const byId = new Map(notes.map(n => [n.id, n.markdown]));
@@ -94,7 +94,10 @@ export function findDraft(dir: string, notes: readonly AtomicNote[]) {
   if (!newest) return;
   const { draft } = newest;
   const current = byId.get(draft.id);
-  const changed = draft.baseHash !== (current === undefined ? null : hashContent(current));
+  // Archived notes still own their files. Recover a differing draft outside
+  // the archive, even when it was authored against that same base text.
+  const changed = !!layout?.notes[draft.id]?.archivedAt ||
+    draft.baseHash !== (current === undefined ? null : hashContent(current));
   const id = changed ? newNoteId() : draft.id;
   return {
     id, text: draft.text, changed,

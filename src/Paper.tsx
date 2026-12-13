@@ -362,7 +362,7 @@ export default function Paper({
         {recovery && dirty && (
           <p className="paper-notice" role="status">
             {recovery.changed
-              ? "Draft recovered. The original changed or moved, so this will save as a new note."
+              ? "Draft recovered. The original changed, moved or was archived. This will save as a new note."
               : "Draft recovered. Review your changes before saving."}
           </p>
         )}

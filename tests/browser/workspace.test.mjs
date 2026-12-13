@@ -1000,3 +1000,31 @@ it("retains the latest typed snapshot if a concurrent writer wins during a queue
   assert.deepEqual(Object.values(await stored()).sort(),["External","Two after save"]);
   assert.equal(await backups(),0);
 });
+
+it("recovers a new-document draft conflicting with an archived ID as a separate active note", async t => {
+  const notes = {[first]:{id:first,date:"2026-12-01",pinned:true,x:55,y:77,
+    captureOrder:1,createdAt:1,updatedAt:1,archivedAt:44}};
+  const extra = {
+    "lattice-layout:":JSON.stringify({version:1,nextCaptureOrder:2,notes}),
+    'lattice-draft:v1:"":test':JSON.stringify({id:first,text:"My recovery draft",baseHash:null,updated:5}),
+  };
+  const {page, stored, field, key, button, backups} = await open(t,{
+    files:{[first]:"Archived copy"}, extra, fallback:true,
+  });
+  await field.waitFor();
+  assert.equal(await field.inputValue(),"My recovery draft");
+  await key("Shift+Enter");
+  await field.waitFor({state:"hidden"});
+  const saved = await stored();
+  assert.equal(saved[first],"Archived copy");
+  assert.equal(Object.keys(saved).length,2);
+  assert.deepEqual(Object.values(saved).sort(),["Archived copy","My recovery draft"]);
+  assert.equal(await backups(),0);
+  await page.reload();
+  await page.locator(".glassnote").getByText("My recovery draft").waitFor();
+  await button("Workspace options").click();
+  await button("Archived notes (1)").click();
+  await button("Restore").click();
+  await page.locator(".glassnote.pinned").getByText("Archived copy").waitFor();
+  assert.deepEqual(await stored(),saved);
+});

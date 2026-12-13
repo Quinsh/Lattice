@@ -69,3 +69,17 @@ it("rebases live typing against each successful snapshot without losing a pendin
   assert.ok(backup.committed("Two","Two"));
   assert.equal(findDraft("typing", parse({[id]:"Two"})),undefined);
 });
+
+it("recovers an archived original as a copy even on a matching base and drops exact duplicates", () => {
+  const backup = new DraftBackup("archived",id,"Original");
+  const original = parse({[id]:"Original"});
+  const layout = {version:1 as const,nextCaptureOrder:2,notes:{[id]:{
+    id,date:"2026-12-11",pinned:false,captureOrder:1,createdAt:1,updatedAt:2,archivedAt:2,
+  }}};
+  backup.store("Draft");
+  const recovered = findDraft("archived",original,layout)!;
+  assert.notEqual(recovered.id,id);
+  assert.equal(recovered.changed,true);
+  backup.store("Original");
+  assert.equal(findDraft("archived",original,layout),undefined);
+});

@@ -78,6 +78,9 @@ export class SpaceSession {
     const snapshot = this.files;
     const writing = this.pending.then(async () => {
       if (!this.state.ready) throw new Error("This Space is unavailable.");
+      if (this.state.layout.notes[id]?.archivedAt) {
+        throw new Error("This note is archived. Restore it before editing or save a separate copy.");
+      }
       const files = { ...this.files, [id]: value };
       const notes = parse(files, this.state.notes);
       await save(this.dir, id, value, snapshot);
