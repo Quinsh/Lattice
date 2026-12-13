@@ -285,10 +285,13 @@
   user-select: none;
 }
 .paper .find-spot {
+  position: absolute;
+  visibility: visible;
+  border-radius: 2px;
   background-color: #f5cf705c;
 }
-.find-mirror::highlight(note-find),
-.paper-text::highlight(note-find) {
+/* A scoped selector misses descendants in WKWebView. */
+::highlight(note-find) {
   background-color: #f5cf705c;
 }
 .paper-find ~ .paper-text mark {

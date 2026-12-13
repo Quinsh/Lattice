@@ -26,13 +26,35 @@ export function textMirror(input: HTMLTextAreaElement) {
 }
 
 // A single text node keeps the browser's line layout warm as Find moves
-// through long Markdown. Older WebViews use a temporary marked span.
+// through long Markdown. WebKit can paint a custom highlight on the next
+// selectable control instead of this hidden text. Draw the measured line
+// boxes here, without changing the text node or the visible textarea.
 export function sourceSurface(field: HTMLTextAreaElement): FindSurface {
   const { value, selectionStart, selectionEnd, selectionDirection, scrollTop } = field;
   const mirror = textMirror(field);
   const text = document.createTextNode(value + "\u200b");
+  const spots = document.createElement("div");
+  let active: Range | undefined;
   const resize = new ResizeObserver(position);
   const sync = () => { mirror.scrollTop = field.scrollTop; };
+  function draw() {
+    if (!active) return;
+    const box = mirror.getBoundingClientRect();
+    const top = mirror.scrollTop - box.top;
+    const left = mirror.scrollLeft - box.left;
+    const lines = document.createDocumentFragment();
+    for (const rect of active.getClientRects()) {
+      if (!rect.width) continue;
+      const mark = document.createElement("span");
+      mark.className = "find-spot";
+      Object.assign(mark.style, {
+        top: rect.top + top + "px", left: rect.left + left + "px",
+        width: rect.width + "px", height: rect.height + "px",
+      });
+      lines.appendChild(mark);
+    }
+    spots.replaceChildren(lines);
+  }
   function position() {
     Object.assign(mirror.style, {
       left: field.offsetLeft + "px", top: field.offsetTop + "px",
@@ -40,16 +62,16 @@ export function sourceSurface(field: HTMLTextAreaElement): FindSurface {
       padding: getComputedStyle(field).padding,
     });
     sync();
+    draw();
   }
   function attach() {
     if (mirror.isConnected) return;
     mirror.className = "find-mirror";
-    mirror.replaceChildren(text);
+    mirror.replaceChildren(text, spots);
     field.after(mirror);
     position();
     resize.observe(field);
     field.addEventListener("scroll", sync);
-    mirror.style.visibility = "visible";
   }
   return {
     text: value, selectionStart,
@@ -62,26 +84,17 @@ export function sourceSurface(field: HTMLTextAreaElement): FindSurface {
       // background while the Find field has focus, keeping native undo.
       attach();
       field.setSelectionRange(start, end);
-      const range = document.createRange();
-      const custom = CSS.highlights && typeof Highlight === "function";
-      if (custom) {
-        range.setStart(text, start);
-        range.setEnd(text, end);
-        CSS.highlights.set("note-find", new Highlight(range));
-      } else {
-        const marker = document.createElement("span");
-        marker.className = "find-spot";
-        marker.textContent = value.slice(start, end);
-        mirror.replaceChildren(value.slice(0, start), marker, value.slice(end), "\u200b");
-        range.selectNodeContents(marker);
-      }
-      const hit = range.getBoundingClientRect();
+      active = document.createRange();
+      active.setStart(text, start);
+      active.setEnd(text, end);
+      const hit = active.getBoundingClientRect();
       field.scrollTop = mirror.scrollTop + hit.top - mirror.getBoundingClientRect().top +
         (Math.min(field.clientHeight, hit.height) - field.clientHeight) / 2;
       sync();
+      draw();
       return () => {
-        if (custom) CSS.highlights.delete("note-find");
-        else mirror.replaceChildren();
+        active = undefined;
+        spots.replaceChildren();
       };
     },
     dispose() {

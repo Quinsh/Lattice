@@ -391,7 +391,7 @@ it("lets older WebViews navigate and exit Find without the custom highlight API"
   await key("Meta+e");
   await key("Meta+f");
   await find.fill("**early**");
-  assert.equal(await page.locator(".find-spot").textContent(), "**early**");
+  assert.ok((await page.locator(".find-spot").boundingBox()).width > 50);
   await key("Escape");
   assert.equal(await field.evaluate(el => el.value.slice(el.selectionStart,el.selectionEnd)), "**early**");
   assert.equal(await page.locator(".find-mirror").count(), 0);
