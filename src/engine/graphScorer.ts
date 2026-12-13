@@ -147,15 +147,100 @@ const match = (id: string, pair: Pair): PinMatch =>
 const byAttraction = (a: PinMatch, b: PinMatch) =>
   b.similarity - a.similarity || a.id.localeCompare(b.id);
 
-// A dense 5,000-note Space can have 25 million directed pin candidates.
-// The simulation only needs a row against the live pins, including a new
-// drag. Compute these exact unpruned scores on demand for large Spaces.
+type PinRow = { first?: PinMatch; second?: PinMatch };
+type PinCache = {
+  active: ReadonlySet<string>;
+  // An absent row has no qualifying pair anywhere in the graph.
+  rows: (PinRow | undefined)[];
+};
+
+// Physics breaks equal attraction by raw cosine, then by code-unit ID order.
+function beatsPin(id: string, pair: Pair, other?: PinMatch) {
+  return !other || pair.attraction > other.similarity ||
+    (pair.attraction === other.similarity && (pair.raw > other.rawCosine ||
+      (pair.raw === other.rawCosine && id < other.id)));
+}
+
+function offerPin(row: PinRow, id: string, pair: Pair) {
+  if (beatsPin(id, pair, row.first)) {
+    row.second = row.first;
+    row.first = match(id, pair);
+  } else if (beatsPin(id, pair, row.second)) {
+    row.second = match(id, pair);
+  }
+}
+
+// The two leaders can include retired pins. As long as either is active,
+// every unrecorded old pin ranks below it. Only rescan if both have gone,
+// or an edit invalidates a stored score. Additions challenge every row.
+function pinUpdate(
+  notes: readonly AtomicNote[],
+  score: (i: number, j: number) => Pair,
+  before: ReadonlySet<string>,
+  active: ReadonlySet<string>,
+  changed?: ReadonlySet<string>,
+) {
+  const all: number[] = [], added: number[] = [];
+  for (let j = 0; j < notes.length; j++) {
+    const { id } = notes[j];
+    if (!active.has(id)) continue;
+    all.push(j);
+    if (!before.has(id) || changed?.has(id)) added.push(j);
+  }
+  return (row: PinRow | undefined, i: number): PinRow | undefined => {
+    const subject = notes[i].id;
+    // Fixed notes need no winner. Score their row afresh on release.
+    if (!row || active.has(subject)) return row;
+    const { first, second } = row;
+    const rebuild = before.has(subject) || changed?.has(subject) ||
+      (first && changed?.has(first.id)) || (second && changed?.has(second.id)) ||
+      (first && second && !active.has(first.id) && !active.has(second.id));
+    if (!rebuild && !added.length) return row;
+    const next: PinRow = rebuild ? {} : { ...row };
+    for (const j of rebuild ? all : added) {
+      const id = notes[j].id;
+      if (i === j || id === next.first?.id || id === next.second?.id) continue;
+      const pair = score(Math.min(i, j), Math.max(i, j));
+      if (pair.attraction >= MUTUAL_MIN) offerPin(next, id, pair);
+    }
+    return next;
+  };
+}
+
+function samePins(active: ReadonlySet<string>, pins: ReadonlyMap<string, unknown>) {
+  if (active.size !== pins.size) return false;
+  for (const id of active) if (!pins.has(id)) return false;
+  return true;
+}
+
+// Preserve the complete, sorted get() API for diagnostics. The simulation
+// needs just the strongest pin per note, regardless of current positions.
 function livePins(
   notes: readonly AtomicNote[],
   score: (i: number, j: number) => Pair,
+  cache: PinCache,
 ): PinCandidates {
   const byId = new Map(notes.map((n, i) => [n.id, i]));
+  let winners: Map<string, PinMatch> | undefined;
   return {
+    strongest(pins) {
+      if (!samePins(cache.active, pins)) {
+        const next = new Set(pins.keys());
+        cache.rows = cache.rows.map(pinUpdate(notes, score, cache.active, next));
+        cache.active = next;
+        winners = undefined;
+      }
+      if (!winners) {
+        const { rows, active } = cache;
+        winners = new Map();
+        for (const [i, row] of rows.entries()) {
+          if (!row?.first || active.has(notes[i].id)) continue;
+          const best = active.has(row.first.id) ? row.first : row.second;
+          if (best) winners.set(notes[i].id, best);
+        }
+      }
+      return winners;
+    },
     get(id, pins) {
       const i = byId.get(id);
       if (i === undefined) return;
@@ -197,6 +282,8 @@ export type GraphMemo = {
   vectors: number[][];
   facts?: ReturnType<typeof createContextIndex>["facts"];
   nominations: Nomination[][];
+  pinCache: PinCache;
+  maxNominationsPerNote: number;
   threshold: number;
   reuseKey: string;
 };
@@ -224,7 +311,9 @@ function reusableRows(
     if (list.some(({ other }) => changed.has(other))) dirty.add(i);
   });
   if (dirty.size > notes.length / 3) return;
-  return { dirty, changed };
+  // Start from the latest drag. Live updates replace both fields, so a
+  // subsequent drag cannot mix new membership into a yielding rebuild.
+  return { dirty, changed, pinCache: { ...memo.pinCache } };
 }
 
 export async function scoreGraph(
@@ -243,15 +332,24 @@ export async function scoreGraph(
   const edges: SemanticEdge[] = [];
   const pins = new Map<string, PinMatch[]>();
   if (n < 2) return { edges, pinCandidates: pins };
+  const eager = includePins && n <= EAGER_PIN_LIMIT;
+  const cap = Math.max(0, config.maxNominationsPerNote);
+  const remember = includePins && !eager;
+  // Callers may reuse the same array for their next edit. Keep this graph's
+  // scoring inputs stable, including for later live pin lookups.
+  if (remember) notes = notes.map(note => ({ ...note }));
   const { score, vectors, context } = pairScorer(
     notes, index, threshold, config.enableContextRules, scope, previous?.facts,
   );
   const reuseKey = context?.reuseKey ?? "";
-  const eager = includePins && n <= EAGER_PIN_LIMIT;
-  const cap = Math.max(0, config.maxNominationsPerNote);
-  const remember = includePins && !eager;
-  const reuse = remember && previous?.reuseKey === reuseKey && previous.threshold === threshold
+  const reuse = remember && previous?.reuseKey === reuseKey && previous.threshold === threshold &&
+    previous.maxNominationsPerNote === cap
     ? reusableRows(previous, notes, vectors) : undefined;
+  const pinCache: PinCache | undefined = remember ? {
+    active: new Set(notes.filter(note => note.pinned).map(note => note.id)),
+    rows: Array.from({ length: n }, (_, i) => reuse?.pinCache.rows[i]),
+  } : undefined;
+  const fixed = !reuse && pinCache?.active.size ? notes.map(note => Boolean(note.pinned)) : undefined;
   const nominations: Nomination[][] = Array.from({ length: n }, (_, i) =>
     reuse && !reuse.dirty.has(i) ? previous!.nominations[i].slice() : []);
   const rank = new Array<number>(n);
@@ -269,18 +367,20 @@ export async function scoreGraph(
   const block = productBlock(vectors, rows.length);
   const width = block?.width ?? n;
   const stride = Math.max(1, Math.floor(4096 / width));
+  const inputDue = (row: number) => n >= 192 && row % stride === 0 &&
+    typeof window !== "undefined" && performance.now() - slice >= 7;
+  async function nextSlice() {
+    await yieldForInput();
+    signal?.throwIfAborted();
+    slice = performance.now();
+  }
   for (let start = 0; start < n; start += width) {
     const count = Math.min(width, n - start);
     block?.load(start, count);
     for (const [row, i] of rows.entries()) {
       const first = reuse ? 0 : Math.max(0, i + 1 - start);
       if (first >= count) continue;
-      if (n >= 192 && row % stride === 0 && typeof window !== "undefined" &&
-          performance.now() - slice >= 7) {
-        await yieldForInput();
-        signal?.throwIfAborted();
-        slice = performance.now();
-      }
+      if (inputDue(row)) await nextSlice();
       const products = block?.row(i, first, count);
       for (let offset = first; offset < count; offset++) {
         const j = start + offset;
@@ -290,6 +390,13 @@ export async function scoreGraph(
         if (eager) {
           addPin(notes[i].id, notes[j].id, pair);
           addPin(notes[j].id, notes[i].id, pair);
+        } else if (pinCache) {
+          const a = pinCache.rows[i] ??= {};
+          const b = pinCache.rows[j] ??= {};
+          if (fixed && fixed[i] !== fixed[j]) {
+            if (fixed[i]) offerPin(b, notes[i].id, pair);
+            else offerPin(a, notes[j].id, pair);
+          }
         }
         if (!pair.context?.bypassTopK && cap > 0) {
           nominate(nominations[i], j, pair, cap, rank);
@@ -298,6 +405,17 @@ export async function scoreGraph(
           }
         }
       }
+    }
+  }
+
+  // Partial graph passes skip unchanged pairs. Reuse their exact pin
+  // scores separately from nominations, accounting for edits and new pins.
+  if (pinCache && reuse) {
+    const changed = new Set([...reuse.changed].map(i => notes[i].id));
+    const update = pinUpdate(notes, score, reuse.pinCache.active, pinCache.active, changed);
+    for (let i = 0; i < n; i++) {
+      if (inputDue(i)) await nextSlice();
+      pinCache.rows[i] = update(pinCache.rows[i], i);
     }
   }
 
@@ -318,7 +436,10 @@ export async function scoreGraph(
   edges.sort((a, b) => a.source.localeCompare(b.source) || a.target.localeCompare(b.target));
   return {
     edges,
-    pinCandidates: includePins && !eager ? livePins(notes, score) : pins,
-    memo: remember ? { notes, vectors, nominations, threshold, reuseKey, facts: context?.facts } : undefined,
+    pinCandidates: pinCache ? livePins(notes, score, pinCache) : pins,
+    memo: pinCache ? {
+      notes, vectors, nominations, threshold, reuseKey, facts: context?.facts,
+      maxNominationsPerNote: cap, pinCache,
+    } : undefined,
   };
 }

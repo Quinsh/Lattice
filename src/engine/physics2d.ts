@@ -566,7 +566,8 @@ export function resolvePinGravity(
   previous?: PinWinners,
 ): { winners: PinWinners; changedFollowers: Set<string> } {
   const pulls = new Map<string, PinPull>();
-  const pins = new Map(nodes.filter(n => n.pinned).map(n => [n.id, n]));
+  const pins = new Map<string, typeof nodes[number]>();
+  for (const node of nodes) if (node.pinned) pins.set(node.id, node);
 
   function consider(id: string, pinId: string, score: number, cosine: number) {
     if (!pins.has(pinId) || pins.has(id)) return;
@@ -579,8 +580,14 @@ export function resolvePinGravity(
   }
 
   if (pins.size && candidates) {
+    const strongest = candidates.strongest?.(pins);
     for (const note of nodes) {
       if (note.pinned) continue;
+      if (strongest) {
+        const match = strongest.get(note.id);
+        if (match) consider(note.id, match.id, match.similarity, match.rawCosine);
+        continue;
+      }
       // Lists are sorted by decreasing attraction. Visit all exact ties.
       for (const match of candidates.get(note.id, pins) ?? []) {
         if (match.similarity < (pulls.get(note.id)?.score ?? 0)) break;

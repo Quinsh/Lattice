@@ -1,0 +1,221 @@
+{
+  "cpu": "Apple M5 Pro",
+  "node": "v25.9.0",
+  "count": 2000,
+  "pins": 500,
+  "threshold": 0.4,
+  "runs": 3,
+  "scope": "Synthetic graph scoring and synchronous pin resolution only. No inference, physics or rendering.",
+  "results": [
+    {
+      "dense": false,
+      "step": "graph",
+      "before": {
+        "ms": [
+          910.729,
+          860.053,
+          863.008
+        ],
+        "medianMs": 863.008
+      },
+      "after": {
+        "ms": [
+          922.37,
+          410.054,
+          412.01
+        ],
+        "medianMs": 412.01
+      },
+      "sha256": "2acd52522b341a713a6931e10fb3b0750b73599703d983eb9ec675e08d7a4ceb"
+    },
+    {
+      "dense": false,
+      "step": "initial",
+      "before": {
+        "ms": [
+          160.463,
+          165.272,
+          162.16
+        ],
+        "medianMs": 162.16
+      },
+      "after": {
+        "ms": [
+          0.335,
+          0.097,
+          0.035
+        ],
+        "medianMs": 0.097
+      },
+      "sha256": "643d5437104296e21d906ecb15b2c96ad278f20cfc4af53b12bb6069bd853726"
+    },
+    {
+      "dense": false,
+      "step": "move",
+      "before": {
+        "ms": [
+          158.229,
+          162.361,
+          161.675
+        ],
+        "medianMs": 161.675
+      },
+      "after": {
+        "ms": [
+          0.105,
+          0.069,
+          0.023
+        ],
+        "medianMs": 0.069
+      },
+      "sha256": "643d5437104296e21d906ecb15b2c96ad278f20cfc4af53b12bb6069bd853726"
+    },
+    {
+      "dense": false,
+      "step": "release",
+      "before": {
+        "ms": [
+          159.628,
+          161.876,
+          163.82
+        ],
+        "medianMs": 161.876
+      },
+      "after": {
+        "ms": [
+          0.288,
+          0.163,
+          0.136
+        ],
+        "medianMs": 0.163
+      },
+      "sha256": "643d5437104296e21d906ecb15b2c96ad278f20cfc4af53b12bb6069bd853726"
+    },
+    {
+      "dense": false,
+      "step": "add",
+      "before": {
+        "ms": [
+          162.046,
+          162.449,
+          162.032
+        ],
+        "medianMs": 162.046
+      },
+      "after": {
+        "ms": [
+          0.208,
+          0.166,
+          0.129
+        ],
+        "medianMs": 0.166
+      },
+      "sha256": "643d5437104296e21d906ecb15b2c96ad278f20cfc4af53b12bb6069bd853726"
+    },
+    {
+      "dense": true,
+      "step": "graph",
+      "before": {
+        "ms": [
+          915.074,
+          492.973,
+          476.829
+        ],
+        "medianMs": 492.973
+      },
+      "after": {
+        "ms": [
+          484.95,
+          473.74,
+          469.771
+        ],
+        "medianMs": 473.74
+      },
+      "sha256": "93a108622873e79a023f731be6472793e900dd0c4a9fa8bade9dd5c34edd077f"
+    },
+    {
+      "dense": true,
+      "step": "initial",
+      "before": {
+        "ms": [
+          252.163,
+          257.773,
+          254.917
+        ],
+        "medianMs": 254.917
+      },
+      "after": {
+        "ms": [
+          0.555,
+          0.426,
+          0.407
+        ],
+        "medianMs": 0.426
+      },
+      "sha256": "51ff4730727674696fd379b58c154ff125b4b040a0ead500fb48d60a48093054"
+    },
+    {
+      "dense": true,
+      "step": "move",
+      "before": {
+        "ms": [
+          253.011,
+          257.897,
+          250.157
+        ],
+        "medianMs": 253.011
+      },
+      "after": {
+        "ms": [
+          0.29,
+          0.204,
+          0.227
+        ],
+        "medianMs": 0.227
+      },
+      "sha256": "51ff4730727674696fd379b58c154ff125b4b040a0ead500fb48d60a48093054"
+    },
+    {
+      "dense": true,
+      "step": "release",
+      "before": {
+        "ms": [
+          251.685,
+          251.83,
+          247.67
+        ],
+        "medianMs": 251.685
+      },
+      "after": {
+        "ms": [
+          1.364,
+          0.782,
+          3.204
+        ],
+        "medianMs": 1.364
+      },
+      "sha256": "5cdf125abd3525f745c4766ca4fbc72ea47b4f58a01ef6b021cbbdecd5f4ae88"
+    },
+    {
+      "dense": true,
+      "step": "add",
+      "before": {
+        "ms": [
+          249.796,
+          252.385,
+          255.953
+        ],
+        "medianMs": 252.385
+      },
+      "after": {
+        "ms": [
+          1.338,
+          0.997,
+          1.301
+        ],
+        "medianMs": 1.301
+      },
+      "sha256": "b91568265e46c55c16477284560b6b011e26899d856c56451404274060de95a5"
+    }
+  ]
+}

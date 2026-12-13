@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { it } from "node:test";
+import { it, type TestContext } from "node:test";
 import { createContextIndex } from "../src/engine/contextScorer.ts";
 import { cosineSimilarity, EMBEDDING_DIMENSION, l2Normalize } from "../src/engine/embedder.ts";
 import type { EmbeddingIndex } from "../src/engine/embeddingIndex.ts";
 import { scoreGraph } from "../src/engine/graphScorer.ts";
+import { resolvePinGravity } from "../src/engine/physics2d.ts";
 import type { AtomicNote, SemanticEngineConfig } from "../src/engine/types.ts";
 
 function note(i: number, text = "Sample " + i): AtomicNote {
@@ -71,6 +72,39 @@ it("keeps scalar cosine order and full precision across short final blocks and t
   assert.deepEqual(updated.edges, fresh.edges);
 });
 
+it("rebuilds nominations when the cap shrinks, is disabled, or grows", async () => {
+  const { notes, index } = fixture(144);
+  let prior = await scoreGraph(notes, index, 0.1, config, { includePins: true });
+  for (const cap of [1, 0, 4]) {
+    const next = { ...config, maxNominationsPerNote: cap };
+    const incremental = await scoreGraph(notes, index, 0.1, next, { includePins: true, previous: prior.memo });
+    const fresh = await scoreGraph(notes, index, 0.1, next, { includePins: true });
+    assert.notEqual(prior.edges.length, fresh.edges.length);
+    assert.deepEqual(incremental.edges, fresh.edges);
+    assert.deepEqual(incremental.memo!.nominations, fresh.memo!.nominations);
+    prior = incremental;
+  }
+});
+
+it("retains the old context when the caller replaces a note in the same array", async () => {
+  const { notes, index } = fixture(144);
+  const context = { ...config, enableContextRules: true };
+  const previewText = "Rinse after glazing\n\nPolish beneath base";
+  notes[0] = { ...note(0, "Rinse after glazing Polish beneath base"), previewText };
+  notes[1] = note(1, "Polish by hand");
+  const before = await scoreGraph(notes, index, 1, context, { includePins: true });
+  assert.deepEqual(before.edges, []);
+
+  // Only paragraph boundaries changed. The model input and vectors are identical.
+  notes[0] = { ...notes[0], previewText: undefined };
+  const next = await scoreGraph(notes, index, 1, context, { includePins: true, previous: before.memo });
+  const fresh = await scoreGraph(notes, index, 1, context, { includePins: true });
+  assert.equal(fresh.edges[0]?.evidence?.kind, "shared-reference");
+  assert.deepEqual(next.edges, fresh.edges);
+  assert.deepEqual(next.memo!.nominations, fresh.memo!.nominations);
+  assert.equal(before.pinCandidates.get(notes[0].id), undefined);
+});
+
 it("reuses text analysis without carrying old IDs, capture order, tags or link resolution", () => {
   const notes = [
     note(1, "Email the registrar"), note(2, "team@example.org"), note(3, "Read [[Atlas]]"),
@@ -94,8 +128,7 @@ it("reuses text analysis without carrying old IDs, capture order, tags or link r
   assert.notEqual(ambiguous.pair(2, 3).evidence?.kind, "wikilink");
 });
 
-it("checks cancellation when input gets a turn between blocks", async t => {
-  const { notes, index } = fixture(400);
+function forceBrowserYields(t: TestContext) {
   const original = Object.getOwnPropertyDescriptor(globalThis, "window");
   Object.defineProperty(globalThis, "window", { configurable: true, value: {} });
   t.after(() => {
@@ -104,8 +137,38 @@ it("checks cancellation when input gets a turn between blocks", async t => {
   });
   let now = 0;
   t.mock.method(performance, "now", () => now += 8);
-  const controller = new AbortController();
-  const pending = scoreGraph(notes, index, 0.26, config, { includePins: true, signal: controller.signal });
-  queueMicrotask(() => controller.abort());
-  await assert.rejects(pending, { name: "AbortError" });
+}
+
+it("checks cancellation between graph blocks and during incremental pin refresh", async t => {
+  const { notes, index } = fixture(400);
+  const graph = await scoreGraph(notes, index, 0.26, config, { includePins: true });
+  const pinned = notes.map((n, i) => ({ ...n, pinned: i % 2 === 0 }));
+  forceBrowserYields(t);
+  // With only a mask change, the incremental graph has no dirty nominations.
+  for (const previous of [undefined, graph.memo]) {
+    const controller = new AbortController();
+    const pending = scoreGraph(pinned, index, 0.26, config, {
+      includePins: true, signal: controller.signal, previous,
+    });
+    queueMicrotask(() => controller.abort());
+    await assert.rejects(pending, { name: "AbortError" });
+  }
+});
+
+it("keeps the membership and winners of a yielding rebuild together during a drag", async t => {
+  const { notes, index, vectors } = fixture(192);
+  for (const entry of index.entries.values()) entry.vector = vectors[1];
+  const options = { ...config, maxNominationsPerNote: 0 };
+  notes[1].pinned = true;
+  const first = await scoreGraph(notes, index, 0, options, { includePins: true });
+  notes[0].pinned = true;
+  notes[20].text = "one edited row";
+  forceBrowserYields(t);
+  const pending = scoreGraph(notes, index, 0, options, { includePins: true, previous: first.memo });
+  // The displayed graph sees the new pin while the next graph is still scoring.
+  const drag = resolvePinGravity(notes, first.edges, first.pinCandidates);
+  const next = await pending;
+  const after = resolvePinGravity(notes, next.edges, next.pinCandidates);
+  assert.equal(drag.winners.get(notes[2].id)?.pinId, notes[0].id);
+  assert.deepEqual(after, drag);
 });

@@ -109,6 +109,8 @@ export interface SemanticEngineConfig {
 export type PinMatch = { id: string; similarity: number; rawCosine: number };
 export interface PinCandidates {
   get(id: string, pins?: ReadonlyMap<string, unknown>): PinMatch[] | undefined;
+  /** Exact best match for each note against this live pin set, before graph pruning. */
+  strongest?(pins: ReadonlyMap<string, unknown>): ReadonlyMap<string, Readonly<PinMatch>>;
 }
 
 export interface SemanticGraphResult {
