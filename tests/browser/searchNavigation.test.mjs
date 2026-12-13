@@ -352,3 +352,25 @@ it("does not open the only similarly numbered title for a shorter missing ID", a
   await reader.waitFor();
   assert.match(await reader.innerText(), /XS-4187319 receipt/);
 });
+
+it("puts whole codes ahead of substrings during indexing without widening quoted search", async t => {
+  const { page, rebuild, box, key, reader, selected, card, release } = await open(t, [
+    "XS-4187319 receipt", "# New order\n\nKeep the receipt for XS-418731.", "Mention",
+  ]);
+  await rebuild();
+  await box.fill("XS-418731");
+  assert.match(await selected.innerText(),/New order/);
+  await key("Enter");
+  assert.match(await reader.innerText(),/New order/);
+  await key("Escape");
+  await key("Meta+k");
+  await box.fill("XS-41873");
+  await page.getByText("No exact match",{exact:true}).waitFor();
+  await page.getByText("Text · indexing").waitFor();
+  assert.equal(await card.count(),0);
+  await box.fill('"XS-418731"');
+  await page.getByText("Exact text",{exact:true}).waitFor();
+  assert.match(await selected.innerText(),/XS-4187319 receipt/);
+  assert.equal(await page.getByRole("option").count(),2);
+  await release();
+});

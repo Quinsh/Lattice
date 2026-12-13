@@ -1,3 +1,4 @@
+import { missingIdentifier } from "./engine/lexicalSearch.ts";
 import { textRange } from "./textRange.ts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
 
@@ -33,10 +34,13 @@ export function recentNotes(notes: readonly AtomicNote[], layout: WorkspaceLayou
 
 // The index is derived data. A note can still be found and opened immediately
 // after saving or during a slow first load, even if model startup fails.
-export function textMatches(notes: readonly AtomicNote[], query: string) {
+export function textMatches(notes: readonly AtomicNote[], query: string, preferWholeCodes = false) {
   const q = query.trim().normalize().toLowerCase();
   if (!q) return [];
-  const matches: { note: AtomicNote; offset: number }[] = [];
+  // During model startup, keep XS-123 ahead of an earlier XS-1234.
+  // Quoted queries explicitly request literal substrings in source order.
+  const codes = preferWholeCodes && /[0-9]/.test(q.normalize("NFKC"));
+  const matches: { note: AtomicNote; offset: number; partial: boolean }[] = [];
   for (const note of notes) {
     const text = note.text.normalize().toLowerCase();
     let offset = text.indexOf(q);
@@ -44,9 +48,10 @@ export function textMatches(notes: readonly AtomicNote[], query: string) {
       offset = note.previewText.replace(/\s+/g, " ").normalize().toLowerCase().indexOf(q);
     }
     if (offset < 0 && note.markdown) offset = note.markdown.normalize().toLowerCase().indexOf(q);
-    if (offset >= 0) matches.push({ note, offset });
+    if (offset >= 0) matches.push({ note, offset, partial: codes && missingIdentifier(q, note) });
   }
-  return matches.sort((a, b) => a.offset - b.offset || a.note.id.localeCompare(b.note.id));
+  return matches.sort((a, b) => Number(a.partial) - Number(b.partial)
+    || a.offset - b.offset || a.note.id.localeCompare(b.note.id));
 }
 
 // Show context around a literal hit, including identifiers near the end of

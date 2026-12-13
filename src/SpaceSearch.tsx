@@ -125,20 +125,20 @@ export default function SpaceSearch({ resume, resultTop, engine, notes, layout, 
     if (composing) return null;
     if (!text) return recentNotes(notes, layout).map(note => ({ note }));
     if (literal) {
-      const hits = textMatches(notes, text);
+      const hits = textMatches(notes, text, !exact);
       // Full-width characters and repeated spaces can identify a title
       // without being a literal substring. Quoted queries have no target.
       if (!target || !notes.includes(target)) return hits;
       return [{ note: target, direct: true }, ...hits.filter(hit => hit.note !== target)];
     }
     return results;
-  }, [composing, results, literal, notes, layout, text, target]);
+  }, [composing, results, literal, notes, layout, text, target, exact]);
 
   // Only an explicit choice (including Back to results) follows a note when
   // relevance replaces text order. Otherwise keep the best match at the top.
   const active = selected && matches ? Math.max(0, matches.findIndex(hit => hit.note.id === selected)) : 0;
-  const suggestions = useMemo(() => !!matches?.length && !literal && !matches[0].direct &&
-    missingIdentifier(text, matches[0].note), [matches, literal, text]);
+  const suggestions = useMemo(() => !!matches?.length && !exact && !matches[0].direct &&
+    missingIdentifier(text, matches[0].note), [matches, exact, text]);
   const tentative = suggestions && !selected;
   const activeId = matches?.[active]?.note.id;
   const select = useCallback((id: string) => {
