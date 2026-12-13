@@ -295,6 +295,13 @@ fn is_archived(folder: &Path, stem: &str) -> bool {
         .is_some_and(|archived| archived > 0.0)
 }
 
+// APFS can still resolve the old spelling after a case-only rename. The
+// exact Markdown stem is also the key for archive state and pins. Comparing
+// bytes or the inode alone would allow the old ID to write the new one.
+fn same_filename(path: &Path) -> bool {
+    fs::canonicalize(path).is_ok_and(|actual| actual.file_name() == path.file_name())
+}
+
 fn write_authored<'a>(
     folder: &Path,
     opened: &str,
@@ -332,8 +339,10 @@ fn write_authored<'a>(
     let target = folder.join(name);
     let conflict = || format!("{name} changed on disk. Reopen this Space to see the latest copy.");
     for (day, snapshot) in legacy {
+        let journal = folder.join(format!("{day}.md"));
         if !valid_day(day)
-            || read_regular(&folder.join(format!("{day}.md")))?.as_deref() != snapshot
+            || read_regular(&journal)?.as_deref() != snapshot
+            || (snapshot.is_some() && !same_filename(&journal))
         {
             return Err(format!(
                 "{day}.md changed on disk. Reopen this Space before editing."
@@ -402,6 +411,9 @@ fn write_authored<'a>(
             &original,
             &target.symlink_metadata().map_err(|_| conflict())?,
         ) {
+            return Err(conflict());
+        }
+        if name != LAYOUT && !same_filename(&target) {
             return Err(conflict());
         }
         tmp.persist(target).map_err(|e| e.to_string())?;
@@ -649,6 +661,43 @@ mod tests {
             fs::read_to_string(root.path().join("Original").join(FILE)).unwrap(),
             "original"
         );
+    }
+
+    #[test]
+    fn a_case_only_rename_cannot_redirect_a_stale_save_to_another_document_id() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        fs::write(dir.join(FILE), "old").unwrap();
+        let opened = read_snapshot(dir).unwrap().2;
+        let renamed = "2026-12-11@ABC.md";
+        fs::rename(dir.join(FILE), dir.join(renamed)).unwrap();
+        let layout = r#"{"notes":{"2026-12-11@ABC":{"archivedAt":12}}}"#;
+        fs::write(dir.join(LAYOUT), layout).unwrap();
+        let edit = |id: &str| super::write_note(dir, &opened, id, "new", Some("old"), None);
+        assert!(edit("2026-12-11@ABC").unwrap_err().contains("archived"));
+        assert!(edit(NOTE).unwrap_err().contains("changed on disk"));
+        assert_eq!(fs::read_to_string(dir.join(renamed)).unwrap(), "old");
+        assert_eq!(fs::read_to_string(dir.join(LAYOUT)).unwrap(), layout);
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
+        // Explicitly reopening the unarchived spelling still works.
+        fs::write(dir.join(LAYOUT), "{}").unwrap();
+        edit("2026-12-11@ABC").unwrap();
+        assert_eq!(fs::read_to_string(dir.join(renamed)).unwrap(), "new");
+    }
+
+    #[test]
+    fn a_renamed_journal_cannot_supply_a_stale_layout_binding() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let day = "2026-12-11";
+        let days = Files::from([(day.to_string(), "journal".to_string())]);
+        fs::write(dir.join("2026-12-11.md"), "journal").unwrap();
+        let opened = read_snapshot(dir).unwrap().2;
+        fs::rename(dir.join("2026-12-11.md"), dir.join("2026-12-11.MD")).unwrap();
+        let result = super::write_layout(dir, &opened, "new", None, &days, &[]);
+        assert!(result.unwrap_err().contains("changed on disk"));
+        assert!(!dir.join(LAYOUT).exists());
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
     }
 
     #[test]
