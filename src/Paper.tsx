@@ -106,7 +106,7 @@ export default function Paper({
   const backLabel = reading.query !== undefined ? "Back to results" : "Back";
   const composing = useRef(false);
   const ignoreCancel = useRef(false);
-  const busy = useRef<"typing" | "finishing" | null>(null);
+  const busy = useRef<"typing" | "checking" | "finishing" | null>(null);
   const pressedBackdrop = useRef(false);
   const blank = !draft.trim();
   // A failed write invalidates our assumption that the opened revision is
@@ -357,10 +357,14 @@ export default function Paper({
     setDraft(next);
   }
 
-  async function persist(next: string, then?: Action, asCopy = false) {
+  async function persist(next: string, then?: Action, mode?: "copy" | "check") {
     if (composing.current) return;
     if (busy.current) {
-      if (busy.current === "typing" && next.trim()) queued.current = { text: next, then };
+      // Undo/Redo can reverse a saved checkbox before its write completes.
+      // Keep the last explicit revision under the same serialized writer.
+      if ((busy.current === "typing" || (busy.current === "checking" && mode === "check")) && next.trim()) {
+        queued.current = { text: next, then };
+      }
       return;
     }
     if (!next.trim() && (dirty || next !== markdown)) {
@@ -368,12 +372,12 @@ export default function Paper({
       field.current?.focus();
       return;
     }
-    const copy = copyTarget ?? (asCopy ? newNoteId() : undefined);
+    const copy = copyTarget ?? (mode === "copy" ? newNoteId() : undefined);
     if (next === markdown && !copy && !error) {
       finish(then);
       return;
     }
-    busy.current = write && !then && !copy ? "typing" : "finishing";
+    busy.current = mode === "check" ? "checking" : write && !then && !copy ? "typing" : "finishing";
     setSaving(true);
     setError("");
     try {
@@ -387,8 +391,8 @@ export default function Paper({
         if (separate) setBackupFailed(!backup.prepareCopy(noteId, next));
         for (;;) {
           await save(next);
-          // Only a second deliberate save can submit more text. Typing
-          // alone never changes the exact snapshot requested by Command-S.
+          // Only a deliberate save or a task reversal can submit more text.
+          // Typing alone never changes the snapshot requested by Command-S.
           const pending = queued.current;
           queued.current = undefined;
           setBackupFailed(!backup.committed(next, recoverable.current, !!pending && pending.text !== next));
@@ -437,13 +441,13 @@ export default function Paper({
     if (write) field.current?.focus({ preventScroll: true });
     // Only a clean, saved preview can commit immediately. Never submit an
     // unrelated draft while checking off a task.
-    if (!isNew && !write && !dirty) void persist(next);
+    if (!isNew && !write && !dirty) void persist(next, undefined, "check");
   }
 
   // A checkbox touches exactly one source character. Keep its original
   // spelling (including X and tabs) until Markdown's native history resumes.
   function replayCheck(redo: boolean) {
-    if (write || busy.current || composing.current) return;
+    if (write || (busy.current && busy.current !== "checking") || composing.current) return;
     const from = redo ? undoneChecks.current : previewChecks.current;
     const to = redo ? previewChecks.current : undoneChecks.current;
     const step = from.at(-1);
@@ -452,7 +456,8 @@ export default function Paper({
     to.push(step);
     const next = draft.slice(0, step.raw) + (redo ? step.insert : step.prior) + draft.slice(step.raw + 1);
     edit(next);
-    if (step.autoSave && !dirty) void persist(next);
+    const confirmed = !isNew && !error && !copyTarget && draft === markdown;
+    if (step.autoSave && (confirmed || busy.current === "checking")) void persist(next, undefined, "check");
   }
 
   return (
@@ -655,7 +660,7 @@ export default function Paper({
             </div>
             {error && !blank && (
               <div className="paper-recovery-actions">
-                {!copyTarget && <button disabled={saving} onClick={() => void persist(draft, () => close(""), true)}>
+                {!copyTarget && <button disabled={saving} onClick={() => void persist(draft, () => close(""), "copy")}>
                   Save as copy
                 </button>}
                 {!backupFailed && <button disabled={saving} onClick={keepDraft}>

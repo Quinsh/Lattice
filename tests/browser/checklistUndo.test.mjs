@@ -225,3 +225,50 @@ it("keeps Preview history separate from typing, IME and Find, and abandons Redo 
   await key(undo);
   assert.equal(await field.inputValue(),source);
 });
+
+it("keeps the final rapid Preview Undo or Redo while a checked save has the writer lock", async t => {
+  const source = "- [X] Evening\r\n", checkedOff = "- [ ] Evening\r\n";
+  const {page, key, check, saved, stored} = await open(t,source);
+  await check("Evening");
+  await saved();
+  assert.deepEqual(await stored(), {file:checkedOff,drafts:[]});
+  for (const endChecked of [false,true]) {
+    await page.evaluate(() => new Promise(held => {
+      navigator.locks.request("lattice-space:",() => new Promise(done => { window.releaseCheck = done; held(); }));
+    }));
+    await key(undo);
+    await page.getByText("Saving…", {exact:true}).waitFor();
+    await key(redo);
+    if (endChecked) await key(undo);
+    const expected = endChecked ? source : checkedOff;
+    assert.deepEqual(await stored(), {file:checkedOff,drafts:[expected]});
+    await page.evaluate(() => window.releaseCheck());
+    await saved();
+    assert.deepEqual(await stored(), {file:expected,drafts:[]});
+    assert.equal(await page.getByRole("checkbox").isChecked(),endChecked);
+  }
+});
+
+it("keeps an in-flight Preview reversal as a recoverable copy on an external conflict", async t => {
+  const original = "- [ ] Camera";
+  const {page,key,check,stored} = await open(t,original);
+  await page.evaluate(() => new Promise(held => {
+    navigator.locks.request("lattice-space:", () => new Promise(done => { window.releaseCheck = done; held(); }));
+  }));
+  await check("Camera");
+  await page.getByText("Saving…", {exact:true}).waitFor();
+  await key(undo);
+  assert.deepEqual(await stored(),{file:original,drafts:[original]});
+  await page.evaluate(id => {
+    localStorage.setItem("lattice-days",JSON.stringify({[id]:"External change"}));
+    window.releaseCheck();
+  },id);
+  await page.getByText(/Save failed/).waitFor();
+  assert.deepEqual(await stored(),{file:"External change",drafts:[original]});
+  await page.getByRole("button",{name:"Save as copy"}).click();
+  await page.locator(".paper-backdrop").waitFor({state:"hidden"});
+  const files = await page.evaluate(() => JSON.parse(localStorage.getItem("lattice-days")));
+  assert.equal(files[id],"External change");
+  assert.deepEqual(Object.values(files).sort(),[original,"External change"]);
+  assert.equal((await stored()).drafts.length,0);
+});
