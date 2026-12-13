@@ -53,7 +53,12 @@ function documentFor(note: AtomicNote) {
   return doc;
 }
 
-function hasPhrase(body: string, query: string) {
+function codeLike(key: string) {
+  return key.length >= 4 && /^[\p{L}\p{M}\d_@:./#-]+$/u.test(key) &&
+    /\d/.test(key) && /[\p{L}_@:#-]/u.test(key);
+}
+
+function hasPhrase(body: string, query: string, code: boolean) {
   let index = body.indexOf(query);
   if (index < 0) return false;
   if (CJK.test(query)) return true;
@@ -61,29 +66,36 @@ function hasPhrase(body: string, query: string) {
   while (index >= 0) {
     const start = index === 0 || !word.test(query[0]) || !word.test(body[index - 1]);
     const end = index + query.length;
-    if (start && (end === body.length || !word.test(query.at(-1)!) || !word.test(body[end]))) return true;
+    if (start && (end === body.length || !word.test(query.at(-1)!) || !word.test(body[end]))) {
+      // A separator inside a longer code is part of the token. Punctuation
+      // followed by a space or end of text can still end a sentence.
+      const joined = code && (
+        (index >= 2 && /[-_.]/.test(body[index - 1]) && word.test(body[index - 2])) ||
+        (end + 1 < body.length && /[-_.]/.test(body[end]) && word.test(body[end + 1]))
+      );
+      if (!joined) return true;
+    }
     index = body.indexOf(query, index + 1);
   }
   return false;
 }
 
-function containsPhrase({ body, markdown, visible }: SearchDocument, key: string) {
-  return hasPhrase(body, key) || hasPhrase(markdown, key) || (visible !== body && hasPhrase(visible, key));
+function containsPhrase({ body, markdown, visible }: SearchDocument, key: string, code = false) {
+  return hasPhrase(body, key, code) || hasPhrase(markdown, key, code) || (visible !== body && hasPhrase(visible, key, code));
 }
 
 // A code-like query often means "find this exact record". Phrase hits
 // always lead the ranked list, so inspecting the first result suffices.
 export function missingIdentifier(query: string, first: AtomicNote) {
   const key = searchText(query);
-  return key.length >= 4 && /^[\p{L}\p{M}\d_@:./#-]+$/u.test(key) &&
-    /\d/.test(key) && /[\p{L}_@:#-]/u.test(key) && !containsPhrase(documentFor(first), key);
+  return codeLike(key) && !containsPhrase(documentFor(first), key, true);
 }
 
 /** For navigation only, after ranking. Never promote "ham" in "Hammock"
  * over a complete word elsewhere. Keep ambiguous starts in relevance order. */
 export function interruptedTitle(query: string, hits: readonly { note: AtomicNote }[]) {
   const key = searchText(query);
-  if (CJK.test(key) || !/[\p{L}\p{N}]$/u.test(key) ||
+  if (codeLike(key) || CJK.test(key) || !/[\p{L}\p{N}]$/u.test(key) ||
     (key.match(/[\p{L}\p{N}]/gu)?.length ?? 0) < 3) return;
   let candidate: AtomicNote | undefined;
   for (const { note } of hits) {
@@ -102,6 +114,7 @@ export function interruptedTitle(query: string, hits: readonly { note: AtomicNot
 /** BM25 signals are scoped to the requested notes. No query enters the cache. */
 function lexicalSignals(query: string, notes: readonly AtomicNote[]) {
   const text = searchText(query);
+  const code = codeLike(text);
   const docs = notes.map(documentFor);
   const length = docs.reduce((sum, doc) => sum + doc.length, 0);
   const avg = length / docs.length || 1;
@@ -121,7 +134,7 @@ function lexicalSignals(query: string, notes: readonly AtomicNote[]) {
       coverage += weight;
     }
     const exact = body === text || markdown === text || visible === text;
-    const phrase = exact || containsPhrase(doc, text);
+    const phrase = exact || containsPhrase(doc, text, code);
     return { exact, phrase, bm25: score / max, coverage: coverage / max };
   });
 }

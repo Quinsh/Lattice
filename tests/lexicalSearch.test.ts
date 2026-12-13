@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { rankByRelevance } from "../src/engine/lexicalSearch.ts";
+import { interruptedTitle, missingIdentifier, rankByRelevance } from "../src/engine/lexicalSearch.ts";
 import { LatticeSemanticEngine, type AtomicNote } from "../src/engine/semanticEngine.ts";
 
 function doc(id: string, text: string, markdown?: string): AtomicNote {
@@ -68,4 +68,18 @@ it("ranks an entire visible phrase across a wikilink alias and keeps its source 
   assert.equal(rank("2026-12-08@3")[0].note.id,"a");
   source.previewText = "Our Juniper grove shelters otters.";
   assert.equal(rank("Juniper reserve")[0].note.id,"b");
+});
+
+it("never treats a neighboring identifier as an unfinished title or a complete code", () => {
+  const key = "XS-418731";
+  for (const title of ["XS-4187319 receipt", "XS-418731-b", "XS-418731_v2", "AB-XS-418731", "XS-418731.7"]) {
+    const neighbor = doc("a", title);
+    assert.equal(interruptedTitle(key, [{note:neighbor}]), undefined, title);
+    assert.equal(missingIdentifier(key, neighbor), true, title);
+    const actual = doc("b", "Use XS-418731. Verify the invoice.");
+    assert.equal(rankByRelevance(key, [neighbor,actual], n => n === actual ? 0 : 1)[0].note.id, "b", title);
+  }
+  for (const text of ["XS-418731", "(XS-418731)", "See XS-418731-b vs XS-418731."]) {
+    assert.equal(missingIdentifier(key, doc("a",text)),false,text);
+  }
 });

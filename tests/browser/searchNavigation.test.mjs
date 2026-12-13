@@ -331,3 +331,22 @@ it("labels guesses for a missing identifier and keeps queued Return from opening
   await page.getByText("No text matches").waitFor();
   assert.equal(await page.getByRole("option").count(),0);
 });
+
+it("does not open the only similarly numbered title for a shorter missing ID", async t => {
+  const {page, box, key, card, reader, hold, waiting, release} = await open(t, [
+    "XS-4187319 receipt", "Unrelated lunch plans",
+  ]);
+  await hold();
+  await key("Meta+k");
+  await box.fill("XS-418731");
+  await key("Enter");
+  await waiting();
+  await release();
+  await page.getByText("No exact match", {exact:true}).waitFor();
+  assert.equal(await reader.count(),0);
+  assert.equal(await card.count(),0);
+  await box.fill("XS-4187319");
+  await key("Enter");
+  await reader.waitFor();
+  assert.match(await reader.innerText(), /XS-4187319 receipt/);
+});
