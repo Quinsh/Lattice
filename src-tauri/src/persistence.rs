@@ -58,12 +58,29 @@ fn check_folder(folder: &Path, expected: &str) -> Result<(), String> {
 #[cfg(unix)]
 fn lock_folder(folder: &Path, write: bool) -> Result<fs::File, String> {
     let file = fs::File::open(folder).map_err(|e| e.to_string())?;
-    let result = if write {
-        file.lock()
-    } else {
-        file.lock_shared()
-    };
-    result.map_err(|e| format!("Could not lock this Space: {e}"))?;
+    // Bound acquisition here, before staging a write. A frontend timeout
+    // could abandon an IPC request that later acquires the lock and commits.
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if Instant::now() >= deadline {
+            return Err(
+                "This Space is busy in another window or app. Try again in a moment.".into(),
+            );
+        }
+        let result = if write {
+            file.try_lock()
+        } else {
+            file.try_lock_shared()
+        };
+        match result {
+            Ok(()) => break,
+            Err(fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(20)),
+            Err(fs::TryLockError::Error(e)) => {
+                return Err(format!("Could not lock this Space: {e}"))
+            }
+        }
+    }
     check_folder(
         folder,
         &identity(&file.metadata().map_err(|e| e.to_string())?),
@@ -656,6 +673,26 @@ mod tests {
         fs::remove_file(dir.join(FILE)).unwrap();
         assert!(write_note(dir, NOTE, "stale", Some(markdown), None).is_err());
         assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn contended_reads_and_writes_time_out_before_staging_and_can_retry() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        fs::write(dir.join(FILE), "original").unwrap();
+        let lock = lock_folder(dir, true).unwrap();
+        std::thread::scope(|scope| {
+            let read = scope.spawn(|| read_snapshot(dir));
+            let write = scope.spawn(|| write_note(dir, NOTE, "pending", Some("original"), None));
+            assert!(read.join().unwrap().unwrap_err().contains("busy"));
+            assert!(write.join().unwrap().unwrap_err().contains("busy"));
+        });
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+        drop(lock);
+        assert_eq!(read_space(dir).unwrap().0[NOTE], "original");
+        write_note(dir, NOTE, "retry", Some("original"), None).unwrap();
+        assert_eq!(read_space(dir).unwrap().0[NOTE], "retry");
     }
 
     #[cfg(unix)]
