@@ -462,16 +462,23 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
     await triggerKingAutoPlace(spacing.kingDistance);
   }
 
+  function changeSpacing(next: Partial<PhysicsSpacingSettings>) {
+    // A small map with Reduce Motion can settle in a child's layout effect.
+    // Its cache signature must already reflect the new spacing at that point.
+    engine.setSpacing(next);
+    setSpacing(previous => ({ ...previous, ...next }));
+  }
+
   function updateNodeDistance(nextValue: number) {
     cancelAutoPlace();
     const clamped = clampDistance(nextValue, 1);
-    setSpacing((prev) => ({ ...prev, nodeDistance: clamped }));
+    changeSpacing({ nodeDistance: clamped });
   }
 
   function updateKingDistance(nextValue: number) {
     cancelAutoPlace();
     const clamped = clampDistance(nextValue, 1);
-    setSpacing((prev) => ({ ...prev, kingDistance: clamped }));
+    changeSpacing({ kingDistance: clamped });
     if (kingCount >= 2) {
       clearTimeout(kingRebalanceTimerRef.current);
       kingRebalanceTimerRef.current = window.setTimeout(() => {
@@ -482,8 +489,9 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
 
   function resetSpacingSettings() {
     cancelAutoPlace();
-    setSpacing({ nodeDistance: 1, kingDistance: 1 });
-    if (kingCount >= 2) {
+    changeSpacing({ nodeDistance: 1, kingDistance: 1 });
+    // Resetting floating spacing alone is not a request to move pins.
+    if (spacing.kingDistance !== 1 && kingCount >= 2) {
       void triggerKingAutoPlace(1);
     }
   }

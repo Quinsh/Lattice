@@ -521,3 +521,31 @@ it("keeps the grabbed point under the pointer if Auto place finishes during a ho
   const result = await center(card(0));
   assert(Math.hypot(result.x - a.x - 100, result.y - a.y - 70) < 1, JSON.stringify(result));
 });
+
+it("records the spacing used by a synchronous layout so reopening never solves it again", async t => {
+  const { page, key, card, button } = await open(t,
+    ["West orchard", "East gate", "[[West orchard]] pruning", "Travel by subway", "Water lilies", "East tickets"],
+    [[-400,0],[400,0]]);
+  const signature = () => page.evaluate(() => window.writes.at(-1)?.settledLayout);
+  const geometry = () => page.locator(".glassnote").evaluateAll(nodes => nodes.map(el => el.style.transform));
+  await page.waitForFunction(() => window.writes.at(-1)?.settledLayout);
+  const initial = await signature();
+  await key("Meta+,");
+  await page.getByLabel("Floating note distance").press("End");
+  await key("Escape");
+  await page.waitForFunction(previous => window.writes.at(-1)?.settledLayout !== previous, initial);
+  const adjusted = await geometry();
+  await page.reload();
+  await card(0).waitFor();
+  assert.deepEqual(await geometry(), adjusted);
+  await button("Settings").click();
+  await button("Reset").click();
+  await key("Escape");
+  await page.waitForFunction(expected => window.writes.at(-1)?.settledLayout === expected, initial);
+  const reset = await geometry();
+  assert.deepEqual(reset.slice(0, 2), adjusted.slice(0, 2), "Reset moved untouched manual pins");
+  assert.equal(await button("Undo").count(), 0);
+  await page.reload();
+  await card(0).waitFor();
+  assert.deepEqual(await geometry(), reset);
+});
