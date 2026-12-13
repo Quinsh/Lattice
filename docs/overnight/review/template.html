@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'"
+    />
+    <link rel="icon" href="@@icon@@" />
+    <title>Lattice · Overnight review</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #101113;
+        --panel: #191a1e;
+        --line: #313238;
+        --text: #c6c8d1;
+        --weak: #a0a2af;
+        --bright: #f4f4f7;
+        --accent: #bcb8ff;
+        --tint: #242436;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          16px/1.65 -apple-system,
+          BlinkMacSystemFont,
+          "Helvetica Neue",
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+        overflow-wrap: anywhere;
+      }
+      button {
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        border: 0;
+        background: none;
+      }
+      a {
+        color: var(--accent);
+        text-decoration-color: #aaa5fe63;
+        text-underline-offset: 4px;
+      }
+      a:hover {
+        color: var(--bright);
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 4px;
+      }
+      .shell {
+        max-width: 1380px;
+        margin: auto;
+        padding: 0 5vw;
+        display: grid;
+        grid-template-columns: 196px minmax(0, 1fr);
+        gap: clamp(42px, 6vw, 116px);
+      }
+      nav {
+        position: sticky;
+        top: 0;
+        height: 100vh;
+        overflow: auto;
+        align-self: start;
+        display: flex;
+        flex-direction: column;
+        padding: 48px 8px 32px;
+        font-size: 14px;
+      }
+      nav a {
+        text-decoration: none;
+        color: var(--weak);
+        border-radius: 7px;
+        padding: 6px 10px;
+        margin: 1px 0;
+        line-height: 1.65;
+      }
+      nav .wordmark {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding-left: 3px;
+        letter-spacing: -0.7px;
+        margin-bottom: 32px;
+        font-size: 23px;
+        line-height: 30px;
+        font-weight: 650;
+        color: var(--bright);
+      }
+      .wordmark img {
+        width: 34px;
+        height: 34px;
+      }
+      nav a[href="#gallery"] {
+        margin: 0 0 11px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: #dddce7;
+      }
+      nav a[aria-current],
+      nav a:hover {
+        color: var(--bright);
+        background: #24252b;
+      }
+      nav .low {
+        margin-top: auto;
+        padding: 26px 10px 0;
+        color: var(--weak);
+        font-size: 12px;
+        line-height: 1.6;
+      }
+      main {
+        min-width: 0;
+        padding: 64px 0 110px;
+        max-width: 920px;
+      }
+      header {
+        padding-bottom: 18px;
+      }
+      header span {
+        color: var(--weak);
+        font-size: 13px;
+        letter-spacing: 0.02em;
+      }
+      h1,
+      h2,
+      h3,
+      strong,
+      th {
+        color: var(--bright);
+      }
+      h1 {
+        font-size: clamp(35px, 4.2vw, 56px);
+        line-height: 1.08;
+        letter-spacing: -0.047em;
+        margin: 13px 0 27px;
+        font-weight: 620;
+      }
+      h2 {
+        margin: 64px 0 20px;
+        border-top: 1px solid var(--line);
+        padding-top: 30px;
+        line-height: 1.22;
+        font-size: 29px;
+        font-weight: 610;
+        letter-spacing: -0.035em;
+        scroll-margin-top: 15px;
+      }
+      h3 {
+        font-size: 20px;
+        letter-spacing: -0.022em;
+        line-height: 1.35;
+        margin: 40px 0 14px;
+        scroll-margin-top: 20px;
+      }
+      #executive-summary {
+        margin-top: 0;
+        padding-top: 6px;
+        border: 0;
+        font-size: 21px;
+      }
+      p {
+        max-width: 79ch;
+        margin: 0.95em 0;
+      }
+      strong {
+        font-weight: 610;
+      }
+      ul,
+      ol {
+        padding-left: 1.3em;
+        max-width: 81ch;
+      }
+      li {
+        padding-left: 0.25em;
+        margin: 0.7em 0;
+      }
+      li::marker {
+        color: var(--accent);
+        font-weight: 550;
+      }
+      pre,
+      code {
+        font:
+          0.89em/1.5 ui-monospace,
+          "SF Mono",
+          Menlo,
+          monospace;
+        background: #22242b;
+        color: #e2e3f1;
+        border-radius: 5px;
+        padding: 2px 4px;
+      }
+      pre {
+        background: #191b20;
+        border: 1px solid var(--line);
+        padding: 18px;
+        border-radius: 10px;
+        overflow: auto;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      pre code {
+        background: none;
+        font: inherit;
+        padding: 0;
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+        padding: 21px 0;
+        gap: 15px;
+        margin: 4px 0 12px;
+      }
+      .stats b {
+        display: block;
+        color: var(--bright);
+        font-size: clamp(20px, 2.1vw, 30px);
+        line-height: 1.35;
+        font-weight: 570;
+        letter-spacing: -0.025em;
+        margin-bottom: 4px;
+      }
+      .stats span {
+        font-size: 13px;
+      }
+      .stats small {
+        color: var(--weak);
+        font-size: 12px;
+      }
+      .stats div + div {
+        border-left: 1px solid var(--line);
+        padding-left: 1.6vw;
+      }
+      .stats div {
+        font-variant-numeric: tabular-nums;
+      }
+      header p {
+        font-size: 13px;
+        color: var(--weak);
+        margin: 8px 0;
+      }
+      .data {
+        margin: 20px 0 24px;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        overflow: auto;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 14px;
+        line-height: 1.55;
+        font-variant-numeric: tabular-nums;
+      }
+      th,
+      td {
+        padding: 12px 14px;
+        vertical-align: top;
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+      }
+      td[style*="right"],
+      th[style*="right"] {
+        min-width: 125px;
+      }
+      tr:last-child td {
+        border-bottom: none;
+      }
+      th {
+        font-weight: 540;
+        background: var(--panel);
+      }
+      td:first-child {
+        min-width: 150px;
+        color: #e0e1eb;
+      }
+      tr:hover td {
+        background: #ffffff04;
+      }
+      #files-concurrency-and-recovery + .data td:first-child {
+        width: 32%;
+      }
+      #what-was-verified ~ .data td:nth-child(2) {
+        min-width: 110px;
+      }
+      #git-handoff ~ .data td {
+        width: 45%;
+      }
+      #gallery {
+        font-size: 35px;
+        margin-top: 84px;
+      }
+      .controls {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin: 22px 0 12px;
+      }
+      .controls button,
+      .close {
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 5px 13px;
+        font-size: 14px;
+        line-height: 1.55;
+      }
+      .controls button[aria-pressed="true"] {
+        color: #dcdafa;
+        background: var(--tint);
+        border-color: #6c6895;
+      }
+      .controls button:hover,
+      .close:hover {
+        color: white;
+        border-color: var(--weak);
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+        margin: 16px 0;
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        margin: 0 0 7px;
+        font-size: 14px;
+        color: var(--weak);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .enlarge {
+        padding: 0;
+        display: block;
+        width: 100%;
+        border-radius: 9px;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        cursor: zoom-in;
+      }
+      .enlarge:hover {
+        border-color: var(--accent);
+      }
+      .enlarge img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      #gallery-section table {
+        table-layout: fixed;
+      }
+      #gallery-section table td:first-child {
+        min-width: 0;
+      }
+      #gallery-section th,
+      #gallery-section td {
+        width: 50%;
+        padding: 12px;
+      }
+      #gallery-section td strong {
+        font-size: 14px;
+        font-weight: 540;
+      }
+      dialog {
+        border: 1px solid var(--line);
+        background: var(--bg);
+        color: var(--bright);
+        border-radius: 14px;
+        max-width: 97vw;
+        max-height: 96vh;
+        padding: 14px;
+        box-shadow: 0 21px 75px #0008;
+      }
+      dialog::backdrop {
+        background: #000d;
+      }
+      dialog div {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 18px;
+        font-size: 14px;
+        padding: 0 2px 12px;
+      }
+      dialog img {
+        max-height: calc(96vh - 90px);
+        max-width: calc(97vw - 36px);
+        display: block;
+        border-radius: 5px;
+        cursor: zoom-out;
+      }
+      body:has(dialog[open]) {
+        overflow: hidden;
+      }
+      @media (max-width: 970px) {
+        .shell {
+          display: block;
+          padding: 0 5%;
+        }
+        nav {
+          position: static;
+          height: auto;
+          display: flex;
+          flex-direction: row;
+          flex-wrap: wrap;
+          gap: 1px;
+          overflow: visible;
+          border-bottom: 1px solid var(--line);
+          padding: 16px 0 16px;
+        }
+        nav a {
+          font-size: 13px;
+          padding: 4px 9px;
+        }
+        nav .wordmark {
+          width: 100%;
+          margin: 0 0 8px;
+        }
+        nav a[href="#gallery"] {
+          margin: 0;
+        }
+        nav .low {
+          display: none;
+        }
+        main {
+          padding-top: 34px;
+        }
+      }
+      @media (max-width: 610px) {
+        body {
+          font-size: 15px;
+        }
+        nav a {
+          font-size: 12px;
+        }
+        .stats {
+          grid-template-columns: auto;
+          gap: 10px;
+          padding: 14px 0;
+        }
+        .stats b {
+          margin: 0;
+          font-size: 17px;
+        }
+        .stats div + div {
+          border: 0;
+          padding: 0;
+        }
+        .stats div {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 9px;
+        }
+        .stats span {
+          text-align: right;
+          font-size: 12px;
+        }
+        .pair {
+          grid-template-columns: 1fr;
+        }
+        h2 {
+          margin-top: 40px;
+          font-size: 25px;
+        }
+        .data {
+          border-radius: 7px;
+        }
+        th,
+        td {
+          font-size: 13px;
+          padding: 9px;
+        }
+        .data:not(#gallery-section .data) table {
+          min-width: 460px;
+        }
+        #gallery-section td,
+        #gallery-section th {
+          padding: 6px;
+        }
+        header {
+          padding-bottom: 12px;
+        }
+      }
+      @media print {
+        nav,
+        .controls,
+        dialog {
+          display: none;
+        }
+        body {
+          background: white;
+          color: #16171b;
+          font-size: 10pt;
+        }
+        h1,
+        h2,
+        h3,
+        th,
+        strong,
+        a,
+        td:first-child,
+        .stats b {
+          color: #20212a;
+        }
+        .shell {
+          display: block;
+          padding: 0;
+        }
+        main {
+          padding: 0;
+        }
+        code,
+        pre,
+        th {
+          background: #f5f5f5;
+          color: #292a31;
+        }
+        .pair[hidden] {
+          display: grid !important;
+        }
+        figure,
+        tr,
+        .pair,
+        pre {
+          break-inside: avoid;
+        }
+        h2,
+        h3 {
+          break-after: avoid;
+        }
+        td,
+        th {
+          font-size: 9pt;
+        }
+        .data {
+          overflow: visible;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <nav aria-label="Contents">
+        <a class="wordmark" href="#report"><img alt="" src="@@icon@@" />Lattice</a>
+        <a href="#gallery"
+          ><svg
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.3"
+            viewBox="0 0 16 16"
+          >
+            <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+            <path d="M8 3v10" /></svg
+          >Before and after</a
+        >
+        @@nav@@
+        <div class="low">Local build · Apple silicon<br />Source 932d618</div>
+      </nav>
+      <main id="report">
+        <header>
+          <span>December 13, 2026 &nbsp;·&nbsp; macOS 26.6.2 &nbsp;·&nbsp; M5 Pro</span>
+          <h1>Lattice overnight review</h1>
+          <div class="stats">
+            <div><b>14.11 → 6.09 s</b><span>Fresh map · 500 notes</span></div>
+            <div><b>3.46 → 0.69 s</b><span>Warm map · 500 notes</span></div>
+            <div><b>.698 → .810</b><span>Neural search · nDCG@5</span></div>
+          </div>
+          <p>Synthetic trials on this Mac. Startup uses the second frame callback. Search uses 36 queries.</p>
+        </header>
+        @@main@@
+        <section id="gallery-section">
+          <h2 id="gallery">Before and after</h2>
+          @@note@@
+          <div class="controls" aria-label="Compare views" role="group">@@select@@</div>
+          <div aria-live="polite">@@pairs@@</div>
+          <p>
+            Choose a view, then click either image to enlarge it. Use the arrow keys to compare the two
+            versions. Escape closes the image.
+          </p>
+          @@appendix@@
+          <p><a href="#report">Return to the summary ↑</a></p>
+        </section>
+      </main>
+    </div>
+    <dialog aria-labelledby="caption">
+      <div><span id="caption"></span><button class="close" type="button" autofocus>Close</button></div>
+      <img alt="" />
+    </dialog>
+    <script>
+      const all = (s) => Array.from(document.querySelectorAll(s));
+      const dialog = document.querySelector("dialog"),
+        large = dialog.querySelector("img"),
+        caption = document.querySelector("#caption");
+      let active;
+      function show(button) {
+        const img = button.querySelector("img");
+        active = button;
+        large.src = img.src;
+        large.alt = img.alt;
+        caption.textContent = img.alt;
+        if (!dialog.open) dialog.showModal();
+      }
+      all(".controls button").forEach((button) =>
+        button.addEventListener("click", () => {
+          all(".controls button").forEach((el) => el.setAttribute("aria-pressed", String(el === button)));
+          all(".pair").forEach((el) => (el.hidden = el.id !== button.getAttribute("aria-controls")));
+        }),
+      );
+      all(".enlarge").forEach((button) => button.addEventListener("click", () => show(button)));
+      dialog.querySelector(".close").onclick = large.onclick = () => dialog.close();
+      dialog.addEventListener("click", (e) => {
+        if (e.target === dialog) dialog.close();
+      });
+      dialog.addEventListener("keydown", (e) => {
+        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+        const container = active.closest(".pair,tr");
+        if (!container) return;
+        const list = container.querySelectorAll(".enlarge");
+        if (list.length === 2) {
+          e.preventDefault();
+          show(list[e.key === "ArrowRight" ? 1 : 0]);
+        }
+      });
+      const nav = all("nav a:not(.wordmark)"),
+        sections = nav.map((a) => document.querySelector(a.hash)).sort((a, b) => a.offsetTop - b.offsetTop);
+      function update() {
+        const current = sections.filter((s) => s.getBoundingClientRect().top < 100).at(-1) || sections[0];
+        for (const a of nav) {
+          if (a.hash === "#" + current.id) a.setAttribute("aria-current", "location");
+          else a.removeAttribute("aria-current");
+        }
+      }
+      window.addEventListener("scroll", update, { passive: true });
+      update();
+    </script>
+  </body>
+</html>

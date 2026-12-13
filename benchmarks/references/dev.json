@@ -1,0 +1,322 @@
+[
+  [
+    "loan-crate",
+    "none",
+    "headings",
+    "# Gallery changeover\n\nPhotograph the frame before it goes in the crate.",
+    "# Weekend surprise\n\nPhotograph the puppy in that blue raincoat.",
+    "Separate instructions. No named object, person or destination in common."
+  ],
+  [
+    "seal",
+    "none",
+    "aliases",
+    "# Textile wing\n\nReplace the frayed mounting tape. [[Hearth case|north wall]]",
+    "# Errands after lunch\n\nReplace the cracked bottle lid on my thermos.",
+    "Imperatives in different paragraphs. The display link has no bearing on the errand."
+  ],
+  [
+    "ticket",
+    "none",
+    "aliases",
+    "# Ticket audit\n\nReconcile the cash drawer for [[Late access|Thursday evening]].",
+    "# Train home\n\nReconcile mileage with the replacement bus receipts.",
+    "Two different bookkeeping tasks. A similar topic does not identify a shared reference."
+  ],
+  [
+    "cut",
+    "none",
+    "aliases",
+    "# Caption review\n\nTrim the last sentence of [[Studio plaque|the label]].",
+    "# Kitchen garden\n\nTrim the roots before the first frost.",
+    "A shared verb is not an entity."
+  ],
+  [
+    "mailing-list",
+    "none",
+    "tasks",
+    "# Guest passes\n\n- [ ] Print the temporary lanyards",
+    "- [x] Print the map for our camping trip.",
+    "Independent checklists."
+  ],
+  [
+    "return",
+    "none",
+    "tasks",
+    "# Paper samples\n\n- [ ] Return the borrowed swatch book to [[Material library|the collection]]",
+    "## After the recital\n\n1. [ ] Return the viola to its owner.",
+    "Different belongings, destinations and actions."
+  ],
+  [
+    "household",
+    "none",
+    "soft-break",
+    "Move the stone indoors.\nWipe the plinth with a lint-free cloth.",
+    "Put the groceries away.\nWipe the glass lid and store under the sink.",
+    "Separate short instruction lines."
+  ],
+  [
+    "inbox",
+    "none",
+    "blocks",
+    "# Sponsor email\n\nBudget approval came through.\n\nForward the invoice to accounts.",
+    "# Personal mail\n\nForward the change of address form to the landlord.",
+    "Independent paragraphs and actions."
+  ],
+  [
+    "permission",
+    "none",
+    "blocks",
+    "* Ask before handling the new display.\n* Obtain a signature for the photo license.",
+    "The bank called about my missing card.\n\nObtain a replacement before traveling.",
+    "Different tasks, distinct contexts."
+  ],
+  [
+    "thermostat",
+    "none",
+    "blocks",
+    "## Climate log\n\n> Calibrate the humidity sensors before doors open.",
+    "### Marathon\n\nCalibrate the foot pod on the track first.",
+    "Block quotation uses the same verb as a personal reminder."
+  ],
+  [
+    "muse",
+    "none",
+    "partial-names",
+    "Shipping receipt signed by Rosa Howard near the courtyard.",
+    "Kitchen towels ordered for Rosa Marin at the bakery.",
+    "Different people sharing a given name."
+  ],
+  [
+    "wood",
+    "none",
+    "partial-names",
+    "Sound technician Eric Wood needs a second microphone.",
+    "Put the spare keys in Wood Hall after rehearsal.",
+    "A surname and a building are not the same referent."
+  ],
+  [
+    "cold",
+    "none",
+    "ambiguous",
+    "Patch the leak where the **Mercury** pipe joins the old mixer.",
+    "Photograph **Mercury** just before sunrise if the clouds break.",
+    "Here Mercury identifies a pipe product and a planet."
+  ],
+  [
+    "terminal",
+    "none",
+    "code",
+    "Quick demo for interns\n\n```\n[[South terrace]]\n```",
+    "# South terrace\n\nBistro tables are in the storage unit.",
+    "A code example is not an authored edge to this location."
+  ],
+  [
+    "illustration",
+    "none",
+    "code",
+    "Syntax sample for next week's workshop: `[[River map]]`",
+    "# River map\n\nCheck the old shoreline and print at half size.",
+    "An inline literal is not a navigation instruction."
+  ],
+  [
+    "example",
+    "none",
+    "code",
+    "Paste this sample in the style guide:\n\n```text\n#linear-light\n```",
+    "Try dimming down the hallway. #linear-light",
+    "A fenced example should not act like a user-assigned tag."
+  ],
+  [
+    "demo-mail",
+    "none",
+    "code",
+    "Tutorial screenshot text\n\n```\necho visitor@example.org\n```",
+    "visitor@example.org\n\nTemporary inbox for the sketch club.",
+    "A placeholder in the tutorial is not a contact reference."
+  ],
+  [
+    "secret",
+    "none",
+    "code",
+    "The sample macro expands `@lenses` to placeholder text in a demo.",
+    "Check the new photo on @lenses before opening.",
+    "Code literal and social account are unrelated."
+  ],
+  [
+    "coins",
+    "none",
+    "generic",
+    "Tentative start time is 9 AM. Bring cake plates.",
+    "Train seats drop at 6 AM on the first Monday.",
+    "A time abbreviation is too generic alone."
+  ],
+  [
+    "site",
+    "none",
+    "generic",
+    "Reference for wall mounts https://example.org/demo",
+    "Bake sale schedule https://example.org/booth",
+    "Sharing a generic website does not identify a shared source."
+  ],
+  [
+    "portrait",
+    "link",
+    "aliases",
+    "Two screws are loose in [[Hearth case|the glass deck]].",
+    "# Hearth case\n\nUse soft wool near the trim.",
+    "The alias explicitly resolves to a note."
+  ],
+  [
+    "night",
+    "link",
+    "aliases",
+    "- [ ] Confirm the lift rules in [[Late access|the closing checklist]]",
+    "# Late access\n\nFreight elevator shuts at nine.",
+    "A task contains a direct link."
+  ],
+  [
+    "labels",
+    "link",
+    "links",
+    "Read [[Studio plaque]] before the class arrives.",
+    "# Studio plaque\n\nNames must be printed in order of appearance.",
+    "Direct named document."
+  ],
+  [
+    "texture",
+    "link",
+    "multilingual",
+    "請查一下 [[Material library|樣本庫]] 的棉布。",
+    "# Material library\n\nAsk the collection manager for the new set.",
+    "Authored alias crosses languages."
+  ],
+  [
+    "artist",
+    "reference",
+    "names",
+    "A print by Louise Bourgeois arrived early.",
+    "We need another copy of the Louise Bourgeois catalogue.",
+    "A complete artist name is shared."
+  ],
+  [
+    "curator",
+    "reference",
+    "names",
+    "I met with Harriet Ford yesterday about the stair lights.",
+    "The courier called Harriet Ford just after the opening.",
+    "Named colleague."
+  ],
+  [
+    "venue",
+    "reference",
+    "organizations",
+    "The Whitney Museum confirmed our student rate.",
+    "Two dozen stools are on loan from the Whitney Museum.",
+    "Named institution."
+  ],
+  [
+    "source",
+    "reference",
+    "organizations",
+    "Packing cases on loan from the British Museum.",
+    "# British Museum\n\nAcknowledge the lender in the credits.",
+    "An organization name also occurs in the heading."
+  ],
+  [
+    "helper",
+    "reference",
+    "standalone",
+    "Nadia",
+    "Could Nadia unlock the cabinet before ten?",
+    "Standalone name and occurrence in prose."
+  ],
+  [
+    "design",
+    "reference",
+    "standalone",
+    "# Florian\n\nCan work mornings only.",
+    "Ask Florian to move the press kit upstairs.",
+    "The note title is the same person mentioned elsewhere."
+  ],
+  [
+    "advisor",
+    "reference",
+    "multilingual",
+    "오후에 Anna Torres 만나서 포스터 교정.",
+    "Final proof approved by Anna Torres.",
+    "A named person connects two languages."
+  ],
+  [
+    "conservator",
+    "reference",
+    "punctuation",
+    "The conservation lead is Jean-Pierre Castro.",
+    "Courier handoff to Jean-Pierre Castro at twelve.",
+    "The complete name contains a hyphen."
+  ],
+  [
+    "booking",
+    "reference",
+    "handle",
+    "Portraits from @chalkcloud are ready.",
+    "Save a seat for @chalkcloud in the balcony.",
+    "The exact profile handle connects the pair."
+  ],
+  [
+    "dock",
+    "reference",
+    "email",
+    "Freight slot coordinated by loading@eastwharf.example.",
+    "My reply to loading@eastwharf.example bounced.",
+    "Identical email contact."
+  ],
+  [
+    "desk",
+    "reference",
+    "email",
+    "tickets@foyer.example",
+    "Send the replacement passes to tickets@foyer.example",
+    "Bare email address and intended recipient."
+  ],
+  [
+    "glaze",
+    "tag",
+    "tags",
+    "Mix a darker red from the spare pigments. #sample-shelf",
+    "The new shelf label is ready to print. #sample-shelf",
+    "Two notes intentionally carry the same tag."
+  ],
+  [
+    "rain",
+    "tag",
+    "multilingual",
+    "備好粗棉繩。 #戶外展覽",
+    "雨季前先檢查地面排水。 #戶外展覽",
+    "Intentional shared Traditional Chinese tag."
+  ],
+  [
+    "learning",
+    "reference",
+    "links",
+    "Researching paper fibers in https://paperatlas.example/overview",
+    "Print the detail photo from https://paperatlas.example/figures",
+    "A distinctive publication across two URLs."
+  ],
+  [
+    "organizer",
+    "reference",
+    "aliases",
+    "The short call with Walter Okafor settled [[Color guide|the final swatches]].",
+    "Leave a thank-you note for Walter Okafor at the front desk.",
+    "Neighboring wikilink should not erase a real person."
+  ],
+  [
+    "patron",
+    "reference",
+    "tasks",
+    "- [ ] Confirm dinner with Marta Beltran\n- [ ] Buy cooking oil",
+    "Marta Beltran will take the last chair.",
+    "A real name in a checklist is still a reference."
+  ]
+]

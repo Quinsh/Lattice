@@ -1,0 +1,150 @@
+{
+  "beforeRevision": "1926c13",
+  "afterRevision": "177f279",
+  "before": {
+    "cpu": "Apple M5 Pro",
+    "os": "darwin 25.6.0",
+    "node": "v25.9.0",
+    "chromium": "153.0.8010.12",
+    "viewport": {
+      "width": 1240,
+      "height": 800
+    },
+    "fixture": "linked",
+    "results": {
+      "1000": {
+        "median": {
+          "freshCaptureMs": 504.3,
+          "freshCardsMs": 66393.7,
+          "warmCaptureMs": 460.2,
+          "warmCardsMs": 890.1,
+          "openToFocusMs": 20.4,
+          "saveToCloseMs": 250,
+          "saveToCardMs": 234.7,
+          "searchMs": 168,
+          "panP95FrameMs": 16.8,
+          "panTaskMs": 435.5,
+          "idleTaskMsPerSec": 23.7,
+          "warmJsHeapMiB": 65.2
+        },
+        "runs": [
+          {
+            "freshCaptureMs": 504.3,
+            "freshCardsMs": 66332.2,
+            "warmCaptureMs": 460.2,
+            "warmCardsMs": 890.1,
+            "openToFocusMs": 20.4,
+            "saveToCloseMs": 250,
+            "saveToCardMs": 234.7,
+            "searchMs": 169.9,
+            "panP95FrameMs": 16.8,
+            "panTaskMs": 442.4,
+            "idleTaskMsPerSec": 27,
+            "warmJsHeapMiB": 65.5
+          },
+          {
+            "freshCaptureMs": 508.5,
+            "freshCardsMs": 66393.7,
+            "warmCaptureMs": 507.3,
+            "warmCardsMs": 906.4,
+            "openToFocusMs": 22.3,
+            "saveToCloseMs": 275.6,
+            "saveToCardMs": 257.3,
+            "searchMs": 166.6,
+            "panP95FrameMs": 16.8,
+            "panTaskMs": 419.2,
+            "idleTaskMsPerSec": 17.5,
+            "warmJsHeapMiB": 29.1
+          },
+          {
+            "freshCaptureMs": 502.9,
+            "freshCardsMs": 66418.6,
+            "warmCaptureMs": 459.3,
+            "warmCardsMs": 852.8,
+            "openToFocusMs": 17.1,
+            "saveToCloseMs": 247.8,
+            "saveToCardMs": 233.5,
+            "searchMs": 168,
+            "panP95FrameMs": 16.7,
+            "panTaskMs": 435.5,
+            "idleTaskMsPerSec": 23.7,
+            "warmJsHeapMiB": 65.2
+          }
+        ]
+      }
+    }
+  },
+  "after": {
+    "cpu": "Apple M5 Pro",
+    "os": "darwin 25.6.0",
+    "node": "v25.9.0",
+    "chromium": "153.0.8010.12",
+    "viewport": {
+      "width": 1240,
+      "height": 800
+    },
+    "fixture": "linked",
+    "results": {
+      "1000": {
+        "median": {
+          "freshCaptureMs": 320.3,
+          "freshCardsMs": 66178.5,
+          "warmCaptureMs": 276.3,
+          "warmCardsMs": 685.7,
+          "openToFocusMs": 18.7,
+          "saveToCloseMs": 54.8,
+          "saveToCardMs": 41.8,
+          "searchMs": 168.2,
+          "panP95FrameMs": 16.7,
+          "panTaskMs": 420.7,
+          "idleTaskMsPerSec": 19.4,
+          "warmJsHeapMiB": 71.4
+        },
+        "runs": [
+          {
+            "freshCaptureMs": 318.7,
+            "freshCardsMs": 66178.5,
+            "warmCaptureMs": 276.3,
+            "warmCardsMs": 685.7,
+            "openToFocusMs": 16.5,
+            "saveToCloseMs": 51.3,
+            "saveToCardMs": 37.9,
+            "searchMs": 168.1,
+            "panP95FrameMs": 16.7,
+            "panTaskMs": 434.8,
+            "idleTaskMsPerSec": 30,
+            "warmJsHeapMiB": 72
+          },
+          {
+            "freshCaptureMs": 325.1,
+            "freshCardsMs": 66146.7,
+            "warmCaptureMs": 267.9,
+            "warmCardsMs": 664.7,
+            "openToFocusMs": 20.5,
+            "saveToCloseMs": 55.2,
+            "saveToCardMs": 41.8,
+            "searchMs": 168.7,
+            "panP95FrameMs": 16.7,
+            "panTaskMs": 418.9,
+            "idleTaskMsPerSec": 19.4,
+            "warmJsHeapMiB": 71.4
+          },
+          {
+            "freshCaptureMs": 320.3,
+            "freshCardsMs": 66353.6,
+            "warmCaptureMs": 297.7,
+            "warmCardsMs": 712.1,
+            "openToFocusMs": 18.7,
+            "saveToCloseMs": 54.8,
+            "saveToCardMs": 41.9,
+            "searchMs": 168.2,
+            "panP95FrameMs": 16.7,
+            "panTaskMs": 420.7,
+            "idleTaskMsPerSec": 15.7,
+            "warmJsHeapMiB": 39.2
+          }
+        ]
+      }
+    }
+  }
+}

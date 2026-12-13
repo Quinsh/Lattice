@@ -1,0 +1,127 @@
+{
+  "cpu": "Apple M5 Pro",
+  "darwin": "25.6.0",
+  "before": "e02461bc57afafb24dcff47b2388347512785b87",
+  "after": "3c00fcf8481786326863819206402361c11b6e0c",
+  "size": 500,
+  "runs": 3,
+  "trials": [
+    {
+      "variant": "before",
+      "repetition": 1,
+      "warm": false,
+      "captureMs": 426.5,
+      "cacheMs": 12267.7,
+      "cardsMs": 13369.7,
+      "frameMs": 13625.8,
+      "inputs": 500
+    },
+    {
+      "variant": "before",
+      "repetition": 1,
+      "warm": true,
+      "captureMs": 429.9,
+      "cacheMs": 2390.8,
+      "cardsMs": 3070.9,
+      "frameMs": 3327.9,
+      "inputs": 0
+    },
+    {
+      "variant": "after",
+      "repetition": 1,
+      "warm": false,
+      "captureMs": 365.5,
+      "cardsMs": 5664.9,
+      "cacheMs": 5767,
+      "frameMs": 5844.7,
+      "inputs": 500
+    },
+    {
+      "variant": "after",
+      "repetition": 1,
+      "warm": true,
+      "captureMs": 400.5,
+      "cardsMs": 500.1,
+      "frameMs": 690,
+      "inputs": 0
+    },
+    {
+      "variant": "after",
+      "repetition": 2,
+      "warm": false,
+      "captureMs": 386.7,
+      "cardsMs": 5723.5,
+      "cacheMs": 5826,
+      "frameMs": 5899.7,
+      "inputs": 500
+    },
+    {
+      "variant": "after",
+      "repetition": 2,
+      "warm": true,
+      "captureMs": 424,
+      "cardsMs": 519.5,
+      "frameMs": 704,
+      "inputs": 0
+    },
+    {
+      "variant": "before",
+      "repetition": 2,
+      "warm": false,
+      "captureMs": 371.6,
+      "cacheMs": 12354.6,
+      "cardsMs": 13463.1,
+      "frameMs": 13734.3,
+      "inputs": 500
+    },
+    {
+      "variant": "before",
+      "repetition": 2,
+      "warm": true,
+      "captureMs": 404.2,
+      "cacheMs": 2399.3,
+      "cardsMs": 3101.8,
+      "frameMs": 3360,
+      "inputs": 0
+    },
+    {
+      "variant": "before",
+      "repetition": 3,
+      "warm": false,
+      "captureMs": 382.7,
+      "cacheMs": 12379.9,
+      "cardsMs": 13505.7,
+      "frameMs": 13756.5,
+      "inputs": 500
+    },
+    {
+      "variant": "before",
+      "repetition": 3,
+      "warm": true,
+      "captureMs": 403.4,
+      "cacheMs": 2374.9,
+      "cardsMs": 3070.6,
+      "frameMs": 3320.4,
+      "inputs": 0
+    },
+    {
+      "variant": "after",
+      "repetition": 3,
+      "warm": false,
+      "captureMs": 408,
+      "cardsMs": 5836.7,
+      "cacheMs": 5938.6,
+      "frameMs": 6021.4,
+      "inputs": 500
+    },
+    {
+      "variant": "after",
+      "repetition": 3,
+      "warm": true,
+      "captureMs": 384,
+      "cardsMs": 484.9,
+      "frameMs": 675,
+      "inputs": 0
+    }
+  ]
+}

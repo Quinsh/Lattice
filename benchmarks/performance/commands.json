@@ -1,0 +1,322 @@
+{
+  "before": {
+    "cpu": "Apple M5 Pro",
+    "chromium": "153.0.8010.12",
+    "viewport": {
+      "width": 1240,
+      "height": 800
+    },
+    "backend": "fallback",
+    "disableWorkers": false,
+    "measurements": {
+      "1000": {
+        "medians": {
+          "openNewMs": 13.8,
+          "closeNewMs": 11.9,
+          "openReaderMs": 21,
+          "closeReaderMs": 10,
+          "openFindMs": 10.5,
+          "closeFindMs": 4.4,
+          "captureMs": 91,
+          "coldVisibleMs": 623,
+          "coldCacheMs": 720,
+          "coldLongestMs": 62,
+          "saveVisibleMs": 76,
+          "saveCacheMs": 269,
+          "saveLongestMs": 0,
+          "replies": 2
+        },
+        "runs": [
+          {
+            "openNewMs": 11.8,
+            "closeNewMs": 11.3,
+            "openReaderMs": 21,
+            "closeReaderMs": 8.6,
+            "openFindMs": 9.7,
+            "closeFindMs": 4,
+            "captureMs": 96,
+            "coldVisibleMs": 643,
+            "coldCacheMs": 734,
+            "coldLongestMs": 62,
+            "saveVisibleMs": 76,
+            "saveCacheMs": 269,
+            "saveLongestMs": 0,
+            "replies": 2,
+            "initialGeometry": "c1a6a7bf5d2d37fe",
+            "finalGeometry": "f315a740345c9593"
+          },
+          {
+            "openNewMs": 13.8,
+            "closeNewMs": 12.4,
+            "openReaderMs": 21.6,
+            "closeReaderMs": 10,
+            "openFindMs": 10.6,
+            "closeFindMs": 4.4,
+            "captureMs": 91,
+            "coldVisibleMs": 622,
+            "coldCacheMs": 714,
+            "coldLongestMs": 61,
+            "saveVisibleMs": 74,
+            "saveCacheMs": 268,
+            "saveLongestMs": 0,
+            "replies": 2,
+            "initialGeometry": "c1a6a7bf5d2d37fe",
+            "finalGeometry": "f315a740345c9593"
+          },
+          {
+            "openNewMs": 13.8,
+            "closeNewMs": 11.9,
+            "openReaderMs": 15.1,
+            "closeReaderMs": 10.2,
+            "openFindMs": 10.5,
+            "closeFindMs": 4.5,
+            "captureMs": 89,
+            "coldVisibleMs": 623,
+            "coldCacheMs": 720,
+            "coldLongestMs": 62,
+            "saveVisibleMs": 78,
+            "saveCacheMs": 275,
+            "saveLongestMs": 0,
+            "replies": 2,
+            "initialGeometry": "c1a6a7bf5d2d37fe",
+            "finalGeometry": "f315a740345c9593"
+          }
+        ]
+      },
+      "5000": {
+        "medians": {
+          "openNewMs": 43.8,
+          "closeNewMs": 40.1,
+          "openReaderMs": 57.5,
+          "closeReaderMs": 38.4,
+          "openFindMs": 19.6,
+          "closeFindMs": 14.2,
+          "captureMs": 186,
+          "coldVisibleMs": 5388,
+          "coldCacheMs": 5502,
+          "coldLongestMs": 285,
+          "saveVisibleMs": 290,
+          "saveCacheMs": 1086,
+          "saveLongestMs": 170,
+          "replies": 2
+        },
+        "runs": [
+          {
+            "openNewMs": 42.6,
+            "closeNewMs": 42.2,
+            "openReaderMs": 57.5,
+            "closeReaderMs": 38.1,
+            "openFindMs": 20.8,
+            "closeFindMs": 11.1,
+            "captureMs": 186,
+            "coldVisibleMs": 5334,
+            "coldCacheMs": 5442,
+            "coldLongestMs": 275,
+            "saveVisibleMs": 290,
+            "saveCacheMs": 1086,
+            "saveLongestMs": 175,
+            "replies": 2,
+            "initialGeometry": "7d527cc3d29c51f4",
+            "finalGeometry": "5ec0bc58b9cb686b"
+          },
+          {
+            "openNewMs": 43.8,
+            "closeNewMs": 40.1,
+            "openReaderMs": 58.2,
+            "closeReaderMs": 38.4,
+            "openFindMs": 18.8,
+            "closeFindMs": 14.2,
+            "captureMs": 185,
+            "coldVisibleMs": 5388,
+            "coldCacheMs": 5502,
+            "coldLongestMs": 301,
+            "saveVisibleMs": 292,
+            "saveCacheMs": 1081,
+            "saveLongestMs": 170,
+            "replies": 2,
+            "initialGeometry": "7d527cc3d29c51f4",
+            "finalGeometry": "5ec0bc58b9cb686b"
+          },
+          {
+            "openNewMs": 45.7,
+            "closeNewMs": 34.8,
+            "openReaderMs": 55.6,
+            "closeReaderMs": 39,
+            "openFindMs": 19.6,
+            "closeFindMs": 14.3,
+            "captureMs": 186,
+            "coldVisibleMs": 5398,
+            "coldCacheMs": 5511,
+            "coldLongestMs": 285,
+            "saveVisibleMs": 285,
+            "saveCacheMs": 1105,
+            "saveLongestMs": 170,
+            "replies": 2,
+            "initialGeometry": "7d527cc3d29c51f4",
+            "finalGeometry": "5ec0bc58b9cb686b"
+          }
+        ]
+      }
+    }
+  },
+  "after": {
+    "cpu": "Apple M5 Pro",
+    "chromium": "153.0.8010.12",
+    "viewport": {
+      "width": 1240,
+      "height": 800
+    },
+    "backend": "fallback",
+    "disableWorkers": false,
+    "measurements": {
+      "1000": {
+        "medians": {
+          "openNewMs": 9.6,
+          "closeNewMs": 6.6,
+          "openReaderMs": 14.6,
+          "closeReaderMs": 7.7,
+          "openFindMs": 6.9,
+          "closeFindMs": 1.1,
+          "captureMs": 94,
+          "coldVisibleMs": 644,
+          "coldCacheMs": 727,
+          "coldLongestMs": 59,
+          "saveVisibleMs": 65,
+          "saveCacheMs": 264,
+          "saveLongestMs": 0,
+          "replies": 2
+        },
+        "runs": [
+          {
+            "openNewMs": 9.7,
+            "closeNewMs": 6.3,
+            "openReaderMs": 13,
+            "closeReaderMs": 7.1,
+            "openFindMs": 6.9,
+            "closeFindMs": 1.3,
+            "captureMs": 95,
+            "coldVisibleMs": 644,
+            "coldCacheMs": 726,
+            "coldLongestMs": 58,
+            "saveVisibleMs": 65,
+            "saveCacheMs": 265,
+            "saveLongestMs": 0,
+            "replies": 2,
+            "initialGeometry": "c1a6a7bf5d2d37fe",
+            "finalGeometry": "f315a740345c9593"
+          },
+          {
+            "openNewMs": 9.6,
+            "closeNewMs": 7.9,
+            "openReaderMs": 17.6,
+            "closeReaderMs": 8.6,
+            "openFindMs": 7.8,
+            "closeFindMs": 1.1,
+            "captureMs": 90,
+            "coldVisibleMs": 637,
+            "coldCacheMs": 727,
+            "coldLongestMs": 60,
+            "saveVisibleMs": 65,
+            "saveCacheMs": 261,
+            "saveLongestMs": 0,
+            "replies": 2,
+            "initialGeometry": "c1a6a7bf5d2d37fe",
+            "finalGeometry": "f315a740345c9593"
+          },
+          {
+            "openNewMs": 9.6,
+            "closeNewMs": 6.6,
+            "openReaderMs": 14.6,
+            "closeReaderMs": 7.7,
+            "openFindMs": 5.3,
+            "closeFindMs": 1,
+            "captureMs": 94,
+            "coldVisibleMs": 654,
+            "coldCacheMs": 739,
+            "coldLongestMs": 59,
+            "saveVisibleMs": 66,
+            "saveCacheMs": 264,
+            "saveLongestMs": 0,
+            "replies": 2,
+            "initialGeometry": "c1a6a7bf5d2d37fe",
+            "finalGeometry": "f315a740345c9593"
+          }
+        ]
+      },
+      "5000": {
+        "medians": {
+          "openNewMs": 34.9,
+          "closeNewMs": 30,
+          "openReaderMs": 47.9,
+          "closeReaderMs": 28,
+          "openFindMs": 7.4,
+          "closeFindMs": 2.1,
+          "captureMs": 189,
+          "coldVisibleMs": 5437,
+          "coldCacheMs": 5552,
+          "coldLongestMs": 295,
+          "saveVisibleMs": 232,
+          "saveCacheMs": 1046,
+          "saveLongestMs": 142,
+          "replies": 2
+        },
+        "runs": [
+          {
+            "openNewMs": 34.6,
+            "closeNewMs": 32.2,
+            "openReaderMs": 50.1,
+            "closeReaderMs": 28,
+            "openFindMs": 7.4,
+            "closeFindMs": 2.1,
+            "captureMs": 189,
+            "coldVisibleMs": 5442,
+            "coldCacheMs": 5556,
+            "coldLongestMs": 309,
+            "saveVisibleMs": 254,
+            "saveCacheMs": 1061,
+            "saveLongestMs": 142,
+            "replies": 2,
+            "initialGeometry": "7d527cc3d29c51f4",
+            "finalGeometry": "5ec0bc58b9cb686b"
+          },
+          {
+            "openNewMs": 34.9,
+            "closeNewMs": 29.7,
+            "openReaderMs": 47.3,
+            "closeReaderMs": 27.8,
+            "openFindMs": 8.2,
+            "closeFindMs": 2.5,
+            "captureMs": 191,
+            "coldVisibleMs": 5389,
+            "coldCacheMs": 5500,
+            "coldLongestMs": 274,
+            "saveVisibleMs": 232,
+            "saveCacheMs": 1046,
+            "saveLongestMs": 143,
+            "replies": 2,
+            "initialGeometry": "7d527cc3d29c51f4",
+            "finalGeometry": "5ec0bc58b9cb686b"
+          },
+          {
+            "openNewMs": 35.8,
+            "closeNewMs": 30,
+            "openReaderMs": 47.9,
+            "closeReaderMs": 28.1,
+            "openFindMs": 6.2,
+            "closeFindMs": 2.1,
+            "captureMs": 187,
+            "coldVisibleMs": 5437,
+            "coldCacheMs": 5552,
+            "coldLongestMs": 295,
+            "saveVisibleMs": 229,
+            "saveCacheMs": 1021,
+            "saveLongestMs": 142,
+            "replies": 2,
+            "initialGeometry": "7d527cc3d29c51f4",
+            "finalGeometry": "5ec0bc58b9cb686b"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "node": "v25.9.0",
+  "repeats": 3,
+  "results": [
+    {
+      "kind": "sharedTag",
+      "size": 50,
+      "medianMs": 21.02,
+      "edges": 94
+    },
+    {
+      "kind": "sharedTag",
+      "size": 100,
+      "medianMs": 118.8,
+      "edges": 202
+    },
+    {
+      "kind": "sharedTag",
+      "size": 250,
+      "medianMs": 1474.9,
+      "edges": 517
+    },
+    {
+      "kind": "sharedTag",
+      "size": 500,
+      "medianMs": 11358.92,
+      "edges": 999
+    },
+    {
+      "kind": "varied",
+      "size": 50,
+      "medianMs": 7.27,
+      "edges": 0
+    },
+    {
+      "kind": "varied",
+      "size": 100,
+      "medianMs": 26.72,
+      "edges": 0
+    },
+    {
+      "kind": "varied",
+      "size": 250,
+      "medianMs": 160.19,
+      "edges": 9
+    },
+    {
+      "kind": "varied",
+      "size": 500,
+      "medianMs": 640.01,
+      "edges": 21
+    },
+    {
+      "kind": "identical",
+      "size": 50,
+      "medianMs": 5.45,
+      "edges": 144
+    },
+    {
+      "kind": "identical",
+      "size": 100,
+      "medianMs": 20.87,
+      "edges": 294
+    },
+    {
+      "kind": "identical",
+      "size": 250,
+      "medianMs": 124.82,
+      "edges": 744
+    },
+    {
+      "kind": "identical",
+      "size": 500,
+      "medianMs": 485.6,
+      "edges": 1494
+    }
+  ]
+}

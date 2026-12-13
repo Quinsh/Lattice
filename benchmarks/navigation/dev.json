@@ -1,0 +1,251 @@
+{
+  "notes": {
+    "d01": "# June at the Lyric\n\nMina will call the school about group rates. I promised to get the following into the green binder before we open.\n\n- [[Harbor Lights]] — use the page with the scene list\n- [[Booth reset]]\n- [[Walk-out music]]\n- [[Saturday matinee]]\n\n**Next meeting** June 4, upstairs if the choir is in.",
+    "d02": "# Harbor Lights\n\n35 mm, shot from the end of Pier 6 with Tori. The first five frames are just a blur of orange lamps. Keep 12, the one where the ferry windows line up with the flats behind them.\n\nAsk for a matte print. The glossy paper caught every fingerprint last time.",
+    "d03": "# Saturday matinee\n\n## Front of house\nStarting this weekend, all ushers sign in at the little desk under the lobby stairs. There's a pencil tied to the clipboard. Please leave the ticket window clear.\n\nIf anyone comes in after the curtain goes up, seat them in the back row at the first scene change. Hold their regular seats for the interval.",
+    "d04": "# LX-17A\n\nOlder strip of lavender from the back of the drawer. Fades to grey on the model. Kept a little piece to compare with [[LX-17B]] when the swatch book comes back.",
+    "d05": "# Booth reset\n\n- [ ] Put the prompt copy in the top drawer.\n- [ ] Return both headsets to their hooks.\n- [ ] Set the clock back to the time of day.\n- [ ] Cross out today on the wall calendar.",
+    "d06": "# Grandpa's green binder\n\nOn the flyleaf he wrote \"Good seats for bad plays.\" A lot of these are just stubs. The ticket for *May Day* still has the bus transfer folded around it.\n\nWant a photo of the whole spread before I touch the tape.",
+    "d07": "# Where should ushers sign in?\n\nPlanning question for the April walk-through. The group split between the street door and the far end of the bar. We left it open for the house manager to decide once the carpenters were gone.",
+    "d08": "# Harbor Lights\n\n## Scene list\n1. Kitchen. Jo sees the ferry from the sink.\n2. Pier. The gulls start before the lights come up.\n3. Kitchen again, one place set.\n\nRae plays both the cook and the voice on the radio. Give her an extra beat to get across in the dark.",
+    "d09": "# Contact sheets\n\n| Roll | Working title | Pick |\n| --- | --- | --- |\n| 06 | Harbor Lights | 12 |\n| 07 | Bus shelters | 19 |\n| 08 | The Blue Hour | 27 |\n\nPut the scans on the small drive. The Blue Hour might work beside Harbor Lights if I crop out the car.",
+    "d10": "# The Blue Hour — roll 08\n\nFilm came back much cooler than I remember the street looking. Only frame 27 has a lit window on each floor. Print that one full bleed for the hallway.",
+    "d11": "# Reimbursement log\n\nThe Treasurer wants one PDF per purchase, even when they fit on the same page.\n\n| Receipt | Item | Paid |\n| --- | --- | --- |\n| KQ-7319 | velvet ribbon for the prize envelopes | $8.40 |\n| KQ-7391 | two lobby easels | $42.10 |\n\nThey sent the money for the easels on Tuesday.",
+    "d12": "# First shift in the booth\n\nRead [[Booth reset]] when you arrive so you know what the room is supposed to look like at the end.\n\n## Booth reset\nAn older copy of Booth reset is taped to the door. It still mentions the cassette deck we gave away. Point new people to the page in the green binder.",
+    "d13": "# LX-17B\n\nLavender gel, second sample. Looks pale on white cotton and almost blue on the silver coat. Chosen for Jo's last scene. Sample tucked in the rear pocket of the swatch book.",
+    "d14": "# Audio export / rehearsal\n\nThe player sorts each folder alphabetically. Prefix every cue with two digits.\n\n```sh\nsox interlude.wav -r 44100 03_interlude.wav\n```\n\nLeave a second of room tone at the end so the change to silence doesn't feel abrupt.",
+    "d15": "# Walk-out music\n\nStart the piano piece on the second bow. Let the whole side play if people are still finding their coats.\n\n> Rae liked the version with the chair squeak.\n\nFile is `07_foyer.wav` in the rehearsal folder.",
+    "d16": "# After the curtain\n\nHalfway through the talkback a kid asked how we got the ferry inside. Jo pulled the painted card out of her pocket. There was a bigger gasp for that than for the whole last scene.",
+    "d17": "# 토요 합창단\n\n단장님이 단체 채팅방에 올린 자료를 모았다.\n\n- [[봄 공연 곡순서]]\n- [[연습실 가는 길]]\n- [[의상 대여]]\n\n지난번처럼 악보 맨 뒷장에 이름을 써 두자. 연습 끝나고 보면 다들 같은 검은 파일이라 구분이 안 된다.",
+    "d18": "# 연습실 가는 길\n\n버스에서 내리면 약국 쪽으로 길을 건너서 세탁소 옆 골목으로 들어간다. 파란 대문 안쪽 계단으로 한 층 내려가면 된다.\n\n비가 많이 오면 골목에 물이 고이니까 큰길 쪽 입구를 쓰자.",
+    "d19": "# 봄 공연 곡순서\n\n1. 강 건너 봄\n2. 작은 새의 꿈\n3. 바람 편지\n\n앵콜은 첫 곡 후렴만 한 번 더. 두 번째 곡 끝날 때 민지가 앞으로 나오면 한 줄씩 뒤로 물러난다.",
+    "d20": "# 의상 대여\n\n흰 셔츠는 각자 준비하고 조끼만 빌리기로 했다. 영수증은 지수한테 있다.\n\n**반납** 월요일 점심 전까지 문화관 지하 옷걸이에 걸어 두기. 단추가 떨어진 건 종이봉투에 따로 넣는다.",
+    "d21": "# 조끼 반납은 언제까지?\n\n지난주 단톡방에 질문만 올리고 답을 못 봤다. 토요일에 무대 정리하면서 바로 걷자는 얘기도 있었는데 대여처랑 확인이 필요하다.",
+    "d22": "# 바람 편지\n\n할머니가 보내 주신 여름 엽서. 창문을 열어 두면 강에서 불어오는 바람 때문에 종이가 자꾸 날아간다는 구절이 좋다.\n\n다음에 내려가면 그 방 창가에서 사진을 찍어 드리고 싶다.",
+    "d23": "# 반주 파일 정리\n\n휴대폰으로 들으면 알토 소리가 너무 작다. 선생님이 다시 보내 주신 파일은 끝에 `_alt2`가 붙는다.\n\n- 강 건너 봄 → 1절만\n- 작은 새의 꿈 → 처음부터 끝까지\n- 바람 편지 → 마지막 여덟 마디 반복",
+    "d24": "# 밤산책\n\n퇴근하고 둑길을 한 바퀴 돌았다. 모퉁이에 있던 붕어빵집 자리에 작은 꽃집이 생겼다. 금요일엔 자정까지 문을 연다고 한다.",
+    "d25": "# 밤 산책 모임\n\n다음 주 수요일 여덟 시에 도서관 앞에서 만나기로 했다. 강변까지 같이 걷고 돌아오는 길에 각자 집으로.\n\n비 오면 동네 책방에서 짧은 소설 한 편씩 읽어 주기.",
+    "d26": "# 菜市場小誌\n\n這一期想畫攤販收工的樣子。先看上次整理的 [[封面草圖]] 和 [[印刷估價]]。\n\n阿琴說週二魚攤休息，要拍整排水桶就改約週四。記得多帶一張空白的肖像同意書。",
+    "d27": "# 印刷估價\n\n青禾的報價含裝訂，五十本共兩千四百元。內頁用米色的再生紙，封面另加一色。\n\n訂單編號 `CH-908`。週三中午前送檔，週五傍晚就能拿。",
+    "d28": "# 封面草圖\n\n第一版把一整排紅色塑膠袋畫在上面，縮小後像一串燈籠。第二版只留阿琴秤魚的手，標題順著秤盤的弧線走。\n\n姊姊投第二版一票。",
+    "d29": "# 紅豆湯\n\n外婆口述，兩杯紅豆煮一大鍋。豆子先泡一晚，水蓋過豆子大約兩指。等豆子煮軟了再加糖。\n\n冬至那天另外煮小湯圓，吃的時候再放進碗裡。",
+    "d30": "# 巷口甜湯\n\n去找阿琴的路上吃了一碗紅豆湯，老闆在上面淋了椰奶。牆上的菜單只剩紅豆湯和花生湯兩樣。\n\n下回想試試看冰的。",
+    "d31": "# 校稿・第二輪\n\n- [x] 把目錄的「南門」改成「東門」\n- [ ] 第六頁的照片往右挪一點\n- [ ] 補上插畫的姓名\n\n印刷估價那頁有交件時間。這次別再把封面和內頁存成同一個檔。",
+    "d32": "# 雨備\n\n小誌擺攤那天下雨的話，主辦單位會把我們移到二樓走廊。桌號還是 B12，從電梯出來往左轉。\n\n帶兩個夾子固定價目表。",
+    "d33": "# 攤位分配\n\n廣場平面圖的北邊才是正門。我們在 B12，旁邊是做手工書的同學。週六早上九點可以開始搬東西，十一點開放入場。\n\n如果天氣不好，記得翻 [[雨備]]。",
+    "d34": "# 魚攤訪談 04\n\n> 我爸以前都是等最後一班車過了才開始洗地板。\n\n阿琴說現在大家收得早，趕得上回家跟小孩吃晚飯。錄音到第十七分鐘時有車經過，聽不清楚的地方下次再問。"
+  },
+  "queries": [
+    {
+      "text": "Booth reset",
+      "targets": [
+        "d05"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "Harbor Lights",
+      "targets": [
+        "d02",
+        "d08"
+      ],
+      "kind": "ambiguous"
+    },
+    {
+      "text": "Where should ushers sign in?",
+      "targets": [
+        "d03"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "印刷估價",
+      "targets": [
+        "d27"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "조끼 반납은 언제까지?",
+      "targets": [
+        "d20"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "LX-17B",
+      "targets": [
+        "d13"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "The Blue Hour",
+      "targets": [
+        "d10"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "연습실 가는 길",
+      "targets": [
+        "d18"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "B12",
+      "targets": [
+        "d32",
+        "d33"
+      ],
+      "kind": "ambiguous"
+    },
+    {
+      "text": "KQ-7319",
+      "targets": [
+        "d11"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "哪一天可以去拿印好的小誌？",
+      "targets": [
+        "d27"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "봄 공연 곡순서",
+      "targets": [
+        "d19"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "What should I do if someone arrives late to the play?",
+      "targets": [
+        "d03"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "바람 편지",
+      "targets": [
+        "d22",
+        "d19",
+        "d23"
+      ],
+      "kind": "ambiguous"
+    },
+    {
+      "text": "audio export / rehearsal",
+      "targets": [
+        "d14"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "Grandpa's green binder",
+      "targets": [
+        "d06"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "校稿・第二輪",
+      "targets": [
+        "d31"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "Who does the radio voice in Harbor Lights?",
+      "targets": [
+        "d08"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "밤산책",
+      "targets": [
+        "d24"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "Which ferry shot did I want printed on matte paper?",
+      "targets": [
+        "d02"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "紅豆湯",
+      "targets": [
+        "d29"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "LX-17",
+      "targets": [
+        "d04",
+        "d13"
+      ],
+      "kind": "ambiguous"
+    },
+    {
+      "text": "Walk-out music",
+      "targets": [
+        "d15"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "알토 연습할 때 어떤 파일을 들어야 돼?",
+      "targets": [
+        "d23"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "魚攤訪談 04",
+      "targets": [
+        "d34"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "小誌市集碰到下雨要去哪裡擺攤？",
+      "targets": [
+        "d32"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "green binder",
+      "targets": [
+        "d01",
+        "d06",
+        "d12"
+      ],
+      "kind": "ambiguous"
+    },
+    {
+      "text": "밤에 걷기",
+      "targets": [
+        "d24",
+        "d25"
+      ],
+      "kind": "ambiguous"
+    },
+    {
+      "text": "封面最後大家比較喜歡哪張圖？",
+      "targets": [
+        "d28"
+      ],
+      "kind": "other"
+    }
+  ]
+}

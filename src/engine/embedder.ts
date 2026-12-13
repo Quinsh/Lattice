@@ -1,6 +1,11 @@
 import type { AtomicNote, EmbeddingModelId } from "./types.ts";
 
 export const EMBEDDING_DIMENSION = 384;
+export const LOCAL_REVISION = "local-hybrid-v2";
+
+export function isLocalModel(model: string) {
+  return model === LOCAL_REVISION || model === "local-hybrid-v1";
+}
 
 export const MODEL_CALIBRATION_PROFILES: Record<
   EmbeddingModelId,
@@ -9,6 +14,10 @@ export const MODEL_CALIBRATION_PROFILES: Record<
   "local-hybrid-v1": {
     threshold: 0.34,
     label: "Local Hybrid 384-D (Air-Gapped)",
+  },
+  [LOCAL_REVISION]: {
+    threshold: 0.34,
+    label: "Local Hybrid 384-D (Unicode)",
   },
   "Xenova/bge-small-en-v1.5": {
     threshold: 0.56,
@@ -28,14 +37,14 @@ export const MODEL_CALIBRATION_PROFILES: Record<
  * - Caps at 2048 characters
  */
 export function prepareModelInput(note: AtomicNote): string {
-  return normalizeInput(note.text || note.markdown || "");
+  return normalizeInput(note.embeddingText || note.text || note.markdown || "");
 }
 
 export function normalizeInput(raw: string): string {
-  const cleaned = raw
-    .replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, "")
-    .replace(/^\s*\[[ xX]\]\s+/gm, "")
-    .replace(/^\s*[-*+]\s+/gm, "")
+  const cleaned = raw.normalize()
+    .replace(/^[^\S\r\n]*[-*+]\s+\[[ xX]\]\s+/gm, "")
+    .replace(/^[^\S\r\n]*\[[ xX]\]\s+/gm, "")
+    .replace(/^[^\S\r\n]*[-*+]\s+/gm, "")
     .replace(/\s+/g, " ")
     .trim();
   return cleaned.slice(0, 2048);
@@ -288,7 +297,7 @@ const IRREGULAR_STEMS: Record<string, string[]> = {
 
 function stemToken(token: string): string[] {
   const lower = token.toLowerCase();
-  if (IRREGULAR_STEMS[lower]) {
+  if (Object.hasOwn(IRREGULAR_STEMS, lower)) {
     return IRREGULAR_STEMS[lower];
   }
   if (lower.length <= 3) return [lower];
@@ -699,9 +708,11 @@ function addSignedFeature(
   const h1 = hashString32(featureKey, seed);
   const h2 = hashString32(featureKey, seed ^ 0x9e3779b9);
   const idx1 = h1 % EMBEDDING_DIMENSION;
-  const sign1 = (h1 & 1) === 0 ? 1 : -1;
+  // The bucket count is even. Using the low bit for the sign gives every
+  // collision in one bucket the same sign, especially biasing long notes.
+  const sign1 = (h1 >>> 31) === 0 ? 1 : -1;
   const idx2 = h2 % EMBEDDING_DIMENSION;
-  const sign2 = (h2 & 1) === 0 ? 1 : -1;
+  const sign2 = (h2 >>> 31) === 0 ? 1 : -1;
   vec[idx1] += sign1 * weight;
   vec[idx2] += sign2 * weight * 0.7;
 }
@@ -718,7 +729,7 @@ function addConceptAnchor(
   }
 }
 
-const EMAIL_TOKEN_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+const EMAIL_TOKEN_RE = /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,253}\.[A-Z]{2,63}\b/gi;
 const HANDLE_TOKEN_RE = /(?:^|\s)@[A-Za-z0-9_.-]{2,}/g;
 
 /**
@@ -732,11 +743,11 @@ const HANDLE_TOKEN_RE = /(?:^|\s)@[A-Za-z0-9_.-]{2,}/g;
  * emit outreach/email concept signals, leaving recipient pairing to contextScorer.
  */
 export class LocalHybridEmbedder {
-  readonly modelRevision = "local-hybrid-v1";
+  readonly modelRevision = LOCAL_REVISION;
   readonly backend = "local-hybrid" as const;
 
   embedSync(text: string): number[] {
-    const normalized = text.trim();
+    const normalized = text.normalize("NFKC").trim();
     if (!normalized) {
       return new Array<number>(EMBEDDING_DIMENSION).fill(0);
     }
@@ -758,12 +769,21 @@ export class LocalHybridEmbedder {
     const rawWords = masked
       .toLowerCase()
       .replace(/['’]/g, "")
-      .split(/[^a-z0-9#]+/)
+      .split(/[^\p{L}\p{N}\p{M}#]+/u)
       .filter(Boolean);
 
     const stemmedTokens: string[] = [];
     const subwordWords: string[] = [];
     for (const raw of rawWords) {
+      if (/[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(raw)) {
+        const letters = Array.from(raw.replace(/^#/, ""));
+        if (letters.length === 1) stemmedTokens.push(letters[0]);
+        for (let i = 1; i < letters.length; i++) {
+          stemmedTokens.push(letters[i - 1] + letters[i]);
+        }
+        subwordWords.push(raw);
+        continue;
+      }
       if (raw.startsWith("#")) {
         const tag = raw.slice(1);
         if (tag && !STOPWORDS.has(tag)) {
@@ -869,53 +889,80 @@ export class LocalHybridEmbedder {
     return this.embedSync(text);
   }
 
-  async embedBatch(texts: string[]): Promise<number[][]> {
-    return texts.map((t) => this.embedSync(t));
+  async embedBatch(
+    texts: string[],
+    signal?: AbortSignal,
+    onVector?: (i: number, vector: number[]) => void,
+  ): Promise<number[][]> {
+    const vectors = [];
+    for (let i = 0; i < texts.length; i++) {
+      if (i && i % 128 === 0 && typeof window !== "undefined") {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+      signal?.throwIfAborted();
+      vectors.push(this.embedSync(texts[i]));
+      onVector?.(i, vectors[i]);
+    }
+    return vectors;
   }
 }
 
-interface PendingWorkerRequest {
-  resolve: (value: unknown) => void;
-  reject: (reason?: unknown) => void;
+/** Cached and worker vectors must have a finite unit norm. The lexical
+ * fallback can also produce a zero vector for text without any features. */
+export function validVector(value: unknown, allowZero = false): value is number[] {
+  if (!Array.isArray(value) || value.length !== EMBEDDING_DIMENSION) return false;
+  let squaredNorm = 0;
+  for (const x of value) {
+    if (!Number.isFinite(x)) return false;
+    squaredNorm += x * x;
+  }
+  return (allowZero && squaredNorm === 0) || Math.abs(squaredNorm - 1) < 0.001;
 }
 
-/**
- * Optional browser / Tauri Web Worker embedder wrapper for local ONNX inference
- * (`@huggingface/transformers`). Checks `typeof Worker !== "undefined"` safely
- * and falls back silently to `LocalHybridEmbedder` if workers, ONNX runtime, or
- * local `/models/` assets are unavailable.
- */
+interface PendingWorkerRequest {
+  resolve: (vectors: unknown) => void;
+  reject: (reason: Error) => void;
+}
+
+const STARTUP_TIMEOUT_MS = 10_000;
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/** Shared local ONNX worker. A failure during indexing downgrades the whole
+ * backend. Failed or cancelled queries cannot rewrite the existing index. */
 export class WebWorkerEmbedder {
   private readonly requestedModelId: EmbeddingModelId;
   private readonly fallback: LocalHybridEmbedder;
   private worker: Worker | null = null;
   private ready = false;
-  private fallenBack = false;
+  private fallenBack: boolean;
   private initPromise: Promise<boolean> | null = null;
+  private finishStartup?: (ready: boolean) => void;
   private nextRequestId = 1;
   private pending = new Map<number, PendingWorkerRequest>();
+  private failures = new Set<() => void>();
+
+  // A permanent transport loss invalidates any neural index in a mounted
+  // Space. An individual query rejection or cancellation does not.
+  onBackendFailure(listener: () => void) {
+    this.failures.add(listener);
+    return () => { this.failures.delete(listener); };
+  }
 
   constructor(
-    modelId: EmbeddingModelId = "Xenova/bge-small-en-v1.5",
+    modelId: EmbeddingModelId = "Xenova/all-MiniLM-L6-v2",
     fallback: LocalHybridEmbedder = new LocalHybridEmbedder(),
   ) {
     this.requestedModelId = modelId;
     this.fallback = fallback;
-    if (modelId === "local-hybrid-v1" || typeof Worker === "undefined") {
-      this.fallenBack = true;
-    }
+    this.fallenBack = isLocalModel(modelId) || typeof Worker === "undefined";
   }
 
   get activeModelRevision(): string {
-    return this.ready && !this.fallenBack
-      ? this.requestedModelId
-      : this.fallback.modelRevision;
+    return this.ready ? this.requestedModelId : this.fallback.modelRevision;
   }
 
   get backend(): "transformers-wasm" | "local-hybrid" {
-    return this.ready && !this.fallenBack
-      ? "transformers-wasm"
-      : "local-hybrid";
+    return this.ready ? "transformers-wasm" : "local-hybrid";
   }
 
   get pendingCount(): number {
@@ -925,150 +972,134 @@ export class WebWorkerEmbedder {
   async ensureInitialized(): Promise<boolean> {
     if (this.fallenBack) return false;
     if (this.ready) return true;
-    if (this.initPromise) return this.initPromise;
-
-    this.initPromise = this.startWorker();
-    return this.initPromise;
+    return this.initPromise ??= this.startWorker();
   }
 
-  private async startWorker(): Promise<boolean> {
-    if (typeof Worker === "undefined") {
-      this.fallenBack = true;
-      return false;
-    }
-
-    try {
-      const worker = new Worker(
-        new URL("./embeddingWorker.ts", import.meta.url),
-        { type: "module" },
-      );
-      this.worker = worker;
-
-      const initialized = await new Promise<boolean>((resolve) => {
-        const timeout = setTimeout(() => {
-          resolve(false);
-        }, 5000);
-
+  private startWorker(): Promise<boolean> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => this.terminate(), STARTUP_TIMEOUT_MS);
+      this.finishStartup = (ready) => {
+        clearTimeout(timer);
+        this.finishStartup = undefined;
+        this.ready = ready;
+        resolve(ready);
+      };
+      try {
+        const worker = new Worker(new URL("./embeddingWorker.ts", import.meta.url), { type: "module" });
+        this.worker = worker;
         worker.onmessage = (event: MessageEvent) => {
           const msg = event.data;
-          if (!msg || typeof msg !== "object") return;
-
-          if (msg.type === "ready") {
-            clearTimeout(timeout);
-            this.ready = true;
-            resolve(true);
-            return;
-          }
-          if (msg.type === "unavailable") {
-            clearTimeout(timeout);
-            resolve(false);
-            return;
-          }
-          if (msg.type === "result" && typeof msg.id === "number") {
-            const req = this.pending.get(msg.id);
-            if (req) {
-              this.pending.delete(msg.id);
-              req.resolve(msg.vectors);
-            }
-            return;
-          }
-          if (msg.type === "error" && typeof msg.id === "number") {
-            const req = this.pending.get(msg.id);
-            if (req) {
-              this.pending.delete(msg.id);
-              req.reject(new Error(String(msg.error || "Worker error")));
-            }
+          if (!msg || this.worker !== worker) return;
+          if (msg.type === "ready" && msg.modelId === this.requestedModelId) {
+            this.finishStartup?.(true);
+          } else if (msg.type === "unavailable" || msg.type === "ready") {
+            this.terminate();
+          } else if (msg.type === "result") {
+            this.pending.get(msg.id)?.resolve(msg.vectors);
+          } else if (msg.type === "error") {
+            this.pending.get(msg.id)?.reject(new Error("Local embedding failed"));
           }
         };
-
-        worker.onerror = () => {
-          clearTimeout(timeout);
-          this.rejectAllPending(new Error("Embedding worker failed"));
-          resolve(false);
-        };
-
-        worker.postMessage({
-          type: "init",
-          modelId: this.requestedModelId,
-        });
-      });
-
-      if (!initialized) {
-        this.fallenBack = true;
+        worker.onerror = worker.onmessageerror = () => this.terminate();
+        worker.postMessage({ type: "init", modelId: this.requestedModelId });
+      } catch {
         this.terminate();
-        return false;
       }
-      return true;
-    } catch {
-      this.fallenBack = true;
-      this.terminate();
-      return false;
-    }
-  }
-
-  private rejectAllPending(err: Error): void {
-    for (const [, req] of this.pending) {
-      req.reject(err);
-    }
-    this.pending.clear();
+    });
   }
 
   async embed(text: string): Promise<number[]> {
-    const [vec] = await this.embedBatch([text]);
-    return vec;
-  }
-
-  async embedBatch(texts: string[]): Promise<number[][]> {
-    if (texts.length === 0) return [];
-    const ok = await this.ensureInitialized();
-    if (!ok || !this.worker || this.fallenBack) {
-      return this.fallback.embedBatch(texts);
-    }
-
-    try {
-      return await this.requestVectors(texts);
-    } catch {
-      this.fallenBack = true;
-      this.terminate();
-      return this.fallback.embedBatch(texts);
-    }
-  }
-
-  // Search uses the already indexed model. A query failure must never switch
-  // the embedding backend or invalidate the vectors used by the canvas.
-  async embedQuery(text: string): Promise<number[]> {
-    if (this.fallenBack) return this.fallback.embed(text);
-    if (!this.ready) throw new Error("Model is not ready");
-    const [vector] = await this.requestVectors([text]);
+    const [vector] = await this.embedBatch([text]);
     return vector;
   }
 
-  private requestVectors(texts: string[]): Promise<number[][]> {
+  async embedBatch(
+    texts: string[],
+    signal?: AbortSignal,
+    onVector?: (i: number, vector: number[]) => void,
+  ): Promise<number[][]> {
+    if (!texts.length) return [];
+    if (!(await this.ensureInitialized())) return this.fallback.embedBatch(texts, signal, onVector);
+
+    // The q8 model pads a batch to its longest entry and its dynamic
+    // quantization can depend on the other rows. Single inputs give stable
+    // incremental vectors and let a new search or Space interrupt the queue.
+    const vectors: number[][] = [];
+    for (let i = 0; i < texts.length; i++) {
+      signal?.throwIfAborted();
+      try {
+        const [vector] = await this.requestVectors([texts[i]], signal);
+        vectors.push(vector);
+      } catch {
+        signal?.throwIfAborted();
+        this.terminate();
+        return this.fallback.embedBatch(texts, signal, onVector);
+      }
+      onVector?.(i, vectors[i]);
+    }
+    return vectors;
+  }
+
+  async embedQuery(text: string, signal?: AbortSignal): Promise<number[]> {
+    if (this.fallenBack) return this.fallback.embed(text);
+    if (!this.ready) throw new Error("Model is not ready");
+    const [vector] = await this.requestVectors([text], signal);
+    return vector;
+  }
+
+  private requestVectors(texts: string[], signal?: AbortSignal): Promise<number[][]> {
+    const worker = this.worker;
     const id = this.nextRequestId++;
     return new Promise((resolve, reject) => {
+      if (!worker || !this.ready) return reject(new Error("Embedding worker is unavailable"));
+      const abort = () => fail(new Error("Embedding request cancelled"));
+      const timer = setTimeout(() => {
+        fail(new Error("Embedding worker timed out"));
+        if (worker === this.worker) this.terminate();
+      }, REQUEST_TIMEOUT_MS);
+      const cleanup = () => {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        signal?.removeEventListener("abort", abort);
+      };
+      const fail = (error: Error) => {
+        cleanup();
+        reject(error);
+      };
+      if (signal?.aborted) return abort();
+      signal?.addEventListener("abort", abort, { once: true });
       this.pending.set(id, {
-        resolve: (vectors) => resolve(vectors as number[][]),
-        reject,
+        resolve: (vectors) => {
+          cleanup();
+          if (!Array.isArray(vectors) || vectors.length !== texts.length ||
+              !vectors.every((vector) => validVector(vector))) {
+            reject(new Error("Invalid embedding worker output"));
+          } else {
+            resolve(vectors);
+          }
+        },
+        reject: fail,
       });
       try {
-        this.worker!.postMessage({ type: "embedBatch", id, texts });
-      } catch (err) {
-        this.pending.delete(id);
-        reject(err);
+        worker.postMessage({ type: "embedBatch", id, texts });
+      } catch {
+        fail(new Error("Could not post embedding request"));
+        if (worker === this.worker) this.terminate();
       }
     });
   }
 
   terminate(): void {
+    const wasReady = this.ready;
+    this.fallenBack = true;
     this.ready = false;
-    if (this.worker) {
-      try {
-        this.worker.terminate();
-      } catch {
-        // Ignore termination cleanup errors.
-      }
-      this.worker = null;
+    this.finishStartup?.(false);
+    const worker = this.worker;
+    this.worker = null;
+    worker?.terminate();
+    for (const request of this.pending.values()) {
+      request.reject(new Error("Embedding worker terminated"));
     }
-    this.rejectAllPending(new Error("Embedding worker terminated"));
+    if (wasReady) for (const listener of this.failures) listener();
   }
 }

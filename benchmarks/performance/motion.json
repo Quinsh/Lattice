@@ -1,0 +1,535 @@
+{
+  "before": {
+    "cpu": "Apple M5 Pro",
+    "chromium": "153.0.8010.12",
+    "viewport": {
+      "width": 1320,
+      "height": 840
+    },
+    "reduced": false,
+    "runs": [
+      {
+        "size": 40,
+        "finalMoveMs": 18019,
+        "cacheMs": 18121,
+        "frameP95Ms": 17.9,
+        "worstFrameMs": 18.6,
+        "overlaps": {
+          "100": {
+            "pairs": 1,
+            "deep": 0
+          },
+          "250": {
+            "pairs": 9,
+            "deep": 0
+          },
+          "500": {
+            "pairs": 18,
+            "deep": 0
+          },
+          "1000": {
+            "pairs": 17,
+            "deep": 3
+          },
+          "2000": {
+            "pairs": 12,
+            "deep": 3
+          },
+          "8000": {
+            "pairs": 4,
+            "deep": 0
+          },
+          "16000": {
+            "pairs": 4,
+            "deep": 0
+          },
+          "initial": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "final": {
+            "pairs": 0,
+            "deep": 0
+          }
+        },
+        "digest": "d2d9d21fc8a1ee00"
+      },
+      {
+        "size": 40,
+        "finalMoveMs": 18016,
+        "cacheMs": 18118,
+        "frameP95Ms": 17.3,
+        "worstFrameMs": 17.6,
+        "overlaps": {
+          "100": {
+            "pairs": 1,
+            "deep": 0
+          },
+          "250": {
+            "pairs": 9,
+            "deep": 0
+          },
+          "500": {
+            "pairs": 18,
+            "deep": 0
+          },
+          "1000": {
+            "pairs": 17,
+            "deep": 3
+          },
+          "2000": {
+            "pairs": 12,
+            "deep": 3
+          },
+          "8000": {
+            "pairs": 4,
+            "deep": 0
+          },
+          "16000": {
+            "pairs": 4,
+            "deep": 0
+          },
+          "initial": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "final": {
+            "pairs": 0,
+            "deep": 0
+          }
+        },
+        "digest": "7846bdd1f1364ea2"
+      },
+      {
+        "size": 40,
+        "finalMoveMs": 18017,
+        "cacheMs": 18120,
+        "frameP95Ms": 17.3,
+        "worstFrameMs": 17.5,
+        "overlaps": {
+          "100": {
+            "pairs": 1,
+            "deep": 0
+          },
+          "250": {
+            "pairs": 9,
+            "deep": 0
+          },
+          "500": {
+            "pairs": 18,
+            "deep": 0
+          },
+          "1000": {
+            "pairs": 17,
+            "deep": 3
+          },
+          "2000": {
+            "pairs": 12,
+            "deep": 3
+          },
+          "8000": {
+            "pairs": 4,
+            "deep": 0
+          },
+          "16000": {
+            "pairs": 4,
+            "deep": 0
+          },
+          "initial": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "final": {
+            "pairs": 0,
+            "deep": 0
+          }
+        },
+        "digest": "8d96c0bf164755ee"
+      },
+      {
+        "size": 180,
+        "finalMoveMs": 18019,
+        "cacheMs": 18123,
+        "frameP95Ms": 18.3,
+        "worstFrameMs": 19,
+        "overlaps": {
+          "100": {
+            "pairs": 10,
+            "deep": 0
+          },
+          "250": {
+            "pairs": 79,
+            "deep": 19
+          },
+          "500": {
+            "pairs": 115,
+            "deep": 26
+          },
+          "1000": {
+            "pairs": 144,
+            "deep": 35
+          },
+          "2000": {
+            "pairs": 165,
+            "deep": 33
+          },
+          "8000": {
+            "pairs": 199,
+            "deep": 42
+          },
+          "16000": {
+            "pairs": 158,
+            "deep": 23
+          },
+          "initial": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "final": {
+            "pairs": 0,
+            "deep": 0
+          }
+        },
+        "digest": "90a2b7dcdbb64e72"
+      },
+      {
+        "size": 180,
+        "finalMoveMs": 18022,
+        "cacheMs": 18128,
+        "frameP95Ms": 16.9,
+        "worstFrameMs": 17.6,
+        "overlaps": {
+          "100": {
+            "pairs": 14,
+            "deep": 0
+          },
+          "250": {
+            "pairs": 80,
+            "deep": 20
+          },
+          "500": {
+            "pairs": 116,
+            "deep": 23
+          },
+          "1000": {
+            "pairs": 142,
+            "deep": 36
+          },
+          "2000": {
+            "pairs": 165,
+            "deep": 33
+          },
+          "8000": {
+            "pairs": 211,
+            "deep": 41
+          },
+          "16000": {
+            "pairs": 180,
+            "deep": 31
+          },
+          "initial": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "final": {
+            "pairs": 0,
+            "deep": 0
+          }
+        },
+        "digest": "533aa3f289d4af7a"
+      },
+      {
+        "size": 180,
+        "finalMoveMs": 18022,
+        "cacheMs": 18128,
+        "frameP95Ms": 17.3,
+        "worstFrameMs": 17.6,
+        "overlaps": {
+          "100": {
+            "pairs": 11,
+            "deep": 0
+          },
+          "250": {
+            "pairs": 79,
+            "deep": 19
+          },
+          "500": {
+            "pairs": 116,
+            "deep": 26
+          },
+          "1000": {
+            "pairs": 144,
+            "deep": 35
+          },
+          "2000": {
+            "pairs": 163,
+            "deep": 33
+          },
+          "8000": {
+            "pairs": 201,
+            "deep": 46
+          },
+          "16000": {
+            "pairs": 165,
+            "deep": 39
+          },
+          "initial": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "final": {
+            "pairs": 0,
+            "deep": 0
+          }
+        },
+        "digest": "177ee4962fe247d1"
+      }
+    ]
+  },
+  "after": {
+    "cpu": "Apple M5 Pro",
+    "chromium": "153.0.8010.12",
+    "viewport": {
+      "width": 1320,
+      "height": 840
+    },
+    "reduced": false,
+    "runs": [
+      {
+        "size": 40,
+        "finalMoveMs": 429,
+        "cacheMs": 532,
+        "frameP95Ms": 17,
+        "worstFrameMs": 17,
+        "overlaps": {
+          "100": {
+            "pairs": 7,
+            "deep": 0
+          },
+          "250": {
+            "pairs": 14,
+            "deep": 7
+          },
+          "500": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "initial": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "final": {
+            "pairs": 0,
+            "deep": 0
+          }
+        },
+        "digest": "6d85b34609e9f07d"
+      },
+      {
+        "size": 40,
+        "finalMoveMs": 419,
+        "cacheMs": 521,
+        "frameP95Ms": 16.8,
+        "worstFrameMs": 16.9,
+        "overlaps": {
+          "100": {
+            "pairs": 4,
+            "deep": 0
+          },
+          "250": {
+            "pairs": 14,
+            "deep": 6
+          },
+          "500": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "initial": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "final": {
+            "pairs": 0,
+            "deep": 0
+          }
+        },
+        "digest": "6d85b34609e9f07d"
+      },
+      {
+        "size": 40,
+        "finalMoveMs": 417,
+        "cacheMs": 518,
+        "frameP95Ms": 17.3,
+        "worstFrameMs": 18.4,
+        "overlaps": {
+          "100": {
+            "pairs": 7,
+            "deep": 0
+          },
+          "250": {
+            "pairs": 13,
+            "deep": 7
+          },
+          "500": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "initial": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "final": {
+            "pairs": 0,
+            "deep": 0
+          }
+        },
+        "digest": "6d85b34609e9f07d"
+      },
+      {
+        "size": 180,
+        "finalMoveMs": 556,
+        "cacheMs": 659,
+        "frameP95Ms": 17.4,
+        "worstFrameMs": 18.8,
+        "overlaps": {
+          "100": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "250": {
+            "pairs": 125,
+            "deep": 58
+          },
+          "500": {
+            "pairs": 30,
+            "deep": 5
+          },
+          "initial": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "final": {
+            "pairs": 0,
+            "deep": 0
+          }
+        },
+        "digest": "80c34599db08162a"
+      },
+      {
+        "size": 180,
+        "finalMoveMs": 555,
+        "cacheMs": 660,
+        "frameP95Ms": 18.1,
+        "worstFrameMs": 18.6,
+        "overlaps": {
+          "100": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "250": {
+            "pairs": 125,
+            "deep": 57
+          },
+          "500": {
+            "pairs": 34,
+            "deep": 7
+          },
+          "initial": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "final": {
+            "pairs": 0,
+            "deep": 0
+          }
+        },
+        "digest": "80c34599db08162a"
+      },
+      {
+        "size": 180,
+        "finalMoveMs": 587,
+        "cacheMs": 692,
+        "frameP95Ms": 16.9,
+        "worstFrameMs": 17,
+        "overlaps": {
+          "100": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "250": {
+            "pairs": 124,
+            "deep": 53
+          },
+          "500": {
+            "pairs": 44,
+            "deep": 9
+          },
+          "initial": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "final": {
+            "pairs": 0,
+            "deep": 0
+          }
+        },
+        "digest": "80c34599db08162a"
+      }
+    ]
+  },
+  "reduced": {
+    "cpu": "Apple M5 Pro",
+    "chromium": "153.0.8010.12",
+    "viewport": {
+      "width": 1320,
+      "height": 840
+    },
+    "reduced": true,
+    "runs": [
+      {
+        "size": 40,
+        "finalMoveMs": 14,
+        "cacheMs": 117,
+        "frameP95Ms": 16.7,
+        "worstFrameMs": 16.7,
+        "overlaps": {
+          "100": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "initial": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "final": {
+            "pairs": 0,
+            "deep": 0
+          }
+        },
+        "digest": "6d85b34609e9f07d"
+      },
+      {
+        "size": 180,
+        "finalMoveMs": 60,
+        "cacheMs": 170,
+        "frameP95Ms": 18,
+        "worstFrameMs": 18,
+        "overlaps": {
+          "100": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "initial": {
+            "pairs": 0,
+            "deep": 0
+          },
+          "final": {
+            "pairs": 0,
+            "deep": 0
+          }
+        },
+        "digest": "80c34599db08162a"
+      }
+    ]
+  }
+}

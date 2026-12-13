@@ -1,0 +1,428 @@
+[
+  {
+    "key": "budget",
+    "id": "2026-12-12@c1e338ed-46c1-47f9-b4c8-aefda455f20a",
+    "body": "Move the bike repair to [[2026-12-12@0edf46e1-a156-4aa2-9084-c05f506c39b2|Budget]] before payday.",
+    "queries": [
+      "where did I put the bicycle expense",
+      "bike repair payday"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@0edf46e1-a156-4aa2-9084-c05f506c39b2",
+        "body": "Budget\nSplit rent and groceries. Utilities have gone up again.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@c75cbaf9-3ded-40f9-8db6-cccb0fe4ba4e",
+        "body": "Budget cuts\nHold the library renovation until next term.",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "piano",
+    "id": "2026-12-12@214d14de-1583-4730-8a07-11d2624bb552",
+    "body": "- [ ] Slow down the left hand in [[2026-12-12@c483f068-b237-44cb-b02d-6e1f008bd63d|Piano recital]].",
+    "queries": [
+      "practice the bass part at half speed",
+      "left hand recital"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@c483f068-b237-44cb-b02d-6e1f008bd63d",
+        "body": "Piano recital\nStudent hall at six. Bring a page turner.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@147374d2-430c-4469-9480-053e2c69f1b0",
+        "body": "Practice room\nThe upright has a stuck key.",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "baking",
+    "id": "2026-12-12@3475a467-cd75-4c70-9bfa-d42c1c588d57",
+    "body": "[[2026-12-12@844a7819-3336-4143-8b68-6db8befca6de|Sourdough starter]] needs a warmer shelf.",
+    "queries": [
+      "bread culture is too cold",
+      "warmer shelf starter"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@844a7819-3336-4143-8b68-6db8befca6de",
+        "body": "Sourdough starter\nHalf rye, half wheat. Save some for the neighbors.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@27930003-fce3-4913-9b13-0bd9ee492834",
+        "body": "Bread machine\nTry the gluten free cycle.",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "rent",
+    "id": "2026-12-12@ad7c1cc7-87af-43c4-a48b-ddc847d778cb",
+    "body": "Ask for an extra month on [[2026-12-12@8c4de576-a226-4edf-9381-e076d02e31ec|Apartment lease]].",
+    "queries": [
+      "extend my rental agreement",
+      "extra month lease"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@8c4de576-a226-4edf-9381-e076d02e31ec",
+        "body": "Apartment lease\nThe deposit covers the last two weeks.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@17e18630-5b86-45d2-9a1d-ccf4aa768c98",
+        "body": "Lease renewal fee\nThe landlord waived it last year.",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "garden",
+    "id": "2026-12-12@25ca6593-7f1d-4f2b-bf33-e5c8770eb847",
+    "body": "[[2026-12-12@8a688837-9ccc-4466-bd2a-e672eba7fc7a|Tomato seedlings]]\nTurn the trays every morning so they grow straight.",
+    "queries": [
+      "rotate young plants toward sunlight",
+      "seedlings turn trays"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@8a688837-9ccc-4466-bd2a-e672eba7fc7a",
+        "body": "Tomato seedlings\nCherry and plum varieties are in the greenhouse.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@ef756cc5-0571-4751-bb68-116c7be47cd8",
+        "body": "Morning chores\nFeed the fish and water the fern.",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "transit",
+    "id": "2026-12-12@156d63f3-ebc7-4c08-ad44-efdb09198454",
+    "body": "Refund the return leg of [[2026-12-12@2497a98c-df18-4a36-9205-67009bc63404|Train tickets]] only.",
+    "queries": [
+      "get money back for the ride home",
+      "return leg refund"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@2497a98c-df18-4a36-9205-67009bc63404",
+        "body": "Train tickets\nCar four. Quiet seats by the window.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@5ce67ebe-922f-4c65-ae19-26f49b43de4e",
+        "body": "Trip insurance\nNo refunds after departure.",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "photos",
+    "id": "2026-12-12@315165d3-682f-4035-ab76-8e350d1698a8",
+    "body": "Check [[2026-12-12@a835aec5-f13c-4bde-8a93-f9489b3d1ee0|Wedding photos]] against [[2026-12-12@4b403672-99f8-4d92-af33-c05b4fea548e|Guest list]]. We missed the grandparents.",
+    "queries": [
+      "who is absent from the marriage pictures",
+      "grandparents guest list"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@a835aec5-f13c-4bde-8a93-f9489b3d1ee0",
+        "body": "Wedding photos\nThe photographer will send a gallery link.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@4b403672-99f8-4d92-af33-c05b4fea548e",
+        "body": "Guest list\nFood preferences and table assignments.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@26523ad2-2af0-4822-9081-3fc203f17ebd",
+        "body": "Family reunion\nPrint a group portrait for the cousins.",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "audio",
+    "id": "2026-12-12@92cb77d9-e212-44fa-a9e5-7ac199a574c7",
+    "body": "- [ ] Remove the hum between [[2026-12-12@6bb7dbf6-e969-43b3-9889-f2ba1debbe99|Podcast intro]] and [[2026-12-12@05c58cca-98fc-4011-abc0-17d54cca88a1|Interview take two]].",
+    "queries": [
+      "clean up the buzzing in the recording",
+      "hum podcast interview"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@6bb7dbf6-e969-43b3-9889-f2ba1debbe99",
+        "body": "Podcast intro\nNew music starts after three seconds.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@05c58cca-98fc-4011-abc0-17d54cca88a1",
+        "body": "Interview take two\nUse the answer about the first job.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@4ac913c6-50e9-48fa-9234-1575492e8049",
+        "body": "Studio check\nRecord a few seconds of room tone.",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "travel",
+    "id": "2026-12-12@2cde2ab8-1d04-4d85-a435-2ce03264d320",
+    "body": "[[2026-12-12@2f5cedaa-3a0e-48b3-9e31-e78612ebc3f1|Passport renewal]] + [[2026-12-12@4a2595f1-40fd-4404-93a0-da4176a267b5|Visa appointment]]\nBring two spare headshots.",
+    "queries": [
+      "need extra portraits for travel documents",
+      "spare headshots visa"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@2f5cedaa-3a0e-48b3-9e31-e78612ebc3f1",
+        "body": "Passport renewal\nThe clerk will mail the old booklet back.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@4a2595f1-40fd-4404-93a0-da4176a267b5",
+        "body": "Visa appointment\nThe consulate opens at ten.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@c1195808-7e31-4ed7-9468-0c4922fe406e",
+        "body": "Camera setup\nSoft light works best for portraits.",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "packing",
+    "id": "2026-12-12@299a1552-865a-414b-9f9e-49f1ef470a19",
+    "body": "Pack [[2026-12-12@8e07e4bc-1492-4488-abe3-b4c05561b68a|Rain shell]], [[2026-12-12@7f2d6141-7c97-4622-a8f2-520dc4c9d542|Hiking boots]] and [[2026-12-12@657cb57c-c0e8-4a33-9b56-771eb6ab412e|Tent poles]] in the blue bag.",
+    "queries": [
+      "which luggage has the camping gear",
+      "blue bag hiking"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@8e07e4bc-1492-4488-abe3-b4c05561b68a",
+        "body": "Rain shell\nThe zipper is a bit stiff.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@7f2d6141-7c97-4622-a8f2-520dc4c9d542",
+        "body": "Hiking boots\nReplace the insoles.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@657cb57c-c0e8-4a33-9b56-771eb6ab412e",
+        "body": "Tent poles\nOrange ones go in front.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@418ef52c-c1cd-4b03-9b39-1659353e279b",
+        "body": "Carry on luggage\nThe small case fits overhead.",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "edit",
+    "id": "2026-12-12@8996fe79-8fe8-4aba-bede-dbd60deefcdd",
+    "body": "Move the quote from [[2026-12-12@d069229e-fda1-4e3e-8302-2db9150c39b3|Oral history]] to the opening of [[2026-12-12@08dab087-8119-437b-ae14-73c2dbe2c090|Museum essay]].",
+    "queries": [
+      "start my article with a spoken memory",
+      "opening quote museum"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@d069229e-fda1-4e3e-8302-2db9150c39b3",
+        "body": "Oral history\nTranscripts from the former dock workers.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@08dab087-8119-437b-ae14-73c2dbe2c090",
+        "body": "Museum essay\nThe main room tells the story of the waterfront.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@31fbd033-a416-4a1a-8932-1c788744ed04",
+        "body": "Review notes\nCheck the quotations in the catalogue.",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "data",
+    "id": "2026-12-12@d37f4534-a2b1-476c-881d-85702736f9fb",
+    "body": "Compare [[2026-12-12@e93f46aa-6adb-4e44-9e91-ec8aad4a5ac2|Survey responses]] and [[2026-12-12@0366548e-44d0-408a-a41c-ae6915f4f630|Attendance sheet]] before dropping duplicate rows.",
+    "queries": [
+      "check for repeated entries across the two files",
+      "duplicate rows attendance"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@e93f46aa-6adb-4e44-9e91-ec8aad4a5ac2",
+        "body": "Survey responses\nStudents can skip the last question.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@0366548e-44d0-408a-a41c-ae6915f4f630",
+        "body": "Attendance sheet\nStaff sign in at the door.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@b3914c40-7d35-4962-9d62-1be7d04e56f0",
+        "body": "Spreadsheet export\nKeep the student names in the first column.",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "dog",
+    "id": "2026-12-12@cadfceab-4937-4e51-adcb-dded66d610fd",
+    "body": "[[2026-12-12@fe18f800-6d0d-4220-93f2-68d2210be676|Dog sitter]]\nHide the spare key under the flowerpot.",
+    "queries": [
+      "where to leave access for the pet minder",
+      "flowerpot key"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@fe18f800-6d0d-4220-93f2-68d2210be676",
+        "body": "Dog sitter\nEvening walks after six. The leash hangs in the hall.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@90b3ea56-8d42-418c-912e-631ef5118ddb",
+        "body": "House keys\nAsk the landlord to make a copy.",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "event",
+    "id": "2026-12-12@93615c77-269f-4d0b-95e6-0cdcb15e2b5e",
+    "body": "[[2026-12-12@c20b3061-17b1-45b3-8a4a-d4de6df8cc74|Stage plan]], [[2026-12-12@7d717ecf-eaed-489c-b5a4-db1fdb540983|Lighting cues]], [[2026-12-12@56be5a54-b17a-4cf4-a9c6-14bdb503749a|Costume changes]], [[2026-12-12@0d2e1495-f03c-46df-a2f7-f5cc5985687d|Sound check]]\nFinal rehearsal moved to Thursday.",
+    "queries": [
+      "when did the last run through move to",
+      "Thursday rehearsal stage"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@c20b3061-17b1-45b3-8a4a-d4de6df8cc74",
+        "body": "Stage plan\nThe table should face the audience.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@7d717ecf-eaed-489c-b5a4-db1fdb540983",
+        "body": "Lighting cues\nFade to black when the curtain falls.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@56be5a54-b17a-4cf4-a9c6-14bdb503749a",
+        "body": "Costume changes\nLabel the coats by scene.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@0d2e1495-f03c-46df-a2f7-f5cc5985687d",
+        "body": "Sound check\nTest the balcony speakers.",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@c1a139dc-e784-416e-b861-fd56a09a7587",
+        "body": "Choir rehearsal\nKeep the same time next week.",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "train-zh",
+    "id": "2026-12-12@91a26aba-b20a-4e4d-950e-0246fa5e1949",
+    "body": "[[2026-12-12@e7b83c5b-8a8c-411f-979d-ec2d81cc7060|周末出行]] 的高铁票改到周日下午。",
+    "queries": [
+      "火车改签时间",
+      "周日下午高铁票"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@e7b83c5b-8a8c-411f-979d-ec2d81cc7060",
+        "body": "周末出行\n酒店订在市中心。",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@1c2a4cf8-d3c5-4b6f-b54e-63d8065dac0c",
+        "body": "高铁站的早餐店八点开门。",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "food-zh",
+    "id": "2026-12-12@f0ddd911-ea1a-4eb0-9a4a-43a2233660ad",
+    "body": "[[2026-12-12@a40362a0-7099-49e7-829c-c0783c0b4dc5|家常菜]] 的饺子馅里加一点香菇。",
+    "queries": [
+      "包饺子要放什么",
+      "香菇饺子馅"
+    ],
+    "others": [
+      {
+        "id": "2026-12-12@a40362a0-7099-49e7-829c-c0783c0b4dc5",
+        "body": "家常菜\n妈妈教我的几个做法。",
+        "linked": true
+      },
+      {
+        "id": "2026-12-12@eaaf06aa-36e3-45bc-abdf-b533745d1cbf",
+        "body": "买菜时记得带购物袋。",
+        "linked": false
+      }
+    ]
+  },
+  {
+    "key": "shoes",
+    "id": "2026-12-12@0fb424f9-06c3-492d-ae1e-316f42ec04d7",
+    "body": "Take the red heels to the cobbler for new soles.",
+    "queries": [
+      "repair the bottoms of my dress shoes",
+      "red heels cobbler"
+    ],
+    "others": []
+  },
+  {
+    "key": "work",
+    "id": "2026-12-12@2e5b5111-f547-4a56-98dd-8e74f4960ace",
+    "body": "The design review starts at noon in the kitchen.",
+    "queries": [
+      "what room is the midday feedback session in",
+      "design review kitchen"
+    ],
+    "others": []
+  },
+  {
+    "key": "book",
+    "id": "2026-12-12@247f0217-af68-4cf1-88de-88a8c19ba935",
+    "body": "Return the borrowed atlas before the library closes.",
+    "queries": [
+      "bring the map book back on time",
+      "borrowed atlas"
+    ],
+    "others": []
+  },
+  {
+    "key": "dive",
+    "id": "2026-12-12@2b718bb7-21b0-47cd-8a48-aaa0493f861c",
+    "body": "Pool training cancelled because the diving board cracked.",
+    "queries": [
+      "why was swimming practice called off",
+      "diving board cracked"
+    ],
+    "others": []
+  }
+]

@@ -1,3 +1,4 @@
+import { createWikilinkIndex, type WikilinkIndex } from "./wikilinks.ts";
 import type { AtomicNote, LinkEvidence } from "./types.ts";
 
 export interface ContextAttractionResult {
@@ -6,15 +7,15 @@ export interface ContextAttractionResult {
   bypassTopK?: boolean;
 }
 
-const EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+const EMAIL_RE = /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,253}\.[A-Z]{2,63}\b/gi;
 const HANDLE_RE = /(?:^|\s)@([A-Za-z0-9_.-]{2,})/g;
 const URL_RE = /\bhttps?:\/\/([^\s/$.?#].[^\s]*)/gi;
 const STREET_ADDRESS_RE =
   /\b\d{1,5}\s+[A-Z][a-zA-Z]+(?:\s+[A-Za-z0-9.-]+){0,3}\s+(?:St|Street|Ave|Avenue|Rd|Road|Blvd|Boulevard|Ln|Lane|Dr|Drive|Way|Ct|Court|Pl|Place|Pkwy|Parkway)\b/g;
-const PHONE_RE = /(?:^|\s)(\+?\d[\d\s().-]{6,}\d)(?=\s|$)/g;
+const PHONE_RE = /(?:^|\s)(\+?\d[\d ().-]{5,30}\d)(?=\s|$)/g;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const WIKILINK_RE = /\[\[([^[\]|]+)(?:\|[^[\]]*)?\]\]/g;
-const TAG_RE = /(?:^|\s)#([a-zA-Z0-9_-]+)/g;
+const TAG_RE = /(?:^|\s)#([\p{L}\p{M}\p{N}_-]+)/gu;
 
 const DISQUALIFYING_ACCOUNT_RE =
   /\b(?:recovery|backup|login|password|reset|2fa|auth|username)\b|\bmy\s+email\s+is\b/i;
@@ -88,6 +89,7 @@ const CAPITALIZED_STOPWORDS = new Set([
   "Tell",
   "Remind",
   "Meet",
+  "See",
   "Visit",
   "Message",
   "Ping",
@@ -172,82 +174,10 @@ const CAPITALIZED_STOPWORDS = new Set([
 
 function noteRawText(note: AtomicNote): string {
   return (note.text || note.markdown || "")
-    .replace(/^\s*[-*+]\s+\[[ xX]\]\s+/gm, "")
-    .replace(/^\s*\[[ xX]\]\s+/gm, "")
-    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/^[^\S\r\n]*[-*+]\s+\[[ xX]\]\s+/gm, "")
+    .replace(/^[^\S\r\n]*\[[ xX]\]\s+/gm, "")
+    .replace(/^[^\S\r\n]*[-*+]\s+/gm, "")
     .trim();
-}
-
-function extractWikilinks(note: AtomicNote): string[] {
-  const sources = [note.text, note.markdown].filter(Boolean) as string[];
-  const targets = new Set<string>();
-  for (const src of sources) {
-    WIKILINK_RE.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = WIKILINK_RE.exec(src)) !== null) {
-      const target = match[1].trim();
-      if (target) targets.add(target);
-    }
-  }
-  return [...targets];
-}
-
-function checkWikilinkMatch(
-  a: AtomicNote,
-  b: AtomicNote,
-): ContextAttractionResult | null {
-  const checkDirection = (
-    source: AtomicNote,
-    targetNote: AtomicNote,
-  ): string | null => {
-    const links = extractWikilinks(source);
-    if (links.length === 0) return null;
-    const targetIdLower = targetNote.id.toLowerCase();
-    const targetClean = noteRawText(targetNote).toLowerCase();
-    const targetFirstLine = targetClean.split(/\n/)[0]?.trim() ?? "";
-
-    for (const rawTarget of links) {
-      const t = rawTarget.toLowerCase();
-      if (
-        t === targetIdLower ||
-        t === targetClean ||
-        t === targetFirstLine ||
-        (t.length >= 3 && targetFirstLine.startsWith(t))
-      ) {
-        return rawTarget;
-      }
-    }
-    return null;
-  };
-
-  const matched = checkDirection(a, b) ?? checkDirection(b, a);
-  if (!matched) return null;
-
-  return {
-    score: 0.92,
-    evidence: {
-      kind: "wikilink",
-      label: `Wikilink [[${matched}]]`,
-      textScore: 0,
-      contextScore: 0.92,
-    },
-    bypassTopK: true,
-  };
-}
-
-function extractPhoneMatches(text: string): string[] {
-  const matches: string[] = [];
-  PHONE_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = PHONE_RE.exec(text)) !== null) {
-    const candidate = m[1].trim();
-    if (ISO_DATE_RE.test(candidate)) continue;
-    const digits = candidate.replace(/\D/g, "");
-    if (digits.length >= 7 && digits.length <= 15) {
-      matches.push(candidate);
-    }
-  }
-  return matches;
 }
 
 function extractContactInfo(text: string): {
@@ -272,14 +202,16 @@ function extractContactInfo(text: string): {
     .replace(HANDLE_RE, " ")
     .replace(STREET_ADDRESS_RE, " ");
 
-  const phones = extractPhoneMatches(withoutStreets);
-  let remainder = withoutStreets;
-  for (const p of phones) {
-    remainder = remainder.replace(p, " ");
-  }
+  const phones: string[] = [];
+  const remainder = withoutStreets.replace(PHONE_RE, (match, candidate: string) => {
+    const digits = candidate.replace(/\D/g, "");
+    if (ISO_DATE_RE.test(candidate) || digits.length < 7 || digits.length > 15) return match;
+    phones.push(candidate);
+    return " ";
+  });
 
   const extraWords = remainder
-    .replace(/[^\w\s'-]/g, " ")
+    .replace(/[^\p{L}\p{N}\p{M}\s'-]/gu, " ")
     .trim()
     .split(/\s+/)
     .filter(Boolean);
@@ -293,108 +225,55 @@ function extractContactInfo(text: string): {
   };
 }
 
-export function isBareContactNote(note: AtomicNote): boolean {
-  const text = noteRawText(note);
-  if (!text || DISQUALIFYING_ACCOUNT_RE.test(text)) return false;
-
+function contactRole(text: string) {
+  if (!text) return;
+  if (DISQUALIFYING_ACCOUNT_RE.test(text)) return "account";
   const info = extractContactInfo(text);
-  const hasContact =
-    info.emails.length > 0 ||
-    info.handles.length > 0 ||
-    info.phones.length > 0 ||
-    info.streets.length > 0;
-
-  return hasContact && info.extraWordCount <= 3;
+  if (info.emails.length || info.handles.length || info.phones.length || info.streets.length) {
+    return info.extraWordCount <= 3 ? "contact" : undefined;
+  }
+  if (OUTREACH_ACTION_RE.test(text)) return "outreach";
 }
 
-export function isOutreachActionNote(note: AtomicNote): boolean {
-  const text = noteRawText(note);
-  if (!text || DISQUALIFYING_ACCOUNT_RE.test(text)) return false;
-  if (isBareContactNote(note)) return false;
-
-  const info = extractContactInfo(text);
-  // Notes that already include their own contact/address are already paired.
-  if (
-    info.emails.length > 0 ||
-    info.handles.length > 0 ||
-    info.phones.length > 0 ||
-    info.streets.length > 0
-  ) {
-    return false;
-  }
-
-  return OUTREACH_ACTION_RE.test(text);
+export function isBareContactNote(note: AtomicNote) {
+  return contactRole(note.contextText ?? noteRawText(note)) === "contact";
 }
 
-function checkRecipientContext(
-  a: AtomicNote,
-  b: AtomicNote,
-  spaceNotes: AtomicNote[],
-): ContextAttractionResult | null {
-  const aOutreach = isOutreachActionNote(a);
-  const bBare = isBareContactNote(b);
-  const bOutreach = isOutreachActionNote(b);
-  const aBare = isBareContactNote(a);
-
-  let outreachNote: AtomicNote | null = null;
-  let addressNote: AtomicNote | null = null;
-  if (aOutreach && bBare) {
-    outreachNote = a;
-    addressNote = b;
-  } else if (bOutreach && aBare) {
-    outreachNote = b;
-    addressNote = a;
-  } else {
-    return null;
-  }
-
-  const outreach = spaceNotes.filter(isOutreachActionNote);
-  const competingCount = Math.max(
-    1,
-    outreach.some((n) => n.id === outreachNote!.id)
-      ? outreach.length
-      : outreach.length + 1,
-  );
-
-  let orderFactor = 1.0;
-  if (
-    typeof outreachNote.captureOrder === "number" &&
-    typeof addressNote.captureOrder === "number"
-  ) {
-    const diff = addressNote.captureOrder - outreachNote.captureOrder;
-    if (diff > 0 && diff <= 4) {
-      orderFactor = 1.0;
-    } else if (diff > 4) {
-      orderFactor = 0.78;
-    } else if (diff < 0 && diff >= -4) {
-      orderFactor = 0.65;
-    } else {
-      orderFactor = 0.5;
-    }
-  }
-
-  const rawScore = (0.72 / competingCount) * orderFactor;
-  const score = Math.round(rawScore * 10000) / 10000;
-  if (score <= 0) return null;
-
-  return {
-    score,
-    evidence: {
-      kind: "recipient-context",
-      label:
-        competingCount > 1
-          ? "Possible recipient (ambiguous)"
-          : "Sequential recipient match",
-      textScore: 0,
-      contextScore: score,
-    },
-  };
+export function isOutreachActionNote(note: AtomicNote) {
+  return contactRole(note.contextText ?? noteRawText(note)) === "outreach";
 }
 
-function extractSpecificReferences(note: AtomicNote): Map<string, string> {
-  const text = noteRawText(note);
+function recipientScore(outreach: AtomicNote, contact: AtomicNote, count: number) {
+  let factor = 1;
+  if (outreach.captureOrder !== undefined && contact.captureOrder !== undefined) {
+    const diff = contact.captureOrder - outreach.captureOrder;
+    if (diff > 4) factor = 0.78;
+    else if (diff < 0 && diff >= -4) factor = 0.65;
+    else if (diff <= 0) factor = 0.5;
+  }
+  return Math.round(0.72 / count * factor * 10000) / 10000;
+}
+
+const GENERIC_ACRONYMS = new Set(["AM", "PM", "OK", "TODO", "FIXME", "TBD", "FYI", "TBA"]);
+
+// ASCII word boundaries split Méndez and O’Brien and allow two different
+// hyphenated names to match on a fragment. Match whole names in NFC.
+const NAME_PART = String.raw`(?:\p{Lu}['’])?\p{Lu}\p{Ll}+(?:[-’']\p{Lu}\p{Ll}+)*`;
+const NAME_RE = new RegExp(
+  String.raw`(?:^|[^\p{L}\p{M}\p{N}_])(${NAME_PART}(?:[ \t]+${NAME_PART}){0,3})(?![\p{L}\p{M}\p{N}_])`, "gu",
+);
+const nameKey = (value: string) => value.toLowerCase().replaceAll("’", "'");
+
+// A paragraph, quoted sentence or checklist can begin well after offset 0.
+// The whitespace around headings/lists is meaningful here, unlike embedding.
+function startsThought(prose: string, at: number) {
+  const before = prose.slice(Math.max(0, at - 64), at);
+  return /(?:^|[.!?。！？:\r\n])[ \t"'“‘(]*(?:\[[ xX]\][ \t]*)?$/.test(before);
+}
+
+function extractSpecificReferences(text: string) {
   const refs = new Map<string, string>();
-  if (!text) return refs;
+  const individual = new Set<string>();
 
   // 1. Exact email addresses
   for (const match of text.match(EMAIL_RE) ?? []) {
@@ -422,191 +301,188 @@ function extractSpecificReferences(note: AtomicNote): Map<string, string> {
   }
 
   // Strip wikilinks & hashtags before extracting capitalized phrases/proper nouns
-  const prose = withoutEmails
+  const prose = withoutEmails.normalize()
     .replace(WIKILINK_RE, " ")
     .replace(HANDLE_RE, " ")
     .replace(URL_RE, " ")
     .replace(TAG_RE, " ");
 
-  // 4. Multi-word capitalized names/entities (e.g. "Henry Kim", "New York")
-  const multiCapRe = /\b([A-Z][a-z]{1,}(?:\s+[A-Z][a-z]{1,}){1,3})\b/g;
-  let mm: RegExpExecArray | null;
-  while ((mm = multiCapRe.exec(prose)) !== null) {
-    const words = mm[1].split(/\s+/);
-    while (words.length > 0 && CAPITALIZED_STOPWORDS.has(words[0])) {
-      words.shift();
-    }
+  // 4. Keep complete names and pairs, and record whether a given word
+  // occurs independently. "Jordan Park" and "Jordan Lee" can be different
+  // people. Never turn two consecutive paragraphs into a single entity.
+  for (const match of prose.matchAll(NAME_RE)) {
+    const words = match[1].split(/[ \t]+/);
+    while (words.length && CAPITALIZED_STOPWORDS.has(words[0])) words.shift();
     if (words.length >= 2) {
       const phrase = words.join(" ");
-      refs.set(`entity:${phrase.toLowerCase()}`, phrase);
+      refs.set(`entity:${nameKey(phrase)}`, phrase);
       for (let i = 0; i + 1 < words.length; i++) {
         const pair = `${words[i]} ${words[i + 1]}`;
-        refs.set(`entity:${pair.toLowerCase()}`, pair);
+        refs.set(`entity:${nameKey(pair)}`, pair);
       }
+    }
+    for (const word of words) {
+      if (word.length < 3 || CAPITALIZED_STOPWORDS.has(word)) continue;
+      const key = `proper:${nameKey(word)}`;
+      refs.set(key, word);
+      if (words.length !== 1) continue;
+      const at = match.index! + match[0].length - word.length;
+      if (prose === word || !startsThought(prose, at)) individual.add(key);
     }
   }
 
-  // 5. Single capitalized proper nouns (excluding common sentence-starter stopwords)
-  const singleCapRe = /\b([A-Z][a-z]{2,})\b/g;
-  let sm: RegExpExecArray | null;
-  while ((sm = singleCapRe.exec(prose)) !== null) {
-    const word = sm[1];
-    if (CAPITALIZED_STOPWORDS.has(word)) continue;
-    refs.set(`proper:${word.toLowerCase()}`, word);
-  }
-
-  // 6. Specific uppercase acronyms (2+ letters, e.g. MIT, NYC, API)
+  // 5. Specific uppercase acronyms (2+ letters, e.g. MIT, NYC, API)
   const acronymRe = /\b([A-Z]{2,6})\b/g;
   let am: RegExpExecArray | null;
   while ((am = acronymRe.exec(prose)) !== null) {
     const acr = am[1];
-    if (acr === "AM" || acr === "PM" || acr === "OK") continue;
+    if (GENERIC_ACRONYMS.has(acr)) continue;
     refs.set(`acronym:${acr.toLowerCase()}`, acr);
   }
 
-  return refs;
+  return { refs, individual };
 }
 
-function checkSharedReference(
-  a: AtomicNote,
-  b: AtomicNote,
-): ContextAttractionResult | null {
-  const refsA = extractSpecificReferences(a);
-  if (refsA.size === 0) return null;
-  const refsB = extractSpecificReferences(b);
-  if (refsB.size === 0) return null;
-
-  let matchedDisplay: string | null = null;
-  // Prefer multi-word entity or exact email/handle/domain over single proper noun
-  for (const [key, display] of refsA) {
-    if (!refsB.has(key)) continue;
-    // Sentence-initial capitalization alone is not evidence of a name.
-    // Keep matches elsewhere in the text and standalone name cards.
-    if (key.startsWith("proper:")) {
-      const initialOnly = (note: AtomicNote) => {
-        const text = noteRawText(note);
-        return text.length > display.length && text.lastIndexOf(display) === 0;
-      };
-      if (initialOnly(a) && initialOnly(b)) continue;
-    }
-    if (
-      key.startsWith("entity:") ||
-      key.startsWith("email:") ||
-      key.startsWith("handle:") ||
-      key.startsWith("domain:")
-    ) {
-      matchedDisplay = display;
-      break;
-    }
-    if (!matchedDisplay) {
-      matchedDisplay = display;
-    }
+// The bundled English tokenizer collapses many unrelated script runs to
+// unknown tokens. Require a shared written cue when both notes are mostly
+// CJK. Explicit user-authored references remain independent of this guard.
+function scriptCues(text: string) {
+  // Compare Hangul syllables, even if an editor stored separate Jamo.
+  // Shared vowel components alone can otherwise link unrelated words.
+  text = text.normalize();
+  const runs = text.match(/[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]+/gu);
+  if (!runs || runs.join("").length < (text.match(/\p{L}/gu)?.length ?? 0) / 2) return;
+  const cues = new Set<string>();
+  for (const run of runs) {
+    const characters = Array.from(run);
+    for (let i = 1; i < characters.length; i++) cues.add(characters[i - 1] + characters[i]);
   }
+  if (cues.size === 0) cues.add(runs.join(""));
+  return cues;
+}
 
-  if (!matchedDisplay) return null;
+function describe(text: string, preview?: string, contextText?: string, embeddingText?: string) {
+  const source = contextText ?? text;
+  const tags = new Set<string>();
+  for (const [, tag] of source.matchAll(TAG_RE)) tags.add(tag.normalize().toLowerCase());
+  // Keep examples in the text similarity guard but out of inferred
+  // contacts and shared references. Raw API callers may only have a title.
+  const prose = contextText ?? (preview?.includes("\n") && preview.replace(/\s+/g, " ") === text ? preview : text);
+  // UUID letters can make a short Chinese note look mostly Latin. Only
+  // language cues follow the model prose. Reference rules keep the markup.
+  return { text, preview, contextText, embeddingText, tags, role: contactRole(source),
+    ...extractSpecificReferences(prose), cues: scriptCues(embeddingText ?? text) };
+}
 
+type Description = ReturnType<typeof describe>;
+
+function reference(a: Description, b: Description) {
+  if (!a.refs.size || !b.refs.size) return;
+  let weak: string | undefined;
+  for (const [key, display] of a.refs) {
+    if (!b.refs.has(key)) continue;
+    if (key.startsWith("proper:")) {
+      // Require one independent mid-sentence use or a standalone name.
+      if (!a.individual.has(key) && !b.individual.has(key)) continue;
+    } else if (!key.startsWith("acronym:")) {
+      return display;
+    }
+    weak ??= display;
+  }
+  return weak;
+}
+
+const NONE: ContextAttractionResult = { score: 0 };
+
+function match(
+  kind: LinkEvidence["kind"], label: string, score: number,
+): ContextAttractionResult {
   return {
-    score: 0.65,
-    evidence: {
-      kind: "shared-reference",
-      label: `Shared reference: ${matchedDisplay}`,
-      textScore: 0,
-      contextScore: 0.65,
-    },
+    score,
+    evidence: { kind, label, textScore: 0, contextScore: score },
+    bypassTopK: kind === "wikilink" || undefined,
   };
 }
 
-function extractTags(note: AtomicNote): string[] {
-  const text = noteRawText(note);
-  const tags = new Set<string>();
-  TAG_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = TAG_RE.exec(text)) !== null) {
-    tags.add(m[1].toLowerCase());
+/** Reuse only text-derived facts. Targets, counts and capture orders can
+ * change independently of the prose and always come from this snapshot. */
+export function createContextIndex(notes: readonly AtomicNote[], prior?: readonly Description[], spaceLinks?: WikilinkIndex) {
+  const facts = notes.map((note, i) => {
+    const text = noteRawText(note);
+    const previous = prior?.[i];
+    return previous?.text === text && previous.preview === note.previewText && previous.contextText === note.contextText
+      && previous.embeddingText === note.embeddingText
+      ? previous : describe(text, note.previewText, note.contextText, note.embeddingText);
+  });
+  const links = notes.some((n) => (n.markdown ?? n.text).includes("[["))
+    ? spaceLinks ?? createWikilinkIndex(notes) : undefined;
+  const outreachCount = facts.filter((f) => f.role === "outreach").length;
+  const tagCounts = new Map<string, number>();
+  for (const { tags } of facts) {
+    for (const tag of tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
   }
-  return [...tags];
-}
 
-function checkSharedTag(
-  a: AtomicNote,
-  b: AtomicNote,
-  spaceNotes: AtomicNote[],
-): ContextAttractionResult | null {
-  const tagsA = extractTags(a);
-  if (tagsA.length === 0) return null;
-  const tagsB = new Set(extractTags(b));
-  const shared = tagsA.filter((t) => tagsB.has(t));
-  if (shared.length === 0) return null;
+  function allowsText(i: number, j: number): boolean {
+    const a = facts[i], b = facts[j];
+    if (a.role === "account" && (b.role === "outreach" || b.role === "contact") ||
+        b.role === "account" && (a.role === "outreach" || a.role === "contact")) return false;
+    if (!a.cues || !b.cues) return true;
+    const [small, large] = a.cues.size < b.cues.size ? [a.cues, b.cues] : [b.cues, a.cues];
+    for (const cue of small) if (large.has(cue)) return true;
+    return false;
+  }
 
-  let bestTag = shared[0];
-  let bestScore = 0;
+  function pair(i: number, j: number): ContextAttractionResult {
+    const a = facts[i], b = facts[j];
+    if (links && explicit.length) {
+      const target = links.reference(notes[i].id, notes[j].id) ?? links.reference(notes[j].id, notes[i].id);
+      if (target) return match("wikilink", `Wikilink [[${target}]]`, 0.92);
+    }
+    const recipient = a.role === "outreach" && b.role === "contact"
+      ? recipientScore(notes[i], notes[j], outreachCount)
+      : b.role === "outreach" && a.role === "contact"
+        ? recipientScore(notes[j], notes[i], outreachCount) : 0;
+    const shared = reference(a, b);
+    if (shared && recipient < 0.65) return match("shared-reference", `Shared reference: ${shared}`, 0.65);
 
-  for (const tag of shared) {
-    let countInSpace = 0;
-    for (const n of spaceNotes) {
-      if (extractTags(n).includes(tag)) {
-        countInSpace++;
+    let tagScore = 0, tagName = "";
+    if (a.tags.size && b.tags.size) {
+      for (const tag of a.tags) {
+        if (!b.tags.has(tag)) continue;
+        const score = Math.round(4500 / tagCounts.get(tag)!) / 10000;
+        if (score > tagScore) {
+          tagScore = score;
+          tagName = tag;
+        }
       }
     }
-    countInSpace = Math.max(2, countInSpace);
-    const score = Math.min(0.32, 0.45 / countInSpace);
-    if (score > bestScore) {
-      bestScore = score;
-      bestTag = tag;
+    if (tagScore > recipient) return match("tag", `Shared #${tagName}`, tagScore);
+    if (recipient) {
+      return match("recipient-context", outreachCount > 1
+        ? "Possible recipient (ambiguous)" : "Sequential recipient match", recipient);
     }
+    return NONE;
   }
-
-  const rounded = Math.round(bestScore * 10000) / 10000;
-  return {
-    score: rounded,
-    evidence: {
-      kind: "tag",
-      label: `Shared #${bestTag}`,
-      textScore: 0,
-      contextScore: rounded,
-    },
-  };
+  // A changed title can resolve an old link, even if the linking text
+  // itself is untouched. Include resolved endpoints in the reuse key.
+  const explicit: Array<[number, number]> = [];
+  if (links) {
+    const indices = new Map(notes.map((note, i) => [note.id, i]));
+    notes.forEach(({ id }, i) => {
+      for (const target of links.outgoing(id)) {
+        const j = indices.get(target.id);
+        if (j !== undefined && (i < j || !links.reference(target.id, id))) explicit.push([Math.min(i, j), Math.max(i, j)]);
+      }
+    });
+  }
+  const reuseKey = JSON.stringify([outreachCount, [...tagCounts], explicit]);
+  return { allowsText, pair, reuseKey, explicit, facts };
 }
 
-/**
- * Computes non-embedding contextual attraction between two notes (Section 2.2 & 3).
- */
+/** Standalone diagnostic for callers scoring just one pair. */
 export function computeContextAttraction(
-  a: AtomicNote,
-  b: AtomicNote,
-  spaceNotes: AtomicNote[],
+  a: AtomicNote, b: AtomicNote, spaceNotes: AtomicNote[],
 ): ContextAttractionResult {
-  if (a.id === b.id) return { score: 0 };
-
-  const candidates: ContextAttractionResult[] = [];
-
-  const wikilink = checkWikilinkMatch(a, b);
-  if (wikilink) candidates.push(wikilink);
-
-  const recipient = checkRecipientContext(a, b, spaceNotes);
-  if (recipient) candidates.push(recipient);
-
-  const sharedRef = checkSharedReference(a, b);
-  if (sharedRef) candidates.push(sharedRef);
-
-  const sharedTag = checkSharedTag(a, b, spaceNotes);
-  if (sharedTag) candidates.push(sharedTag);
-
-  if (candidates.length === 0) return { score: 0 };
-
-  let best = candidates[0];
-  let bypassTopK = Boolean(best.bypassTopK);
-  for (let i = 1; i < candidates.length; i++) {
-    const c = candidates[i];
-    if (c.bypassTopK) bypassTopK = true;
-    if (c.score > best.score) {
-      best = c;
-    }
-  }
-
-  return {
-    score: best.score,
-    evidence: best.evidence,
-    bypassTopK: bypassTopK || undefined,
-  };
+  if (a.id === b.id) return NONE;
+  return createContextIndex([a, b, ...spaceNotes.filter((n) => n.id !== a.id && n.id !== b.id)]).pair(0, 1);
 }

@@ -1,0 +1,2014 @@
+{
+  "fingerprint": "6ca7b2c13f3f6b5251c3ed468833b7d0806c999cea72837082fe8da0eb0e99fe",
+  "browser": "153.0.8010.12",
+  "results": [
+    {
+      "modelId": "Xenova/all-MiniLM-L6-v2",
+      "backend": "transformers-wasm",
+      "mode": "title",
+      "exactIDs": 0,
+      "search": {
+        "n": 32,
+        "top1": 25,
+        "hit3": 30,
+        "mrr": 0.8682
+      },
+      "cosine": {
+        "n": 32,
+        "top1": 25,
+        "hit3": 31,
+        "mrr": 0.876
+      },
+      "controls": {
+        "n": 8,
+        "top1": 8,
+        "hit3": 8,
+        "mrr": 1
+      },
+      "graph": {
+        "explicit": 26,
+        "inferred": [],
+        "shared": 0,
+        "recipient": 0,
+        "chineseAllowed": false,
+        "crossTaskEdges": 3,
+        "pairs": [
+          [
+            "transit",
+            "budget",
+            0.3486
+          ],
+          [
+            "edit",
+            "audio",
+            0.3572
+          ],
+          [
+            "rent",
+            "budget",
+            0.3666
+          ]
+        ]
+      },
+      "ranks": [
+        {
+          "key": "budget",
+          "query": "where did I put the bicycle expense",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "budget",
+          "query": "bike repair payday",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "piano",
+          "query": "practice the bass part at half speed",
+          "linked": true,
+          "rank": 2,
+          "cosine": 1
+        },
+        {
+          "key": "piano",
+          "query": "left hand recital",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "baking",
+          "query": "bread culture is too cold",
+          "linked": true,
+          "rank": 3,
+          "cosine": 3
+        },
+        {
+          "key": "baking",
+          "query": "warmer shelf starter",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "rent",
+          "query": "extend my rental agreement",
+          "linked": true,
+          "rank": 2,
+          "cosine": 2
+        },
+        {
+          "key": "rent",
+          "query": "extra month lease",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "garden",
+          "query": "rotate young plants toward sunlight",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "garden",
+          "query": "seedlings turn trays",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "transit",
+          "query": "get money back for the ride home",
+          "linked": true,
+          "rank": 2,
+          "cosine": 2
+        },
+        {
+          "key": "transit",
+          "query": "return leg refund",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "photos",
+          "query": "who is absent from the marriage pictures",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "photos",
+          "query": "grandparents guest list",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "audio",
+          "query": "clean up the buzzing in the recording",
+          "linked": true,
+          "rank": 2,
+          "cosine": 2
+        },
+        {
+          "key": "audio",
+          "query": "hum podcast interview",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "travel",
+          "query": "need extra portraits for travel documents",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "travel",
+          "query": "spare headshots visa",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "packing",
+          "query": "which luggage has the camping gear",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "packing",
+          "query": "blue bag hiking",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "edit",
+          "query": "start my article with a spoken memory",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "edit",
+          "query": "opening quote museum",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "data",
+          "query": "check for repeated entries across the two files",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "data",
+          "query": "duplicate rows attendance",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dog",
+          "query": "where to leave access for the pet minder",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dog",
+          "query": "flowerpot key",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "event",
+          "query": "when did the last run through move to",
+          "linked": true,
+          "rank": 4,
+          "cosine": 2
+        },
+        {
+          "key": "event",
+          "query": "Thursday rehearsal stage",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "train-zh",
+          "query": "火车改签时间",
+          "linked": true,
+          "rank": 5,
+          "cosine": 5
+        },
+        {
+          "key": "train-zh",
+          "query": "周日下午高铁票",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "food-zh",
+          "query": "包饺子要放什么",
+          "linked": true,
+          "rank": 1,
+          "cosine": 2
+        },
+        {
+          "key": "food-zh",
+          "query": "香菇饺子馅",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "shoes",
+          "query": "repair the bottoms of my dress shoes",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "shoes",
+          "query": "red heels cobbler",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "work",
+          "query": "what room is the midday feedback session in",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "work",
+          "query": "design review kitchen",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "book",
+          "query": "bring the map book back on time",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "book",
+          "query": "borrowed atlas",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dive",
+          "query": "why was swimming practice called off",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dive",
+          "query": "diving board cracked",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        }
+      ]
+    },
+    {
+      "modelId": "Xenova/all-MiniLM-L6-v2",
+      "backend": "transformers-wasm",
+      "mode": "raw",
+      "exactIDs": 26,
+      "search": {
+        "n": 32,
+        "top1": 21,
+        "hit3": 30,
+        "mrr": 0.7955
+      },
+      "cosine": {
+        "n": 32,
+        "top1": 22,
+        "hit3": 30,
+        "mrr": 0.8066
+      },
+      "controls": {
+        "n": 8,
+        "top1": 8,
+        "hit3": 8,
+        "mrr": 1
+      },
+      "graph": {
+        "explicit": 26,
+        "inferred": [],
+        "shared": 0,
+        "recipient": 0,
+        "chineseAllowed": false,
+        "crossTaskEdges": 13,
+        "pairs": [
+          [
+            "transit",
+            "budget",
+            0.405
+          ],
+          [
+            "piano",
+            "train-zh",
+            0.4148
+          ],
+          [
+            "piano",
+            "audio",
+            0.4002
+          ],
+          [
+            "piano",
+            "event",
+            0.4967
+          ],
+          [
+            "garden",
+            "baking",
+            0.438
+          ],
+          [
+            "packing",
+            "baking",
+            0.4141
+          ],
+          [
+            "packing",
+            "audio",
+            0.4097
+          ],
+          [
+            "travel",
+            "photos",
+            0.4732
+          ],
+          [
+            "travel",
+            "train-zh",
+            0.4627
+          ],
+          [
+            "travel",
+            "rent",
+            0.4483
+          ],
+          [
+            "photos",
+            "event",
+            0.4577
+          ],
+          [
+            "photos",
+            "data",
+            0.4635
+          ],
+          [
+            "edit",
+            "audio",
+            0.4698
+          ]
+        ]
+      },
+      "ranks": [
+        {
+          "key": "budget",
+          "query": "where did I put the bicycle expense",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "budget",
+          "query": "bike repair payday",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "piano",
+          "query": "practice the bass part at half speed",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "piano",
+          "query": "left hand recital",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "baking",
+          "query": "bread culture is too cold",
+          "linked": true,
+          "rank": 3,
+          "cosine": 3
+        },
+        {
+          "key": "baking",
+          "query": "warmer shelf starter",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "rent",
+          "query": "extend my rental agreement",
+          "linked": true,
+          "rank": 2,
+          "cosine": 2
+        },
+        {
+          "key": "rent",
+          "query": "extra month lease",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "garden",
+          "query": "rotate young plants toward sunlight",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "garden",
+          "query": "seedlings turn trays",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "transit",
+          "query": "get money back for the ride home",
+          "linked": true,
+          "rank": 2,
+          "cosine": 2
+        },
+        {
+          "key": "transit",
+          "query": "return leg refund",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "photos",
+          "query": "who is absent from the marriage pictures",
+          "linked": true,
+          "rank": 2,
+          "cosine": 2
+        },
+        {
+          "key": "photos",
+          "query": "grandparents guest list",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "audio",
+          "query": "clean up the buzzing in the recording",
+          "linked": true,
+          "rank": 2,
+          "cosine": 2
+        },
+        {
+          "key": "audio",
+          "query": "hum podcast interview",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "travel",
+          "query": "need extra portraits for travel documents",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "travel",
+          "query": "spare headshots visa",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "packing",
+          "query": "which luggage has the camping gear",
+          "linked": true,
+          "rank": 2,
+          "cosine": 1
+        },
+        {
+          "key": "packing",
+          "query": "blue bag hiking",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "edit",
+          "query": "start my article with a spoken memory",
+          "linked": true,
+          "rank": 3,
+          "cosine": 3
+        },
+        {
+          "key": "edit",
+          "query": "opening quote museum",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "data",
+          "query": "check for repeated entries across the two files",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "data",
+          "query": "duplicate rows attendance",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dog",
+          "query": "where to leave access for the pet minder",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dog",
+          "query": "flowerpot key",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "event",
+          "query": "when did the last run through move to",
+          "linked": true,
+          "rank": 11,
+          "cosine": 9
+        },
+        {
+          "key": "event",
+          "query": "Thursday rehearsal stage",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "train-zh",
+          "query": "火车改签时间",
+          "linked": true,
+          "rank": 5,
+          "cosine": 5
+        },
+        {
+          "key": "train-zh",
+          "query": "周日下午高铁票",
+          "linked": true,
+          "rank": 2,
+          "cosine": 2
+        },
+        {
+          "key": "food-zh",
+          "query": "包饺子要放什么",
+          "linked": true,
+          "rank": 2,
+          "cosine": 3
+        },
+        {
+          "key": "food-zh",
+          "query": "香菇饺子馅",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "shoes",
+          "query": "repair the bottoms of my dress shoes",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "shoes",
+          "query": "red heels cobbler",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "work",
+          "query": "what room is the midday feedback session in",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "work",
+          "query": "design review kitchen",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "book",
+          "query": "bring the map book back on time",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "book",
+          "query": "borrowed atlas",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dive",
+          "query": "why was swimming practice called off",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dive",
+          "query": "diving board cracked",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        }
+      ]
+    },
+    {
+      "modelId": "Xenova/all-MiniLM-L6-v2",
+      "backend": "transformers-wasm",
+      "mode": "alias",
+      "exactIDs": 26,
+      "search": {
+        "n": 32,
+        "top1": 28,
+        "hit3": 31,
+        "mrr": 0.9297
+      },
+      "cosine": {
+        "n": 32,
+        "top1": 28,
+        "hit3": 31,
+        "mrr": 0.9297
+      },
+      "controls": {
+        "n": 8,
+        "top1": 8,
+        "hit3": 8,
+        "mrr": 1
+      },
+      "graph": {
+        "explicit": 26,
+        "inferred": [],
+        "shared": 0,
+        "recipient": 0,
+        "chineseAllowed": false,
+        "crossTaskEdges": 0,
+        "pairs": []
+      },
+      "ranks": [
+        {
+          "key": "budget",
+          "query": "where did I put the bicycle expense",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "budget",
+          "query": "bike repair payday",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "piano",
+          "query": "practice the bass part at half speed",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "piano",
+          "query": "left hand recital",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "baking",
+          "query": "bread culture is too cold",
+          "linked": true,
+          "rank": 2,
+          "cosine": 2
+        },
+        {
+          "key": "baking",
+          "query": "warmer shelf starter",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "rent",
+          "query": "extend my rental agreement",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "rent",
+          "query": "extra month lease",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "garden",
+          "query": "rotate young plants toward sunlight",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "garden",
+          "query": "seedlings turn trays",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "transit",
+          "query": "get money back for the ride home",
+          "linked": true,
+          "rank": 2,
+          "cosine": 2
+        },
+        {
+          "key": "transit",
+          "query": "return leg refund",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "photos",
+          "query": "who is absent from the marriage pictures",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "photos",
+          "query": "grandparents guest list",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "audio",
+          "query": "clean up the buzzing in the recording",
+          "linked": true,
+          "rank": 2,
+          "cosine": 2
+        },
+        {
+          "key": "audio",
+          "query": "hum podcast interview",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "travel",
+          "query": "need extra portraits for travel documents",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "travel",
+          "query": "spare headshots visa",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "packing",
+          "query": "which luggage has the camping gear",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "packing",
+          "query": "blue bag hiking",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "edit",
+          "query": "start my article with a spoken memory",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "edit",
+          "query": "opening quote museum",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "data",
+          "query": "check for repeated entries across the two files",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "data",
+          "query": "duplicate rows attendance",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dog",
+          "query": "where to leave access for the pet minder",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dog",
+          "query": "flowerpot key",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "event",
+          "query": "when did the last run through move to",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "event",
+          "query": "Thursday rehearsal stage",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "train-zh",
+          "query": "火车改签时间",
+          "linked": true,
+          "rank": 4,
+          "cosine": 4
+        },
+        {
+          "key": "train-zh",
+          "query": "周日下午高铁票",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "food-zh",
+          "query": "包饺子要放什么",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "food-zh",
+          "query": "香菇饺子馅",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "shoes",
+          "query": "repair the bottoms of my dress shoes",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "shoes",
+          "query": "red heels cobbler",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "work",
+          "query": "what room is the midday feedback session in",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "work",
+          "query": "design review kitchen",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "book",
+          "query": "bring the map book back on time",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "book",
+          "query": "borrowed atlas",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dive",
+          "query": "why was swimming practice called off",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dive",
+          "query": "diving board cracked",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        }
+      ]
+    },
+    {
+      "modelId": "local-hybrid-v2",
+      "backend": "local-hybrid",
+      "mode": "title",
+      "exactIDs": 0,
+      "search": {
+        "n": 32,
+        "top1": 16,
+        "hit3": 18,
+        "mrr": 0.5604
+      },
+      "cosine": {
+        "n": 32,
+        "top1": 16,
+        "hit3": 18,
+        "mrr": 0.5611
+      },
+      "controls": {
+        "n": 8,
+        "top1": 4,
+        "hit3": 4,
+        "mrr": 0.5177
+      },
+      "graph": {
+        "explicit": 26,
+        "inferred": [],
+        "shared": 0,
+        "recipient": 0,
+        "chineseAllowed": false,
+        "crossTaskEdges": 0,
+        "pairs": []
+      },
+      "ranks": [
+        {
+          "key": "budget",
+          "query": "where did I put the bicycle expense",
+          "linked": true,
+          "rank": 3,
+          "cosine": 3
+        },
+        {
+          "key": "budget",
+          "query": "bike repair payday",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "piano",
+          "query": "practice the bass part at half speed",
+          "linked": true,
+          "rank": 10,
+          "cosine": 10
+        },
+        {
+          "key": "piano",
+          "query": "left hand recital",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "baking",
+          "query": "bread culture is too cold",
+          "linked": true,
+          "rank": 4,
+          "cosine": 4
+        },
+        {
+          "key": "baking",
+          "query": "warmer shelf starter",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "rent",
+          "query": "extend my rental agreement",
+          "linked": true,
+          "rank": 36,
+          "cosine": 36
+        },
+        {
+          "key": "rent",
+          "query": "extra month lease",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "garden",
+          "query": "rotate young plants toward sunlight",
+          "linked": true,
+          "rank": 12,
+          "cosine": 12
+        },
+        {
+          "key": "garden",
+          "query": "seedlings turn trays",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "transit",
+          "query": "get money back for the ride home",
+          "linked": true,
+          "rank": 24,
+          "cosine": 24
+        },
+        {
+          "key": "transit",
+          "query": "return leg refund",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "photos",
+          "query": "who is absent from the marriage pictures",
+          "linked": true,
+          "rank": 8,
+          "cosine": 8
+        },
+        {
+          "key": "photos",
+          "query": "grandparents guest list",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "audio",
+          "query": "clean up the buzzing in the recording",
+          "linked": true,
+          "rank": 8,
+          "cosine": 7
+        },
+        {
+          "key": "audio",
+          "query": "hum podcast interview",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "travel",
+          "query": "need extra portraits for travel documents",
+          "linked": true,
+          "rank": 28,
+          "cosine": 28
+        },
+        {
+          "key": "travel",
+          "query": "spare headshots visa",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "packing",
+          "query": "which luggage has the camping gear",
+          "linked": true,
+          "rank": 9,
+          "cosine": 9
+        },
+        {
+          "key": "packing",
+          "query": "blue bag hiking",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "edit",
+          "query": "start my article with a spoken memory",
+          "linked": true,
+          "rank": 51,
+          "cosine": 51
+        },
+        {
+          "key": "edit",
+          "query": "opening quote museum",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "data",
+          "query": "check for repeated entries across the two files",
+          "linked": true,
+          "rank": 26,
+          "cosine": 24
+        },
+        {
+          "key": "data",
+          "query": "duplicate rows attendance",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dog",
+          "query": "where to leave access for the pet minder",
+          "linked": true,
+          "rank": 29,
+          "cosine": 29
+        },
+        {
+          "key": "dog",
+          "query": "flowerpot key",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "event",
+          "query": "when did the last run through move to",
+          "linked": true,
+          "rank": 34,
+          "cosine": 33
+        },
+        {
+          "key": "event",
+          "query": "Thursday rehearsal stage",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "train-zh",
+          "query": "火车改签时间",
+          "linked": true,
+          "rank": 13,
+          "cosine": 13
+        },
+        {
+          "key": "train-zh",
+          "query": "周日下午高铁票",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "food-zh",
+          "query": "包饺子要放什么",
+          "linked": true,
+          "rank": 2,
+          "cosine": 2
+        },
+        {
+          "key": "food-zh",
+          "query": "香菇饺子馅",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "shoes",
+          "query": "repair the bottoms of my dress shoes",
+          "linked": false,
+          "rank": 30,
+          "cosine": 30
+        },
+        {
+          "key": "shoes",
+          "query": "red heels cobbler",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "work",
+          "query": "what room is the midday feedback session in",
+          "linked": false,
+          "rank": 15,
+          "cosine": 15
+        },
+        {
+          "key": "work",
+          "query": "design review kitchen",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "book",
+          "query": "bring the map book back on time",
+          "linked": false,
+          "rank": 61,
+          "cosine": 61
+        },
+        {
+          "key": "book",
+          "query": "borrowed atlas",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dive",
+          "query": "why was swimming practice called off",
+          "linked": false,
+          "rank": 40,
+          "cosine": 40
+        },
+        {
+          "key": "dive",
+          "query": "diving board cracked",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        }
+      ]
+    },
+    {
+      "modelId": "local-hybrid-v2",
+      "backend": "local-hybrid",
+      "mode": "raw",
+      "exactIDs": 26,
+      "search": {
+        "n": 32,
+        "top1": 15,
+        "hit3": 17,
+        "mrr": 0.5346
+      },
+      "cosine": {
+        "n": 32,
+        "top1": 12,
+        "hit3": 16,
+        "mrr": 0.4687
+      },
+      "controls": {
+        "n": 8,
+        "top1": 4,
+        "hit3": 4,
+        "mrr": 0.5179
+      },
+      "graph": {
+        "explicit": 26,
+        "inferred": [],
+        "shared": 0,
+        "recipient": 0,
+        "chineseAllowed": false,
+        "crossTaskEdges": 7,
+        "pairs": [
+          [
+            "transit",
+            "packing",
+            0.5457
+          ],
+          [
+            "piano",
+            "packing",
+            0.5735
+          ],
+          [
+            "piano",
+            "event",
+            0.5487
+          ],
+          [
+            "packing",
+            "event",
+            0.585
+          ],
+          [
+            "travel",
+            "budget",
+            0.526
+          ],
+          [
+            "photos",
+            "audio",
+            0.4537
+          ],
+          [
+            "baking",
+            "audio",
+            0.4202
+          ]
+        ]
+      },
+      "ranks": [
+        {
+          "key": "budget",
+          "query": "where did I put the bicycle expense",
+          "linked": true,
+          "rank": 3,
+          "cosine": 3
+        },
+        {
+          "key": "budget",
+          "query": "bike repair payday",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "piano",
+          "query": "practice the bass part at half speed",
+          "linked": true,
+          "rank": 12,
+          "cosine": 12
+        },
+        {
+          "key": "piano",
+          "query": "left hand recital",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "baking",
+          "query": "bread culture is too cold",
+          "linked": true,
+          "rank": 21,
+          "cosine": 21
+        },
+        {
+          "key": "baking",
+          "query": "warmer shelf starter",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "rent",
+          "query": "extend my rental agreement",
+          "linked": true,
+          "rank": 35,
+          "cosine": 35
+        },
+        {
+          "key": "rent",
+          "query": "extra month lease",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "garden",
+          "query": "rotate young plants toward sunlight",
+          "linked": true,
+          "rank": 8,
+          "cosine": 8
+        },
+        {
+          "key": "garden",
+          "query": "seedlings turn trays",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "transit",
+          "query": "get money back for the ride home",
+          "linked": true,
+          "rank": 29,
+          "cosine": 29
+        },
+        {
+          "key": "transit",
+          "query": "return leg refund",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "photos",
+          "query": "who is absent from the marriage pictures",
+          "linked": true,
+          "rank": 4,
+          "cosine": 4
+        },
+        {
+          "key": "photos",
+          "query": "grandparents guest list",
+          "linked": true,
+          "rank": 2,
+          "cosine": 2
+        },
+        {
+          "key": "audio",
+          "query": "clean up the buzzing in the recording",
+          "linked": true,
+          "rank": 26,
+          "cosine": 25
+        },
+        {
+          "key": "audio",
+          "query": "hum podcast interview",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "travel",
+          "query": "need extra portraits for travel documents",
+          "linked": true,
+          "rank": 24,
+          "cosine": 24
+        },
+        {
+          "key": "travel",
+          "query": "spare headshots visa",
+          "linked": true,
+          "rank": 1,
+          "cosine": 2
+        },
+        {
+          "key": "packing",
+          "query": "which luggage has the camping gear",
+          "linked": true,
+          "rank": 9,
+          "cosine": 9
+        },
+        {
+          "key": "packing",
+          "query": "blue bag hiking",
+          "linked": true,
+          "rank": 1,
+          "cosine": 2
+        },
+        {
+          "key": "edit",
+          "query": "start my article with a spoken memory",
+          "linked": true,
+          "rank": 15,
+          "cosine": 15
+        },
+        {
+          "key": "edit",
+          "query": "opening quote museum",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "data",
+          "query": "check for repeated entries across the two files",
+          "linked": true,
+          "rank": 25,
+          "cosine": 24
+        },
+        {
+          "key": "data",
+          "query": "duplicate rows attendance",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dog",
+          "query": "where to leave access for the pet minder",
+          "linked": true,
+          "rank": 10,
+          "cosine": 10
+        },
+        {
+          "key": "dog",
+          "query": "flowerpot key",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "event",
+          "query": "when did the last run through move to",
+          "linked": true,
+          "rank": 57,
+          "cosine": 57
+        },
+        {
+          "key": "event",
+          "query": "Thursday rehearsal stage",
+          "linked": true,
+          "rank": 1,
+          "cosine": 21
+        },
+        {
+          "key": "train-zh",
+          "query": "火车改签时间",
+          "linked": true,
+          "rank": 11,
+          "cosine": 11
+        },
+        {
+          "key": "train-zh",
+          "query": "周日下午高铁票",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "food-zh",
+          "query": "包饺子要放什么",
+          "linked": true,
+          "rank": 5,
+          "cosine": 26
+        },
+        {
+          "key": "food-zh",
+          "query": "香菇饺子馅",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "shoes",
+          "query": "repair the bottoms of my dress shoes",
+          "linked": false,
+          "rank": 27,
+          "cosine": 27
+        },
+        {
+          "key": "shoes",
+          "query": "red heels cobbler",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "work",
+          "query": "what room is the midday feedback session in",
+          "linked": false,
+          "rank": 15,
+          "cosine": 15
+        },
+        {
+          "key": "work",
+          "query": "design review kitchen",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "book",
+          "query": "bring the map book back on time",
+          "linked": false,
+          "rank": 61,
+          "cosine": 61
+        },
+        {
+          "key": "book",
+          "query": "borrowed atlas",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dive",
+          "query": "why was swimming practice called off",
+          "linked": false,
+          "rank": 43,
+          "cosine": 43
+        },
+        {
+          "key": "dive",
+          "query": "diving board cracked",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        }
+      ]
+    },
+    {
+      "modelId": "local-hybrid-v2",
+      "backend": "local-hybrid",
+      "mode": "alias",
+      "exactIDs": 26,
+      "search": {
+        "n": 32,
+        "top1": 16,
+        "hit3": 18,
+        "mrr": 0.5604
+      },
+      "cosine": {
+        "n": 32,
+        "top1": 16,
+        "hit3": 18,
+        "mrr": 0.5611
+      },
+      "controls": {
+        "n": 8,
+        "top1": 4,
+        "hit3": 4,
+        "mrr": 0.5177
+      },
+      "graph": {
+        "explicit": 26,
+        "inferred": [],
+        "shared": 0,
+        "recipient": 0,
+        "chineseAllowed": false,
+        "crossTaskEdges": 0,
+        "pairs": []
+      },
+      "ranks": [
+        {
+          "key": "budget",
+          "query": "where did I put the bicycle expense",
+          "linked": true,
+          "rank": 3,
+          "cosine": 3
+        },
+        {
+          "key": "budget",
+          "query": "bike repair payday",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "piano",
+          "query": "practice the bass part at half speed",
+          "linked": true,
+          "rank": 10,
+          "cosine": 10
+        },
+        {
+          "key": "piano",
+          "query": "left hand recital",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "baking",
+          "query": "bread culture is too cold",
+          "linked": true,
+          "rank": 4,
+          "cosine": 4
+        },
+        {
+          "key": "baking",
+          "query": "warmer shelf starter",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "rent",
+          "query": "extend my rental agreement",
+          "linked": true,
+          "rank": 36,
+          "cosine": 36
+        },
+        {
+          "key": "rent",
+          "query": "extra month lease",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "garden",
+          "query": "rotate young plants toward sunlight",
+          "linked": true,
+          "rank": 12,
+          "cosine": 12
+        },
+        {
+          "key": "garden",
+          "query": "seedlings turn trays",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "transit",
+          "query": "get money back for the ride home",
+          "linked": true,
+          "rank": 24,
+          "cosine": 24
+        },
+        {
+          "key": "transit",
+          "query": "return leg refund",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "photos",
+          "query": "who is absent from the marriage pictures",
+          "linked": true,
+          "rank": 8,
+          "cosine": 8
+        },
+        {
+          "key": "photos",
+          "query": "grandparents guest list",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "audio",
+          "query": "clean up the buzzing in the recording",
+          "linked": true,
+          "rank": 8,
+          "cosine": 7
+        },
+        {
+          "key": "audio",
+          "query": "hum podcast interview",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "travel",
+          "query": "need extra portraits for travel documents",
+          "linked": true,
+          "rank": 28,
+          "cosine": 28
+        },
+        {
+          "key": "travel",
+          "query": "spare headshots visa",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "packing",
+          "query": "which luggage has the camping gear",
+          "linked": true,
+          "rank": 9,
+          "cosine": 9
+        },
+        {
+          "key": "packing",
+          "query": "blue bag hiking",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "edit",
+          "query": "start my article with a spoken memory",
+          "linked": true,
+          "rank": 51,
+          "cosine": 51
+        },
+        {
+          "key": "edit",
+          "query": "opening quote museum",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "data",
+          "query": "check for repeated entries across the two files",
+          "linked": true,
+          "rank": 26,
+          "cosine": 24
+        },
+        {
+          "key": "data",
+          "query": "duplicate rows attendance",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dog",
+          "query": "where to leave access for the pet minder",
+          "linked": true,
+          "rank": 29,
+          "cosine": 29
+        },
+        {
+          "key": "dog",
+          "query": "flowerpot key",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "event",
+          "query": "when did the last run through move to",
+          "linked": true,
+          "rank": 34,
+          "cosine": 33
+        },
+        {
+          "key": "event",
+          "query": "Thursday rehearsal stage",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "train-zh",
+          "query": "火车改签时间",
+          "linked": true,
+          "rank": 13,
+          "cosine": 13
+        },
+        {
+          "key": "train-zh",
+          "query": "周日下午高铁票",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "food-zh",
+          "query": "包饺子要放什么",
+          "linked": true,
+          "rank": 2,
+          "cosine": 2
+        },
+        {
+          "key": "food-zh",
+          "query": "香菇饺子馅",
+          "linked": true,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "shoes",
+          "query": "repair the bottoms of my dress shoes",
+          "linked": false,
+          "rank": 30,
+          "cosine": 30
+        },
+        {
+          "key": "shoes",
+          "query": "red heels cobbler",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "work",
+          "query": "what room is the midday feedback session in",
+          "linked": false,
+          "rank": 15,
+          "cosine": 15
+        },
+        {
+          "key": "work",
+          "query": "design review kitchen",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "book",
+          "query": "bring the map book back on time",
+          "linked": false,
+          "rank": 61,
+          "cosine": 61
+        },
+        {
+          "key": "book",
+          "query": "borrowed atlas",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        },
+        {
+          "key": "dive",
+          "query": "why was swimming practice called off",
+          "linked": false,
+          "rank": 40,
+          "cosine": 40
+        },
+        {
+          "key": "dive",
+          "query": "diving board cracked",
+          "linked": false,
+          "rank": 1,
+          "cosine": 1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,322 @@
+[
+  [
+    "paddle",
+    "none",
+    "aliases",
+    "# Canoe shed\n\nPolish the new paddle blades before [[Youth day|the kickoff]].",
+    "# Speech class\n\nPolish the opening joke and give the ending some space.",
+    "An instruction and a metaphor share only the leading word."
+  ],
+  [
+    "keepsake",
+    "none",
+    "aliases",
+    "# Summer tournament\n\nReserve the east pitch for [[Minis|the youngest group]].",
+    "# My budget\n\nReserve a quarter of the refund for groceries.",
+    "Distinct uses of a sentence-initial verb."
+  ],
+  [
+    "water",
+    "none",
+    "aliases",
+    "Training on Tuesday\n\nFill the coolers before [[River loop|we leave]].",
+    "- [ ] Fill the graduation balloons behind the garage.",
+    "No place, object or person connects the two tasks."
+  ],
+  [
+    "boat",
+    "none",
+    "tasks",
+    "Practice checklist\n\n- [x] Inspect the dinghy for loose rivets",
+    "1. [ ] Inspect the soffit where the birds were nesting.",
+    "Unrelated maintenance requests."
+  ],
+  [
+    "raffle",
+    "none",
+    "blocks",
+    "# Raffle prizes\n\n> Fold the slips in half, text facing inward.",
+    "## Knitting\n\nFold the cuff back twice before stitching.",
+    "An instruction quoted from a guide and an unrelated imperative."
+  ],
+  [
+    "bell",
+    "none",
+    "blocks",
+    "Dinner schedule\n----------------\n\nRing the brass bell only when every table is set.",
+    "# Office\n\nRing the electrician about the damaged socket.",
+    "Different senses of one verb."
+  ],
+  [
+    "leave",
+    "none",
+    "soft-break",
+    "Plan one warm-up game.\nInvite the players to bring a parent along.",
+    "Cake for eight.\nInvite my cousin to the birthday lunch.",
+    "No shared participant."
+  ],
+  [
+    "coats",
+    "none",
+    "tasks",
+    "**Off-season storage**\n\n* Pack the winter jackets into vacuum bags.",
+    "- [ ] Pack enough sterile gauze for the walk.",
+    "Distinct checklists."
+  ],
+  [
+    "route",
+    "none",
+    "blocks",
+    "Route choice\n\nA cloud bank is moving in fast.\n\nAvoid the exposed ridge in wet weather.",
+    "Vehicle check\n\nAvoid filling the tank beyond the first click.",
+    "Unconnected pieces of advice."
+  ],
+  [
+    "court",
+    "none",
+    "headings",
+    "## Spare kit\n\nLabel the bags with their team numbers.",
+    "### Pantry jars\n\nLabel the buckwheat and spelt lids.",
+    "The same leading verb does not mean the same named thing."
+  ],
+  [
+    "field",
+    "none",
+    "partial-names",
+    "Sign-in table hosted by Leo Eastwood.",
+    "Find the nearest entrance to Leo Gardens for Saturday’s concert.",
+    "One person and one location."
+  ],
+  [
+    "Smith",
+    "none",
+    "partial-names",
+    "Attendance recorded by Alison Smith.",
+    "Trip deposit from Fiona Smith is still outstanding.",
+    "The surname alone does not identify the same person."
+  ],
+  [
+    "pitch",
+    "none",
+    "ambiguous",
+    "Switch off the phone before using the **Apple** kiosk.",
+    "Our team picked **Apple** for the red boats and Plum for the blue ones.",
+    "A technology brand and a color nickname."
+  ],
+  [
+    "time",
+    "none",
+    "generic",
+    "I promised to open the hall at 2 PM.",
+    "The last ferry goes at 7 PM today.",
+    "A ubiquitous time abbreviation is insufficient."
+  ],
+  [
+    "smtp",
+    "none",
+    "generic",
+    "Use https://example.com/oboe to explain reeds.",
+    "Car repair photo instructions https://example.com/brake",
+    "Generic demonstrator domain."
+  ],
+  [
+    "mediawiki",
+    "none",
+    "code",
+    "How to type the internal syntax\n\n    [[Original poster]]",
+    "# Original poster\n\nRolled inside the large green tube.",
+    "An indented code block is not a direct link."
+  ],
+  [
+    "app",
+    "none",
+    "code",
+    "Try this as inline code: `[[Ball count|number of balls]]`",
+    "# Ball count\n\nThere were 22 after Saturday.",
+    "A code snippet should not navigate."
+  ],
+  [
+    "tag",
+    "none",
+    "code",
+    "Playground for the club website\n\n~~~css\n#north-side { margin: 0 }\n~~~",
+    "Fundraiser pickups near the rail bridge. #north-side",
+    "A stylesheet selector is not a note tag."
+  ],
+  [
+    "computer",
+    "none",
+    "code",
+    "Wrapper syntax demo: `@skips`",
+    "Our new goalkeeper goes by @skips",
+    "A sample code token and a player username."
+  ],
+  [
+    "snippet",
+    "none",
+    "code",
+    "Write a dummy address on the board:\n\n~~~\ncoach@example.net\n~~~",
+    "Email coach@example.net to ask about Friday’s run.",
+    "An instructional placeholder is not a specific contact."
+  ],
+  [
+    "day",
+    "link",
+    "links",
+    "Pick up ice on the way to [[Youth day]].",
+    "# Youth day\n\nPut the orange cones by the entrance.",
+    "Direct reference."
+  ],
+  [
+    "team",
+    "link",
+    "aliases",
+    "시합 일정은 [[Minis|어린이 팀]] 공지 참조.",
+    "# Minis\n\nKickoff at half past four.",
+    "Explicit cross-language alias."
+  ],
+  [
+    "trail",
+    "link",
+    "tasks",
+    "- [x] Record the new mile splits on [[River loop|the spring course]].",
+    "# River loop\n\nStart at the gate and run upstream.",
+    "Real route link in a completed task."
+  ],
+  [
+    "cheers",
+    "link",
+    "aliases",
+    "The parent handbook needs the last paragraph from [[Club song|our chant]].",
+    "# Club song\n\nWe could start a verse about the boats.",
+    "Explicit link containing display text."
+  ],
+  [
+    "class",
+    "reference",
+    "names",
+    "Read about swimmer Katie Ledecky in the car.",
+    "Add a photo of Katie Ledecky beside the pool notice.",
+    "Identical athlete."
+  ],
+  [
+    "receipt",
+    "reference",
+    "names",
+    "Meet the project lead, Rafael Costa, after the paddle.",
+    "Access code sent to Rafael Costa this morning.",
+    "Same full name buried in two distinct activities."
+  ],
+  [
+    "city",
+    "reference",
+    "organizations",
+    "Ask Boston University for use of the track.",
+    "Report from Boston University on exercise and sleep.",
+    "A university gives a concrete connection."
+  ],
+  [
+    "cold",
+    "reference",
+    "organizations",
+    "# National Weather Service\n\nGet the daily lake forecast.",
+    "Consult the National Weather Service before giving the all clear.",
+    "The same public agency appears in a heading and in prose."
+  ],
+  [
+    "helmet",
+    "reference",
+    "standalone",
+    "Rohan",
+    "Leave a smaller helmet for Rohan.",
+    "A standalone person's name."
+  ],
+  [
+    "fee",
+    "reference",
+    "standalone",
+    "### Ingrid\n\nInterested in film nights.",
+    "The indoor fee from Ingrid came in just now.",
+    "The heading identifies a member."
+  ],
+  [
+    "refund",
+    "reference",
+    "multilingual",
+    "中午要把收據拿給 Linda Chen。",
+    "Call Linda Chen to confirm the refund.",
+    "A name links two languages."
+  ],
+  [
+    "cameras",
+    "reference",
+    "punctuation",
+    "Send the race map to Ana María Salas.",
+    "The group shots by Ana María Salas are outstanding.",
+    "A full personal name with an accent."
+  ],
+  [
+    "captain",
+    "reference",
+    "handle",
+    "Route details from @lakepilot are in the handbook.",
+    "Ask @lakepilot about the new gate lock.",
+    "A shared social username."
+  ],
+  [
+    "crew",
+    "reference",
+    "email",
+    "The volunteer address is helpers@crewmail.example",
+    "Photos accepted at helpers@crewmail.example in small batches.",
+    "Same contact address."
+  ],
+  [
+    "signup",
+    "reference",
+    "email",
+    "office@skippers.example",
+    "Send the final authorization to office@skippers.example",
+    "Bare email and explicit intended recipient."
+  ],
+  [
+    "walk",
+    "tag",
+    "tags",
+    "Find out which keys the caretaker needs. #spring-walk",
+    "Price out compostable cups. #spring-walk",
+    "The organizer chose a common event tag."
+  ],
+  [
+    "jam",
+    "tag",
+    "multilingual",
+    "이번 주에는 동아리 공개 연습이 있어요. #여름모임",
+    "준비물은 물병과 수건입니다. #여름모임",
+    "Explicit Korean tag."
+  ],
+  [
+    "ferry",
+    "reference",
+    "links",
+    "Start with tickets on https://harborcrossing.example/reserve",
+    "Read the cancellation terms at https://harborcrossing.example/help",
+    "Identifiable, specific provider website."
+  ],
+  [
+    "station",
+    "reference",
+    "aliases",
+    "The key for [[Volunteer room|the booth]] is with Damon Reid.\n\nCheck the battery drawer as well.",
+    "Share the finish order with Damon Reid.",
+    "An alias in a note should not mask a named person."
+  ],
+  [
+    "badge",
+    "reference",
+    "tasks",
+    "Race admin\n\n- [ ] Deliver the badges to Sofia Herrera",
+    "Sofia Herrera is organizing a book drive next month.",
+    "A name in a checklist is useful context."
+  ]
+]

@@ -1,0 +1,342 @@
+{
+  "before": {
+    "1000-drag": {
+      "cpu": "Apple M5 Pro",
+      "chromium": "153.0.8010.12",
+      "viewport": {
+        "width": 1240,
+        "height": 800
+      },
+      "size": 1000,
+      "backend": "fallback",
+      "mode": "--drag",
+      "pointerMoves": 30,
+      "medians": {
+        "built": {
+          "elapsedMs": 622.1,
+          "rendererTaskMs": 485.6,
+          "p95FrameGapMs": 16.8,
+          "pointerOffsetPx": 0
+        }
+      },
+      "results": {
+        "built": [
+          {
+            "elapsedMs": 621.4,
+            "rendererTaskMs": 485.6,
+            "p95FrameGapMs": 16.7,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 622.8,
+            "rendererTaskMs": 498.7,
+            "p95FrameGapMs": 16.8,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 622.1,
+            "rendererTaskMs": 478.6,
+            "p95FrameGapMs": 16.8,
+            "pointerOffsetPx": 0
+          }
+        ]
+      }
+    },
+    "1000-drag-reduced": {
+      "cpu": "Apple M5 Pro",
+      "chromium": "153.0.8010.12",
+      "viewport": {
+        "width": 1240,
+        "height": 800
+      },
+      "size": 1000,
+      "backend": "fallback",
+      "mode": "--drag-reduced",
+      "pointerMoves": 30,
+      "medians": {
+        "built": {
+          "elapsedMs": 625.3,
+          "rendererTaskMs": 240.8,
+          "p95FrameGapMs": 16.7,
+          "pointerOffsetPx": 0
+        }
+      },
+      "results": {
+        "built": [
+          {
+            "elapsedMs": 625.3,
+            "rendererTaskMs": 240.8,
+            "p95FrameGapMs": 16.7,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 618.7,
+            "rendererTaskMs": 224.4,
+            "p95FrameGapMs": 16.8,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 628.1,
+            "rendererTaskMs": 248.1,
+            "p95FrameGapMs": 16.7,
+            "pointerOffsetPx": 0
+          }
+        ]
+      }
+    },
+    "5000-drag": {
+      "cpu": "Apple M5 Pro",
+      "chromium": "153.0.8010.12",
+      "viewport": {
+        "width": 1240,
+        "height": 800
+      },
+      "size": 5000,
+      "backend": "fallback",
+      "mode": "--drag",
+      "pointerMoves": 30,
+      "medians": {
+        "built": {
+          "elapsedMs": 6230.5,
+          "rendererTaskMs": 6215.1,
+          "p95FrameGapMs": 83.4,
+          "pointerOffsetPx": 0
+        }
+      },
+      "results": {
+        "built": [
+          {
+            "elapsedMs": 6277.1,
+            "rendererTaskMs": 6265.4,
+            "p95FrameGapMs": 83.4,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 6217.2,
+            "rendererTaskMs": 6208.6,
+            "p95FrameGapMs": 83.4,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 6230.5,
+            "rendererTaskMs": 6215.1,
+            "p95FrameGapMs": 83.3,
+            "pointerOffsetPx": 0
+          }
+        ]
+      }
+    },
+    "5000-drag-reduced": {
+      "cpu": "Apple M5 Pro",
+      "chromium": "153.0.8010.12",
+      "viewport": {
+        "width": 1240,
+        "height": 800
+      },
+      "size": 5000,
+      "backend": "fallback",
+      "mode": "--drag-reduced",
+      "pointerMoves": 30,
+      "medians": {
+        "built": {
+          "elapsedMs": 1565.9,
+          "rendererTaskMs": 1417.3,
+          "p95FrameGapMs": 33.3,
+          "pointerOffsetPx": 0
+        }
+      },
+      "results": {
+        "built": [
+          {
+            "elapsedMs": 1565.9,
+            "rendererTaskMs": 1417.3,
+            "p95FrameGapMs": 33.3,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 1584.3,
+            "rendererTaskMs": 1414.1,
+            "p95FrameGapMs": 33.3,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 1536.3,
+            "rendererTaskMs": 1443.5,
+            "p95FrameGapMs": 33.3,
+            "pointerOffsetPx": 0
+          }
+        ]
+      }
+    }
+  },
+  "after": {
+    "1000-drag": {
+      "cpu": "Apple M5 Pro",
+      "chromium": "153.0.8010.12",
+      "viewport": {
+        "width": 1240,
+        "height": 800
+      },
+      "size": 1000,
+      "backend": "fallback",
+      "mode": "--drag",
+      "pointerMoves": 30,
+      "medians": {
+        "built": {
+          "elapsedMs": 625.8,
+          "rendererTaskMs": 481.2,
+          "p95FrameGapMs": 16.8,
+          "pointerOffsetPx": 0
+        }
+      },
+      "results": {
+        "built": [
+          {
+            "elapsedMs": 625.8,
+            "rendererTaskMs": 492.5,
+            "p95FrameGapMs": 16.8,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 617.4,
+            "rendererTaskMs": 481.2,
+            "p95FrameGapMs": 16.7,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 626.4,
+            "rendererTaskMs": 473.6,
+            "p95FrameGapMs": 16.8,
+            "pointerOffsetPx": 0
+          }
+        ]
+      }
+    },
+    "1000-drag-reduced": {
+      "cpu": "Apple M5 Pro",
+      "chromium": "153.0.8010.12",
+      "viewport": {
+        "width": 1240,
+        "height": 800
+      },
+      "size": 1000,
+      "backend": "fallback",
+      "mode": "--drag-reduced",
+      "pointerMoves": 30,
+      "medians": {
+        "built": {
+          "elapsedMs": 616,
+          "rendererTaskMs": 100,
+          "p95FrameGapMs": 16.8,
+          "pointerOffsetPx": 0
+        }
+      },
+      "results": {
+        "built": [
+          {
+            "elapsedMs": 613.5,
+            "rendererTaskMs": 100,
+            "p95FrameGapMs": 16.8,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 616,
+            "rendererTaskMs": 95.6,
+            "p95FrameGapMs": 16.8,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 628,
+            "rendererTaskMs": 102.4,
+            "p95FrameGapMs": 16.8,
+            "pointerOffsetPx": 0
+          }
+        ]
+      }
+    },
+    "5000-drag": {
+      "cpu": "Apple M5 Pro",
+      "chromium": "153.0.8010.12",
+      "viewport": {
+        "width": 1240,
+        "height": 800
+      },
+      "size": 5000,
+      "backend": "fallback",
+      "mode": "--drag",
+      "pointerMoves": 30,
+      "medians": {
+        "built": {
+          "elapsedMs": 658.4,
+          "rendererTaskMs": 320.1,
+          "p95FrameGapMs": 16.8,
+          "pointerOffsetPx": 0
+        }
+      },
+      "results": {
+        "built": [
+          {
+            "elapsedMs": 658.4,
+            "rendererTaskMs": 320.1,
+            "p95FrameGapMs": 16.8,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 667.9,
+            "rendererTaskMs": 344.9,
+            "p95FrameGapMs": 16.7,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 657.6,
+            "rendererTaskMs": 316.1,
+            "p95FrameGapMs": 16.8,
+            "pointerOffsetPx": 0
+          }
+        ]
+      }
+    },
+    "5000-drag-reduced": {
+      "cpu": "Apple M5 Pro",
+      "chromium": "153.0.8010.12",
+      "viewport": {
+        "width": 1240,
+        "height": 800
+      },
+      "size": 5000,
+      "backend": "fallback",
+      "mode": "--drag-reduced",
+      "pointerMoves": 30,
+      "medians": {
+        "built": {
+          "elapsedMs": 680.2,
+          "rendererTaskMs": 346.3,
+          "p95FrameGapMs": 16.8,
+          "pointerOffsetPx": 0
+        }
+      },
+      "results": {
+        "built": [
+          {
+            "elapsedMs": 652.9,
+            "rendererTaskMs": 333.1,
+            "p95FrameGapMs": 16.8,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 696.3,
+            "rendererTaskMs": 376.9,
+            "p95FrameGapMs": 16.7,
+            "pointerOffsetPx": 0
+          },
+          {
+            "elapsedMs": 680.2,
+            "rendererTaskMs": 346.3,
+            "p95FrameGapMs": 16.8,
+            "pointerOffsetPx": 0
+          }
+        ]
+      }
+    }
+  }
+}

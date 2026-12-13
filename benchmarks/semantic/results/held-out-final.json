@@ -1,0 +1,144 @@
+{
+  "split": "held-out",
+  "repeats": 3,
+  "chromium": "153.0.8010.12",
+  "notes": 64,
+  "queries": 36,
+  "judgmentsSha256": "d053d99780674f2d6851bba97b179aa61c62876a7727a539c38c1f57ab2718d3",
+  "results": {
+    "fallback": {
+      "backend": "local-hybrid",
+      "revision": "local-hybrid-v2",
+      "zeroVectors": 0,
+      "retrieval": {
+        "mrr": 0.8099,
+        "P@3": 0.35185,
+        "R@3": 0.7037,
+        "nDCG@3": 0.74262,
+        "P@5": 0.21667,
+        "R@5": 0.71759,
+        "nDCG@5": 0.74592,
+        "byIntent": {
+          "paraphrase": {
+            "count": 9,
+            "nDCG@5": 0.54313
+          },
+          "ambiguous": {
+            "count": 5,
+            "nDCG@5": 0.89991
+          },
+          "exact": {
+            "count": 10,
+            "nDCG@5": 0.96131
+          },
+          "tail": {
+            "count": 1,
+            "nDCG@5": 1
+          },
+          "ko": {
+            "count": 3,
+            "nDCG@5": 0.96909
+          },
+          "zh-Hant": {
+            "count": 4,
+            "nDCG@5": 0.98621
+          },
+          "cross-language": {
+            "count": 4,
+            "nDCG@5": 0
+          }
+        }
+      },
+      "graph": {
+        "totalEdges": 27,
+        "truePositives": 8,
+        "relatedPairs": 21,
+        "falsePositives": 2,
+        "unrelatedPairs": 28,
+        "judgedPairAccuracy": 0.69388,
+        "isolatedWithEdges": 4,
+        "isolated": 11
+      },
+      "timings": {
+        "indexMs": 21,
+        "warmMs": 8,
+        "editMs": 5.1,
+        "rebuildMs": 5.1,
+        "serializeMs": 0.6,
+        "queryP50Ms": 0.1,
+        "queryP95Ms": 0.4,
+        "peakRendererBytes": 121323520,
+        "heapGrowthBytes": 1596312,
+        "cacheBytes": 230091
+      }
+    },
+    "neural": {
+      "backend": "transformers-wasm",
+      "revision": "Xenova/all-MiniLM-L6-v2",
+      "zeroVectors": 0,
+      "retrieval": {
+        "mrr": 0.8544,
+        "P@3": 0.41667,
+        "R@3": 0.77315,
+        "nDCG@3": 0.8095,
+        "P@5": 0.25,
+        "R@5": 0.77315,
+        "nDCG@5": 0.8095,
+        "byIntent": {
+          "paraphrase": {
+            "count": 9,
+            "nDCG@5": 0.93178
+          },
+          "ambiguous": {
+            "count": 5,
+            "nDCG@5": 0.88189
+          },
+          "exact": {
+            "count": 10,
+            "nDCG@5": 0.96131
+          },
+          "tail": {
+            "count": 1,
+            "nDCG@5": 1
+          },
+          "ko": {
+            "count": 3,
+            "nDCG@5": 0.96909
+          },
+          "zh-Hant": {
+            "count": 4,
+            "nDCG@5": 0.70656
+          },
+          "cross-language": {
+            "count": 4,
+            "nDCG@5": 0
+          }
+        }
+      },
+      "graph": {
+        "totalEdges": 28,
+        "truePositives": 14,
+        "relatedPairs": 21,
+        "falsePositives": 4,
+        "unrelatedPairs": 28,
+        "judgedPairAccuracy": 0.77551,
+        "isolatedWithEdges": 3,
+        "isolated": 11
+      },
+      "timings": {
+        "indexMs": 2176.2,
+        "warmMs": 12.6,
+        "editMs": 20.7,
+        "rebuildMs": 759.1,
+        "serializeMs": 1.1,
+        "queryP50Ms": 4.5,
+        "queryP95Ms": 8.1,
+        "peakRendererBytes": 642547712,
+        "heapGrowthBytes": 1686336,
+        "cacheBytes": 525193
+      }
+    }
+  },
+  "wasmSha256": "49871f5a4409519797e127440868a6d1923339d9185907f301a5b2a1d90af082",
+  "modelSha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1"
+}

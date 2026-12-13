@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import { randomUUID } from "node:crypto";
+import { defaultModel, revision, digests, sha256 } from "./model-assets.mjs";
 import { createWriteStream } from "node:fs";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -10,11 +12,11 @@ import { fileURLToPath } from "node:url";
 const SUPPORTED_MODELS = {
   "Xenova/bge-small-en-v1.5": {
     threshold: 0.56,
-    description: "Recommended 384-D English sentence encoder (quantized ONNX)",
+    description: "Optional 384-D English sentence encoder (quantized ONNX)",
   },
   "Xenova/all-MiniLM-L6-v2": {
-    threshold: 0.46,
-    description: "Fast 384-D 6-layer MiniLM baseline (quantized ONNX)",
+    threshold: 0.26,
+    description: "Lattice default 384-D MiniLM encoder (quantized ONNX)",
   },
 };
 
@@ -29,7 +31,7 @@ const MODEL_FILES = [
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_OUT_ROOT = path.resolve(__dirname, "..", "public", "models");
-const DEFAULT_MODEL = "Xenova/bge-small-en-v1.5";
+const DEFAULT_MODEL = defaultModel;
 
 function printUsage() {
   const modelsList = Object.entries(SUPPORTED_MODELS)
@@ -99,8 +101,15 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-async function downloadFile(url, destPath, { required, force }) {
+function verify(file, digest) {
+  if (digest && sha256(file) !== digest) {
+    throw new Error("Unexpected model assets at " + file + ". Check the file before using --force.");
+  }
+}
+
+async function downloadFile(url, destPath, { required, force, digest }) {
   if (!force && (await fileExistsNonEmpty(destPath))) {
+    verify(destPath, digest);
     const info = await stat(destPath);
     console.log(`  [skip] ${destPath} (${formatBytes(info.size)})`);
     return;
@@ -118,13 +127,14 @@ async function downloadFile(url, destPath, { required, force }) {
   }
 
   await mkdir(path.dirname(destPath), { recursive: true });
-  const tmpPath = `${destPath}.tmp`;
+  const tmpPath = `${destPath}.${randomUUID()}.tmp`;
 
   try {
     await pipeline(
       Readable.fromWeb(response.body),
-      createWriteStream(tmpPath),
+      createWriteStream(tmpPath, { flags: "wx" }),
     );
+    verify(tmpPath, digest);
     await rename(tmpPath, destPath);
     const info = await stat(destPath);
     console.log(`  [ok]   ${destPath} (${formatBytes(info.size)})`);
@@ -162,16 +172,17 @@ async function main() {
   const targetDir = path.join(outRoot, ...modelId.split("/"));
   console.log(`Downloading ${modelId} -> ${targetDir}`);
 
+  const version = modelId === defaultModel ? revision : "main";
   for (const entry of MODEL_FILES) {
-    const url = `https://huggingface.co/${modelId}/resolve/main/${entry.repoPath}`;
+    const url = `https://huggingface.co/${modelId}/resolve/${version}/${entry.repoPath}`;
     const destPath = path.join(targetDir, ...entry.repoPath.split("/"));
-    await downloadFile(url, destPath, { required: entry.required, force });
+    const digest = modelId === defaultModel ? digests[entry.repoPath] : undefined;
+    await downloadFile(url, destPath, { required: entry.required || !!digest, force, digest });
   }
 
   console.log(`\nDone. Offline assets ready under ${targetDir}`);
-  console.log("Next steps:");
-  console.log("  1. Install `@huggingface/transformers` if not already installed.");
-  console.log(`  2. Set \`modelId: "${modelId}"\` in \`src/main.tsx\`.`);
+  if (modelId !== defaultModel) console.log("This optional model does not change the active encoder in src/useSpaceIndex.ts.");
+  else if (outRoot === DEFAULT_OUT_ROOT) console.log("Run npm run build and npm run check:offline to verify the packaged web assets.");
 }
 
 main().catch((err) => {

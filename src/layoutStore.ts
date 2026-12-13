@@ -1,4 +1,10 @@
+import { writeBrowserSpace, type SpaceIdentity } from "./spaces.ts";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { parseAuthoredJson } from "./authoredJson.ts";
+import { browserFiles, hasLocalStorage, writeVerified } from "./browserFiles.ts";
+import { waitForCache } from "./cacheQueue.ts";
+import { unverifiedLine } from "./legacy.ts";
+import { usableCoordinate } from "./engine/coordinates.ts";
 import type {
   AtomicNote,
   NoteLayoutRecord,
@@ -14,15 +20,6 @@ const LEGACY_ID_RE = /^\d{4}-\d{2}-\d{2}@(\d+)$/;
 
 const memoryLayouts = new Map<string, string>();
 const memoryCaches = new Map<string, string>();
-
-function hasLocalStorage(): boolean {
-  return (
-    typeof localStorage !== "undefined" &&
-    typeof localStorage.getItem === "function" &&
-    typeof localStorage.setItem === "function" &&
-    typeof localStorage.removeItem === "function"
-  );
-}
 
 function hasIndexedDb(): boolean {
   return typeof indexedDB !== "undefined" && typeof indexedDB.open === "function";
@@ -59,90 +56,158 @@ function maxCaptureOrder(notes: Record<string, NoteLayoutRecord>): number {
 }
 
 function normalizeLayout(raw: unknown): WorkspaceLayoutFile {
-  if (!raw || typeof raw !== "object") return emptyLayout();
-  const obj = raw as Partial<WorkspaceLayoutFile>;
-  const rawNotes =
-    obj.notes && typeof obj.notes === "object" && !Array.isArray(obj.notes)
-      ? obj.notes
-      : {};
-  const notes: Record<string, NoteLayoutRecord> = {};
-  for (const [key, value] of Object.entries(rawNotes)) {
-    if (!value || typeof value !== "object") continue;
-    const rec = value as Partial<NoteLayoutRecord>;
-    if (
-      typeof rec.id !== "string" ||
-      typeof rec.date !== "string" ||
-      typeof rec.captureOrder !== "number" ||
-      !Number.isFinite(rec.captureOrder)
-    ) {
-      continue;
-    }
-    notes[key] = {
-      id: rec.id,
-      date: rec.date,
-      pinned: Boolean(rec.pinned),
-      captureOrder: Math.floor(rec.captureOrder),
-      createdAt:
-        typeof rec.createdAt === "number" && Number.isFinite(rec.createdAt)
-          ? rec.createdAt
-          : 0,
-      updatedAt:
-        typeof rec.updatedAt === "number" && Number.isFinite(rec.updatedAt)
-          ? rec.updatedAt
-          : 0,
-      ...(typeof rec.x === "number" && Number.isFinite(rec.x) ? { x: rec.x } : {}),
-      ...(typeof rec.y === "number" && Number.isFinite(rec.y) ? { y: rec.y } : {}),
-    };
+  const invalid = () => new Error("The pin layout is damaged. Lattice left it unchanged.");
+  if (!raw || typeof raw !== "object") throw invalid();
+  const obj = raw as WorkspaceLayoutFile;
+  if (obj.version !== 1) {
+    throw new Error("Unsupported pin layout version. Lattice left it unchanged.");
   }
-  const minNext = maxCaptureOrder(notes) + 1;
-  const declaredNext =
-    typeof obj.nextCaptureOrder === "number" &&
-    Number.isFinite(obj.nextCaptureOrder)
-      ? Math.floor(obj.nextCaptureOrder)
-      : 1;
+  if (!obj.notes || typeof obj.notes !== "object" || Array.isArray(obj.notes) ||
+      !Number.isSafeInteger(obj.nextCaptureOrder) || obj.nextCaptureOrder < 1 ||
+      obj.nextCaptureOrder >= Number.MAX_SAFE_INTEGER) {
+    throw invalid();
+  }
+  const notes: Record<string, NoteLayoutRecord> = {};
+  for (const [key, rec] of Object.entries(obj.notes)) {
+    if (
+      !rec || typeof rec !== "object" || key === "__proto__" ||
+      rec.id !== key || typeof rec.date !== "string" ||
+      typeof rec.pinned !== "boolean" ||
+      !Number.isSafeInteger(rec.captureOrder) || rec.captureOrder < 0 ||
+      rec.captureOrder >= Number.MAX_SAFE_INTEGER ||
+      (rec.archivedAt !== undefined && (!Number.isSafeInteger(rec.archivedAt) || rec.archivedAt <= 0)) ||
+      (rec.legacyLineHash !== undefined && (typeof rec.legacyLineHash !== "string" || !/^[a-f0-9]{16}$/.test(rec.legacyLineHash))) ||
+      (rec.legacyOverride !== undefined && (rec.legacyOverride !== true || !rec.legacyLineHash)) ||
+      (rec.createdAt !== undefined && !Number.isFinite(rec.createdAt)) ||
+      (rec.updatedAt !== undefined && !Number.isFinite(rec.updatedAt)) ||
+      ((rec.pinned || rec.x !== undefined || rec.y !== undefined) &&
+        (!usableCoordinate(rec.x) || !usableCoordinate(rec.y)))
+    ) {
+      throw invalid();
+    }
+    // Keep other v1 metadata intact when editing a single record.
+    const { z: _legacyDepth, ...record } = rec as NoteLayoutRecord & { z?: number };
+    notes[key] = { ...record, createdAt: rec.createdAt ?? 0, updatedAt: rec.updatedAt ?? 0 };
+  }
   return {
-    version: 1,
-    nextCaptureOrder: Math.max(1, minNext, declaredNext),
+    ...obj,
+    nextCaptureOrder: Math.max(maxCaptureOrder(notes) + 1, obj.nextCaptureOrder),
     notes,
   };
 }
 
-function parseLayoutJson(raw: string | null | undefined): WorkspaceLayoutFile {
-  if (!raw) return emptyLayout();
-  try {
-    return normalizeLayout(JSON.parse(raw));
-  } catch {
-    return emptyLayout();
+function readBrowserLayout(dir: string): string | null {
+  const key = layoutStorageKey(dir);
+  return hasLocalStorage() ? localStorage.getItem(key) : memoryLayouts.get(key) ?? null;
+}
+
+function writeBrowserLayout(dir: string, raw: string | null) {
+  const key = layoutStorageKey(dir);
+  if (hasLocalStorage()) {
+    writeVerified(key, raw, "the layout");
+  } else if (raw === null) {
+    memoryLayouts.delete(key);
+  } else {
+    memoryLayouts.set(key, raw);
   }
+}
+
+function ensureCurrentLayout(actual: string | null, expected: string | null) {
+  if (actual !== expected) {
+    throw new Error("The pin layout changed. Reopen this Space before changing pins.");
+  }
+}
+
+// Called inside the write lock. A concurrent archive protects its own
+// document without making edits depend on unrelated pin or ordering changes.
+export function assertActiveDocument(dir: string, id: string, lineHash?: string) {
+  const raw = readBrowserLayout(dir);
+  let archivedAt: unknown;
+  if (lineHash !== undefined) {
+    // A first override hides the journal row. Verify its *durable* identity,
+    // even if the in-memory projection already contains a generated hash.
+    let row: NoteLayoutRecord | undefined;
+    try { if (raw) row = normalizeLayout(parseAuthoredJson(raw)).notes[id]; }
+    catch { /* Missing and damaged bindings require the same recovery. */ }
+    if (row?.date !== id.slice(0, 10) || row.legacyLineHash !== lineHash ||
+        (!row.legacyOverride && !row.archivedAt)) throw new Error(unverifiedLine);
+    archivedAt = row.archivedAt;
+  } else {
+    if (!raw || (!raw.includes("archivedAt") && !raw.includes("\\u"))) return;
+    try { archivedAt = JSON.parse(raw)?.notes?.[id]?.archivedAt; }
+    catch { return; } // Existing documents remain editable with a damaged layout.
+  }
+  if (typeof archivedAt === "number" && archivedAt > 0) {
+    throw new Error("This note was archived in another window. Save a copy or reload the Space to restore it.");
+  }
+}
+
+// Called inside the same browser write lock as the note snapshot check.
+export function clearBrowserLayout(
+  dir: string,
+  expected: string | null | undefined,
+  eraseNotes: () => void,
+) {
+  const raw = readBrowserLayout(dir);
+  if (expected !== undefined) ensureCurrentLayout(raw, expected);
+  writeBrowserLayout(dir, null);
+  try {
+    eraseNotes();
+  } catch (err) {
+    if (raw !== null) writeBrowserLayout(dir, raw);
+    throw err;
+  }
+}
+
+export async function loadLayoutSnapshot(dir: string, native?: {raw: string | null; error: string | null}) {
+  if (native?.error) throw new Error(native.error);
+  const raw = native ? native.raw : isTauri()
+    ? await invoke<string | null>("read_layout", { dir })
+    : readBrowserLayout(dir);
+  if (raw === null) return { layout: emptyLayout(), raw };
+  let parsed: unknown;
+  try {
+    parsed = parseAuthoredJson(raw);
+  } catch {
+    throw new Error("The pin layout is unreadable or has duplicate keys. Lattice left it unchanged.");
+  }
+  return { layout: normalizeLayout(parsed), raw };
 }
 
 export async function loadLayout(dir: string): Promise<WorkspaceLayoutFile> {
-  if (isTauri()) {
-    const raw = await invoke<string | null>("read_layout", { dir });
-    return parseLayoutJson(raw);
-  }
-  const key = layoutStorageKey(dir);
-  if (hasLocalStorage()) {
-    return parseLayoutJson(localStorage.getItem(key));
-  }
-  return parseLayoutJson(memoryLayouts.get(key));
+  return (await loadLayoutSnapshot(dir)).layout;
 }
 
+// Compare the exact source bytes, not a normalized or reserialized version.
+// Callers advance their snapshot only after the write succeeds.
 export async function saveLayout(
   dir: string,
   layout: WorkspaceLayoutFile,
-): Promise<void> {
-  const serialized = JSON.stringify(layout, null, 2);
+  expectedRaw: string | null = null,
+  identity: SpaceIdentity = {},
+  scratchpads: Record<string, string> = {},
+  absentOverrides: string[] = [],
+): Promise<string> {
+  const serialized = JSON.stringify(normalizeLayout(layout), null, 2);
   if (isTauri()) {
-    await invoke("write_layout", { dir, body: serialized });
-    return;
+    await invoke("write_layout", { dir, body: serialized, expectedRaw, opened: identity.opened, scratchpads, absentOverrides });
+  } else {
+    await writeBrowserSpace(dir, identity, () => {
+      ensureCurrentLayout(readBrowserLayout(dir), expectedRaw);
+      const dates = Object.keys(scratchpads);
+      if (dates.length || absentOverrides.length) {
+        const files = browserFiles(dir);
+        for (const id of absentOverrides) {
+          if (Object.hasOwn(files, id)) throw new Error(id + ".md may override this scratchpad line. Reload this Space.");
+        }
+        for (const date of dates) {
+          if (files[date] !== scratchpads[date]) throw new Error(date + ".md changed. Reload this Space to check its lines.");
+        }
+      }
+      writeBrowserLayout(dir, serialized);
+    });
   }
-  const key = layoutStorageKey(dir);
-  if (hasLocalStorage()) {
-    localStorage.setItem(key, serialized);
-    return;
-  }
-  memoryLayouts.set(key, serialized);
+  return serialized;
 }
 
 function parseLegacyIndex(id: string): number | null {
@@ -201,7 +266,7 @@ export function ensureCaptureOrders(
 
   return {
     layout: {
-      version: 1,
+      ...layout,
       nextCaptureOrder: nextOrder,
       notes: nextNotes,
     },
@@ -216,49 +281,7 @@ export function pinNote(
   x: number,
   y: number,
 ): WorkspaceLayoutFile {
-  const existing = layout.notes[id];
-  const now = Date.now();
-  if (existing) {
-    return {
-      ...layout,
-      notes: {
-        ...layout.notes,
-        [id]: {
-          ...existing,
-          date: existing.date || date,
-          x,
-          y,
-          pinned: true,
-          updatedAt: now,
-        },
-      },
-    };
-  }
-
-  const nextOrder = Math.max(
-    1,
-    maxCaptureOrder(layout.notes) + 1,
-    Number.isFinite(layout.nextCaptureOrder)
-      ? Math.floor(layout.nextCaptureOrder)
-      : 1,
-  );
-  return {
-    version: 1,
-    nextCaptureOrder: nextOrder + 1,
-    notes: {
-      ...layout.notes,
-      [id]: {
-        id,
-        date,
-        x,
-        y,
-        pinned: true,
-        captureOrder: nextOrder,
-        createdAt: now,
-        updatedAt: now,
-      },
-    },
-  };
+  return pinNotesBatch(layout, [{ id, date, x, y }]);
 }
 
 export function pinNotesBatch(
@@ -266,11 +289,29 @@ export function pinNotesBatch(
   updates: Array<{ id: string; date: string; x: number; y: number }>,
 ): WorkspaceLayoutFile {
   if (!updates.length) return layout;
-  let current = layout;
-  for (const u of updates) {
-    current = pinNote(current, u.id, u.date, u.x, u.y);
+  const notes = { ...layout.notes };
+  const now = Date.now();
+  let nextCaptureOrder = layout.nextCaptureOrder;
+  let checkedOrder = false;
+  for (const { id, date, x, y } of updates) {
+    const existing = notes[id];
+    if (!existing && !checkedOrder) {
+      nextCaptureOrder = Math.max(nextCaptureOrder, maxCaptureOrder(notes) + 1);
+      checkedOrder = true;
+    }
+    notes[id] = {
+      ...existing,
+      id,
+      date: existing?.date || date,
+      x,
+      y,
+      pinned: true,
+      captureOrder: existing?.captureOrder ?? nextCaptureOrder++,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
   }
-  return current;
+  return { ...layout, nextCaptureOrder, notes };
 }
 
 export function unpinNote(
@@ -280,14 +321,8 @@ export function unpinNote(
   const existing = layout.notes[id];
   if (!existing) return layout;
 
-  const updated: NoteLayoutRecord = {
-    id: existing.id,
-    date: existing.date,
-    pinned: false,
-    captureOrder: existing.captureOrder,
-    createdAt: existing.createdAt,
-    updatedAt: Date.now(),
-  };
+  const { x: _x, y: _y, ...record } = existing;
+  const updated = { ...record, pinned: false, updatedAt: Date.now() };
 
   return {
     ...layout,
@@ -323,60 +358,54 @@ function parseSemanticCache(raw: string | null | undefined): SemanticCacheFile |
 function openCacheDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(CACHE_DB_NAME, 1);
+    let expired = false;
+    const unavailable = () => {
+      expired = true;
+      clearTimeout(timer);
+      reject(new Error("IndexedDB unavailable"));
+    };
+    const timer = setTimeout(unavailable, 1800);
+    request.onblocked = unavailable;
+    request.onerror = unavailable;
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(CACHE_STORE_NAME)) {
         db.createObjectStore(CACHE_STORE_NAME);
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("IndexedDB open failed"));
+    request.onsuccess = () => {
+      clearTimeout(timer);
+      if (expired) return request.result.close();
+      request.result.onversionchange = () => request.result.close();
+      resolve(request.result);
+    };
   });
 }
 
-async function idbGet(key: string): Promise<string | null> {
+// Opening a database can succeed while another connection holds a conflicting
+// transaction indefinitely. Bound reads, writes and deletes independently of
+// the open timeout. Abort expired writes so they cannot overwrite a newer one.
+async function cacheTransaction<T>(
+  mode: IDBTransactionMode,
+  operate: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
   const db = await openCacheDb();
   try {
-    return await new Promise<string | null>((resolve, reject) => {
-      const tx = db.transaction(CACHE_STORE_NAME, "readonly");
-      const store = tx.objectStore(CACHE_STORE_NAME);
-      const req = store.get(key);
-      req.onsuccess = () => {
-        resolve(typeof req.result === "string" ? req.result : null);
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(CACHE_STORE_NAME, mode);
+      const request = operate(tx.objectStore(CACHE_STORE_NAME));
+      const timer = setTimeout(() => {
+        try { tx.abort(); } catch { /* Transaction already ended. */ }
+        reject(new Error("Search cache transaction timed out."));
+      }, 1800);
+      tx.oncomplete = () => {
+        clearTimeout(timer);
+        resolve(request.result);
       };
-      req.onerror = () => reject(req.error ?? new Error("IndexedDB get failed"));
-    });
-  } finally {
-    db.close();
-  }
-}
-
-async function idbPut(key: string, value: string): Promise<void> {
-  const db = await openCacheDb();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(CACHE_STORE_NAME, "readwrite");
-      const store = tx.objectStore(CACHE_STORE_NAME);
-      store.put(value, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error("IndexedDB put failed"));
-      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB put aborted"));
-    });
-  } finally {
-    db.close();
-  }
-}
-
-async function idbDelete(key: string): Promise<void> {
-  const db = await openCacheDb();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(CACHE_STORE_NAME, "readwrite");
-      const store = tx.objectStore(CACHE_STORE_NAME);
-      store.delete(key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error("IndexedDB delete failed"));
-      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB delete aborted"));
+      tx.onerror = tx.onabort = () => {
+        clearTimeout(timer);
+        reject(tx.error ?? new Error("Search cache transaction failed."));
+      };
     });
   } finally {
     db.close();
@@ -387,22 +416,20 @@ export async function loadSemanticCache(
   dir: string,
 ): Promise<SemanticCacheFile | null> {
   if (isTauri()) {
-    const raw = await invoke<string | null>("read_semantic_cache", { dir });
-    return parseSemanticCache(raw);
+    const raw = await waitForCache(invoke<string | null>("read_semantic_cache", { dir }), 1800);
+    return parseSemanticCache(raw ?? null);
   }
   const key = cacheStorageKey(dir);
   if (hasIndexedDb()) {
     try {
-      const raw = await idbGet(key);
-      if (raw !== null) return parseSemanticCache(raw);
+      const raw = await cacheTransaction("readonly", store => store.get(key));
+      if (typeof raw === "string") return parseSemanticCache(raw);
     } catch {
       // Fall through to localStorage / memory fallback.
     }
   }
-  if (hasLocalStorage()) {
-    return parseSemanticCache(localStorage.getItem(key));
-  }
-  return parseSemanticCache(memoryCaches.get(key));
+  if (memoryCaches.has(key)) return parseSemanticCache(memoryCaches.get(key));
+  return hasLocalStorage() ? parseSemanticCache(localStorage.getItem(key)) : null;
 }
 
 export async function saveSemanticCache(
@@ -417,17 +444,20 @@ export async function saveSemanticCache(
   const key = cacheStorageKey(dir);
   if (hasIndexedDb()) {
     try {
-      await idbPut(key, serialized);
+      await cacheTransaction("readwrite", store => store.put(serialized, key));
+      if (hasLocalStorage()) localStorage.removeItem(key);
       return;
     } catch {
-      // Fall through to localStorage / memory fallback.
+      // Keep limited localStorage space for authored documents and drafts.
+      // A missing derived cache is safe to rebuild on the next open.
+      throw new Error("Unable to save the local search cache.");
     }
   }
-  if (hasLocalStorage()) {
-    localStorage.setItem(key, serialized);
-    return;
-  }
+  // No IndexedDB. Never let disposable vectors compete with draft backups
+  // for localStorage quota. Keep just the last Space in a browser tab.
+  if (typeof window !== "undefined") memoryCaches.clear();
   memoryCaches.set(key, serialized);
+  if (hasLocalStorage()) localStorage.removeItem(key);
 }
 
 export async function clearSemanticCache(dir: string): Promise<void> {
@@ -438,7 +468,7 @@ export async function clearSemanticCache(dir: string): Promise<void> {
   const key = cacheStorageKey(dir);
   if (hasIndexedDb()) {
     try {
-      await idbDelete(key);
+      await cacheTransaction("readwrite", store => store.delete(key));
     } catch {
       // Continue clearing fallback stores.
     }

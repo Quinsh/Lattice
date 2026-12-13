@@ -1,0 +1,510 @@
+{
+  "beforeRevision": "78a1e92",
+  "afterRevision": "177f279",
+  "before": {
+    "cpu": "Apple M5 Pro",
+    "node": "v25.9.0",
+    "runs": 5,
+    "probes": [
+      {
+        "size": 500,
+        "kind": "long",
+        "initial": {
+          "parse": 163.18,
+          "links": 121.48,
+          "total": 284.66
+        },
+        "median": {
+          "parse": 0.42,
+          "links": 114.24,
+          "total": 114.64
+        },
+        "edits": [
+          {
+            "parse": 0.49,
+            "links": 114.96,
+            "total": 115.46
+          },
+          {
+            "parse": 0.49,
+            "links": 115.93,
+            "total": 116.41
+          },
+          {
+            "parse": 0.42,
+            "links": 113.28,
+            "total": 113.7
+          },
+          {
+            "parse": 0.41,
+            "links": 114.24,
+            "total": 114.64
+          },
+          {
+            "parse": 0.4,
+            "links": 112.67,
+            "total": 113.07
+          }
+        ]
+      },
+      {
+        "size": 1000,
+        "kind": "long",
+        "initial": {
+          "parse": 273.66,
+          "links": 234.66,
+          "total": 508.32
+        },
+        "median": {
+          "parse": 0.46,
+          "links": 226.47,
+          "total": 226.91
+        },
+        "edits": [
+          {
+            "parse": 0.47,
+            "links": 227.78,
+            "total": 228.24
+          },
+          {
+            "parse": 0.45,
+            "links": 226.71,
+            "total": 227.16
+          },
+          {
+            "parse": 0.46,
+            "links": 225.77,
+            "total": 226.23
+          },
+          {
+            "parse": 0.63,
+            "links": 225.23,
+            "total": 225.86
+          },
+          {
+            "parse": 0.43,
+            "links": 226.47,
+            "total": 226.91
+          }
+        ]
+      },
+      {
+        "size": 5000,
+        "kind": "plain",
+        "initial": {
+          "parse": 91.74,
+          "links": 4.02,
+          "total": 95.76
+        },
+        "median": {
+          "parse": 1.85,
+          "links": 3.37,
+          "total": 5.34
+        },
+        "edits": [
+          {
+            "parse": 1.99,
+            "links": 3.37,
+            "total": 5.36
+          },
+          {
+            "parse": 1.73,
+            "links": 3.61,
+            "total": 5.34
+          },
+          {
+            "parse": 1.85,
+            "links": 3.22,
+            "total": 5.07
+          },
+          {
+            "parse": 1.78,
+            "links": 3.12,
+            "total": 4.89
+          },
+          {
+            "parse": 1.88,
+            "links": 3.52,
+            "total": 5.4
+          }
+        ]
+      },
+      {
+        "size": 5000,
+        "kind": "linked",
+        "initial": {
+          "parse": 121.54,
+          "links": 108.08,
+          "total": 229.62
+        },
+        "median": {
+          "parse": 1.88,
+          "links": 111.02,
+          "total": 112.96
+        },
+        "edits": [
+          {
+            "parse": 1.94,
+            "links": 111.02,
+            "total": 112.96
+          },
+          {
+            "parse": 1.88,
+            "links": 113.88,
+            "total": 115.76
+          },
+          {
+            "parse": 2.07,
+            "links": 122.3,
+            "total": 124.37
+          },
+          {
+            "parse": 1.81,
+            "links": 106.75,
+            "total": 108.56
+          },
+          {
+            "parse": 1.85,
+            "links": 106.58,
+            "total": 108.43
+          }
+        ]
+      },
+      {
+        "size": 5000,
+        "kind": "title",
+        "initial": {
+          "parse": 102.31,
+          "links": 129.54,
+          "total": 231.86
+        },
+        "median": {
+          "parse": 1.79,
+          "links": 115.22,
+          "total": 117.06
+        },
+        "edits": [
+          {
+            "parse": 1.75,
+            "links": 128.94,
+            "total": 130.69
+          },
+          {
+            "parse": 1.75,
+            "links": 133.8,
+            "total": 135.54
+          },
+          {
+            "parse": 1.84,
+            "links": 115.22,
+            "total": 117.06
+          },
+          {
+            "parse": 1.79,
+            "links": 109.42,
+            "total": 111.21
+          },
+          {
+            "parse": 1.8,
+            "links": 109.62,
+            "total": 111.42
+          }
+        ]
+      },
+      {
+        "size": 5000,
+        "kind": "missing",
+        "initial": {
+          "parse": 104.38,
+          "links": 195.42,
+          "total": 299.8
+        },
+        "median": {
+          "parse": 1.78,
+          "links": 180,
+          "total": 181.78
+        },
+        "edits": [
+          {
+            "parse": 2.05,
+            "links": 185.07,
+            "total": 187.12
+          },
+          {
+            "parse": 1.68,
+            "links": 179.16,
+            "total": 180.84
+          },
+          {
+            "parse": 1.77,
+            "links": 184.05,
+            "total": 185.82
+          },
+          {
+            "parse": 1.9,
+            "links": 179.55,
+            "total": 181.45
+          },
+          {
+            "parse": 1.78,
+            "links": 180,
+            "total": 181.78
+          }
+        ]
+      }
+    ]
+  },
+  "after": {
+    "cpu": "Apple M5 Pro",
+    "node": "v25.9.0",
+    "runs": 5,
+    "probes": [
+      {
+        "size": 500,
+        "kind": "long",
+        "initial": {
+          "parse": 162.3,
+          "links": 6.17,
+          "total": 168.46
+        },
+        "median": {
+          "parse": 0.4,
+          "links": 1.9,
+          "total": 2.35
+        },
+        "edits": [
+          {
+            "parse": 0.55,
+            "links": 1.92,
+            "total": 2.47
+          },
+          {
+            "parse": 0.47,
+            "links": 1.88,
+            "total": 2.35
+          },
+          {
+            "parse": 0.4,
+            "links": 1.9,
+            "total": 2.3
+          },
+          {
+            "parse": 0.37,
+            "links": 1.99,
+            "total": 2.36
+          },
+          {
+            "parse": 0.39,
+            "links": 1.8,
+            "total": 2.19
+          }
+        ]
+      },
+      {
+        "size": 1000,
+        "kind": "long",
+        "initial": {
+          "parse": 274.15,
+          "links": 12.07,
+          "total": 286.21
+        },
+        "median": {
+          "parse": 0.48,
+          "links": 3.79,
+          "total": 4.27
+        },
+        "edits": [
+          {
+            "parse": 0.57,
+            "links": 3.82,
+            "total": 4.39
+          },
+          {
+            "parse": 0.48,
+            "links": 3.79,
+            "total": 4.27
+          },
+          {
+            "parse": 0.45,
+            "links": 4.18,
+            "total": 4.63
+          },
+          {
+            "parse": 0.48,
+            "links": 3.56,
+            "total": 4.04
+          },
+          {
+            "parse": 0.46,
+            "links": 3.66,
+            "total": 4.11
+          }
+        ]
+      },
+      {
+        "size": 5000,
+        "kind": "plain",
+        "initial": {
+          "parse": 94.24,
+          "links": 4.4,
+          "total": 98.64
+        },
+        "median": {
+          "parse": 1.77,
+          "links": 3.27,
+          "total": 5.01
+        },
+        "edits": [
+          {
+            "parse": 1.9,
+            "links": 3.48,
+            "total": 5.39
+          },
+          {
+            "parse": 1.68,
+            "links": 3.23,
+            "total": 4.91
+          },
+          {
+            "parse": 1.77,
+            "links": 4.02,
+            "total": 5.79
+          },
+          {
+            "parse": 1.8,
+            "links": 3.22,
+            "total": 5.01
+          },
+          {
+            "parse": 1.69,
+            "links": 3.27,
+            "total": 4.95
+          }
+        ]
+      },
+      {
+        "size": 5000,
+        "kind": "linked",
+        "initial": {
+          "parse": 123.4,
+          "links": 5.53,
+          "total": 128.92
+        },
+        "median": {
+          "parse": 1.72,
+          "links": 4.97,
+          "total": 6.59
+        },
+        "edits": [
+          {
+            "parse": 1.73,
+            "links": 5.66,
+            "total": 7.39
+          },
+          {
+            "parse": 1.72,
+            "links": 4.86,
+            "total": 6.58
+          },
+          {
+            "parse": 1.73,
+            "links": 4.97,
+            "total": 6.71
+          },
+          {
+            "parse": 1.71,
+            "links": 4.31,
+            "total": 6.02
+          },
+          {
+            "parse": 1.53,
+            "links": 5.06,
+            "total": 6.59
+          }
+        ]
+      },
+      {
+        "size": 5000,
+        "kind": "title",
+        "initial": {
+          "parse": 108.31,
+          "links": 7.35,
+          "total": 115.66
+        },
+        "median": {
+          "parse": 1.74,
+          "links": 5.27,
+          "total": 7.04
+        },
+        "edits": [
+          {
+            "parse": 1.77,
+            "links": 5.27,
+            "total": 7.04
+          },
+          {
+            "parse": 1.68,
+            "links": 5.31,
+            "total": 6.99
+          },
+          {
+            "parse": 1.59,
+            "links": 5.27,
+            "total": 6.86
+          },
+          {
+            "parse": 1.74,
+            "links": 5.5,
+            "total": 7.23
+          },
+          {
+            "parse": 2.22,
+            "links": 5.2,
+            "total": 7.42
+          }
+        ]
+      },
+      {
+        "size": 5000,
+        "kind": "missing",
+        "initial": {
+          "parse": 106.45,
+          "links": 7.02,
+          "total": 113.47
+        },
+        "median": {
+          "parse": 1.67,
+          "links": 5.63,
+          "total": 7.3
+        },
+        "edits": [
+          {
+            "parse": 1.66,
+            "links": 6.19,
+            "total": 7.85
+          },
+          {
+            "parse": 1.53,
+            "links": 5.63,
+            "total": 7.16
+          },
+          {
+            "parse": 1.67,
+            "links": 5.63,
+            "total": 7.3
+          },
+          {
+            "parse": 1.73,
+            "links": 6.63,
+            "total": 8.36
+          },
+          {
+            "parse": 1.74,
+            "links": 5.13,
+            "total": 6.86
+          }
+        ]
+      }
+    ]
+  }
+}

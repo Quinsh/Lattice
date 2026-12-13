@@ -1,0 +1,2384 @@
+{
+  "judgment": "6bce7313620b4020ac24a759abf92166eb1ab601064a43ee54a8783bfbea1374",
+  "browser": "153.0.8010.12",
+  "model": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+  "wasm": "49871f5a4409519797e127440868a6d1923339d9185907f301a5b2a1d90af082",
+  "files": {
+    "engine/lexicalSearch.ts": "24ba9d43c9ac480783db0e84bb258e961203eb8992eb1dbd4591349a8a9e880c",
+    "engine/contextScorer.ts": "804532a6f626f1d104b18ddb5ca6a6855bf0273b0ef250ac0a6d5f2576b1ba6d",
+    "engine/wikilinks.ts": "23d5ed25ef8d6d538e70968d92289998120f894b4b19fd444ac2d9d851970564",
+    "searchText.ts": "db0dd760128344c0ef696fad9617a37f2c330092cf89e6b20b9cd8095d2a4c99",
+    "storage.ts": "3191ac340990aabb5f94e17dff9e0ef798471dbeafe06ee648d90b6e147bb338",
+    "engine/semanticEngine.ts": "5a3107b822ae92b06596e29f3c5ab3602f21f60079e488afc6ad48b259d9787d"
+  },
+  "models": {
+    "Xenova/all-MiniLM-L6-v2": {
+      "summary": {
+        "promotedTitle": {
+          "ok": 35,
+          "n": 35
+        },
+        "wholePhraseSet": {
+          "ok": 35,
+          "n": 35
+        },
+        "literalSet": {
+          "ok": 35,
+          "n": 35
+        },
+        "firstDestination": {
+          "ok": 32,
+          "n": 32
+        },
+        "textEligibility": {
+          "ok": 24,
+          "n": 24
+        },
+        "directEdge": {
+          "ok": 23,
+          "n": 23
+        }
+      },
+      "failures": [],
+      "results": [
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ],
+            [
+              1,
+              3,
+              true,
+              true
+            ],
+            [
+              2,
+              3,
+              true,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 1,
+              "whole": [],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "title": 1,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              true
+            ],
+            [
+              1,
+              3,
+              true,
+              false
+            ],
+            [
+              2,
+              3,
+              true,
+              true
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            },
+            {
+              "title": 2,
+              "whole": [],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            },
+            {
+              "title": 2,
+              "whole": [
+                2
+              ],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                1,
+                2
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              true
+            ],
+            [
+              1,
+              3,
+              true,
+              false
+            ],
+            [
+              2,
+              3,
+              true,
+              true
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            },
+            {
+              "title": 1,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              true
+            ],
+            [
+              1,
+              3,
+              true,
+              true
+            ],
+            [
+              2,
+              3,
+              true,
+              true
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              true
+            ],
+            [
+              1,
+              3,
+              true,
+              true
+            ],
+            [
+              1,
+              4,
+              true,
+              true
+            ],
+            [
+              2,
+              3,
+              true,
+              true
+            ],
+            [
+              2,
+              4,
+              true,
+              true
+            ],
+            [
+              3,
+              4,
+              true,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3,
+                4
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                4,
+                3,
+                1
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                1,
+                4,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              true
+            ],
+            [
+              1,
+              3,
+              true,
+              false
+            ],
+            [
+              2,
+              3,
+              true,
+              true
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              true
+            ],
+            [
+              1,
+              3,
+              true,
+              false
+            ],
+            [
+              2,
+              3,
+              true,
+              true
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              true
+            ],
+            [
+              1,
+              3,
+              true,
+              false
+            ],
+            [
+              2,
+              3,
+              true,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 1,
+              "whole": [],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              true
+            ],
+            [
+              1,
+              3,
+              true,
+              false
+            ],
+            [
+              2,
+              3,
+              true,
+              true
+            ]
+          ],
+          "rows": [
+            {
+              "title": 1,
+              "whole": [],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                2,
+                1
+              ]
+            },
+            {
+              "title": 1,
+              "whole": [],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ],
+            [
+              1,
+              3,
+              true,
+              true
+            ],
+            [
+              2,
+              3,
+              true,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 1,
+              "whole": [],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                3,
+                2
+              ]
+            },
+            {
+              "title": 1,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                3,
+                2
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                3,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ],
+            [
+              1,
+              3,
+              true,
+              true
+            ],
+            [
+              2,
+              3,
+              true,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                3,
+                2
+              ]
+            },
+            {
+              "title": 1,
+              "whole": [],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                3,
+                2
+              ]
+            },
+            {
+              "title": 1,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                3,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              false,
+              false
+            ],
+            [
+              1,
+              3,
+              false,
+              true
+            ],
+            [
+              2,
+              3,
+              false,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ],
+            [
+              1,
+              3,
+              true,
+              true
+            ],
+            [
+              1,
+              4,
+              true,
+              false
+            ],
+            [
+              1,
+              5,
+              true,
+              false
+            ],
+            [
+              1,
+              6,
+              true,
+              false
+            ],
+            [
+              1,
+              7,
+              true,
+              false
+            ],
+            [
+              1,
+              8,
+              true,
+              false
+            ],
+            [
+              2,
+              3,
+              true,
+              false
+            ],
+            [
+              2,
+              4,
+              true,
+              false
+            ],
+            [
+              2,
+              5,
+              true,
+              false
+            ],
+            [
+              2,
+              6,
+              true,
+              false
+            ],
+            [
+              2,
+              7,
+              true,
+              true
+            ],
+            [
+              2,
+              8,
+              true,
+              false
+            ],
+            [
+              3,
+              4,
+              true,
+              false
+            ],
+            [
+              3,
+              5,
+              true,
+              false
+            ],
+            [
+              3,
+              6,
+              true,
+              false
+            ],
+            [
+              3,
+              7,
+              true,
+              false
+            ],
+            [
+              3,
+              8,
+              true,
+              false
+            ],
+            [
+              4,
+              5,
+              true,
+              false
+            ],
+            [
+              4,
+              6,
+              true,
+              true
+            ],
+            [
+              4,
+              7,
+              true,
+              false
+            ],
+            [
+              4,
+              8,
+              true,
+              false
+            ],
+            [
+              5,
+              6,
+              true,
+              false
+            ],
+            [
+              5,
+              7,
+              true,
+              false
+            ],
+            [
+              5,
+              8,
+              true,
+              false
+            ],
+            [
+              6,
+              7,
+              true,
+              false
+            ],
+            [
+              6,
+              8,
+              true,
+              false
+            ],
+            [
+              7,
+              8,
+              true,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                1,
+                2,
+                7,
+                6,
+                4,
+                5,
+                3,
+                8
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                7,
+                6,
+                4,
+                5,
+                3,
+                8
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3,
+                7,
+                6,
+                8,
+                4,
+                5
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              true
+            ],
+            [
+              1,
+              3,
+              false,
+              false
+            ],
+            [
+              1,
+              4,
+              false,
+              false
+            ],
+            [
+              2,
+              3,
+              false,
+              false
+            ],
+            [
+              2,
+              4,
+              false,
+              false
+            ],
+            [
+              3,
+              4,
+              true,
+              true
+            ]
+          ],
+          "rows": []
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              true
+            ],
+            [
+              1,
+              3,
+              false,
+              false
+            ],
+            [
+              1,
+              4,
+              false,
+              false
+            ],
+            [
+              2,
+              3,
+              false,
+              false
+            ],
+            [
+              2,
+              4,
+              false,
+              false
+            ],
+            [
+              3,
+              4,
+              true,
+              true
+            ]
+          ],
+          "rows": []
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              false,
+              false
+            ],
+            [
+              1,
+              3,
+              false,
+              false
+            ],
+            [
+              1,
+              4,
+              false,
+              false
+            ],
+            [
+              2,
+              3,
+              false,
+              false
+            ],
+            [
+              2,
+              4,
+              false,
+              false
+            ],
+            [
+              3,
+              4,
+              true,
+              true
+            ]
+          ],
+          "rows": []
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              true
+            ],
+            [
+              1,
+              3,
+              false,
+              false
+            ],
+            [
+              1,
+              4,
+              false,
+              false
+            ],
+            [
+              2,
+              3,
+              false,
+              false
+            ],
+            [
+              2,
+              4,
+              false,
+              false
+            ],
+            [
+              3,
+              4,
+              false,
+              false
+            ]
+          ],
+          "rows": []
+        }
+      ]
+    },
+    "local-hybrid-v2": {
+      "summary": {
+        "promotedTitle": {
+          "ok": 35,
+          "n": 35
+        },
+        "wholePhraseSet": {
+          "ok": 35,
+          "n": 35
+        },
+        "literalSet": {
+          "ok": 35,
+          "n": 35
+        },
+        "firstDestination": {
+          "ok": 32,
+          "n": 32
+        },
+        "textEligibility": {
+          "ok": 24,
+          "n": 24
+        },
+        "directEdge": {
+          "ok": 23,
+          "n": 23
+        }
+      },
+      "failures": [],
+      "results": [
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ],
+            [
+              1,
+              3,
+              true,
+              true
+            ],
+            [
+              2,
+              3,
+              true,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 1,
+              "whole": [],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "title": 1,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                3,
+                2
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                3,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ],
+            [
+              1,
+              3,
+              true,
+              false
+            ],
+            [
+              2,
+              3,
+              true,
+              true
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "title": 2,
+              "whole": [],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            },
+            {
+              "title": 2,
+              "whole": [
+                2
+              ],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                1,
+                2
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ],
+            [
+              1,
+              3,
+              true,
+              false
+            ],
+            [
+              2,
+              3,
+              true,
+              true
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            },
+            {
+              "title": 1,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ],
+            [
+              1,
+              3,
+              true,
+              false
+            ],
+            [
+              2,
+              3,
+              true,
+              true
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ],
+            [
+              1,
+              3,
+              true,
+              false
+            ],
+            [
+              1,
+              4,
+              true,
+              true
+            ],
+            [
+              2,
+              3,
+              true,
+              true
+            ],
+            [
+              2,
+              4,
+              true,
+              true
+            ],
+            [
+              3,
+              4,
+              true,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                2,
+                1,
+                4,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                3,
+                1,
+                4
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3,
+                4
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ],
+            [
+              1,
+              3,
+              true,
+              false
+            ],
+            [
+              2,
+              3,
+              true,
+              true
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ],
+            [
+              1,
+              3,
+              true,
+              false
+            ],
+            [
+              2,
+              3,
+              true,
+              true
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              true
+            ],
+            [
+              1,
+              3,
+              true,
+              false
+            ],
+            [
+              2,
+              3,
+              true,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 1,
+              "whole": [],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                3,
+                1
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              true
+            ],
+            [
+              1,
+              3,
+              true,
+              false
+            ],
+            [
+              2,
+              3,
+              true,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 1,
+              "whole": [],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                2
+              ],
+              "order": [
+                2,
+                1,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                2
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                2,
+                1
+              ]
+            },
+            {
+              "title": 1,
+              "whole": [],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                1,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ],
+            [
+              1,
+              3,
+              true,
+              true
+            ],
+            [
+              2,
+              3,
+              true,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 1,
+              "whole": [],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                3,
+                2
+              ]
+            },
+            {
+              "title": 1,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                3,
+                2
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ],
+            [
+              1,
+              3,
+              true,
+              true
+            ],
+            [
+              2,
+              3,
+              true,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                3,
+                2
+              ]
+            },
+            {
+              "title": 1,
+              "whole": [],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "title": 1,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              false,
+              false
+            ],
+            [
+              1,
+              3,
+              false,
+              true
+            ],
+            [
+              2,
+              3,
+              false,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ],
+            [
+              1,
+              3,
+              true,
+              true
+            ],
+            [
+              1,
+              4,
+              true,
+              false
+            ],
+            [
+              1,
+              5,
+              true,
+              false
+            ],
+            [
+              1,
+              6,
+              true,
+              false
+            ],
+            [
+              1,
+              7,
+              true,
+              false
+            ],
+            [
+              1,
+              8,
+              true,
+              false
+            ],
+            [
+              2,
+              3,
+              true,
+              false
+            ],
+            [
+              2,
+              4,
+              true,
+              false
+            ],
+            [
+              2,
+              5,
+              true,
+              false
+            ],
+            [
+              2,
+              6,
+              true,
+              false
+            ],
+            [
+              2,
+              7,
+              true,
+              false
+            ],
+            [
+              2,
+              8,
+              true,
+              false
+            ],
+            [
+              3,
+              4,
+              true,
+              false
+            ],
+            [
+              3,
+              5,
+              true,
+              false
+            ],
+            [
+              3,
+              6,
+              true,
+              false
+            ],
+            [
+              3,
+              7,
+              true,
+              false
+            ],
+            [
+              3,
+              8,
+              true,
+              false
+            ],
+            [
+              4,
+              5,
+              true,
+              false
+            ],
+            [
+              4,
+              6,
+              true,
+              false
+            ],
+            [
+              4,
+              7,
+              true,
+              false
+            ],
+            [
+              4,
+              8,
+              true,
+              false
+            ],
+            [
+              5,
+              6,
+              true,
+              false
+            ],
+            [
+              5,
+              7,
+              true,
+              false
+            ],
+            [
+              5,
+              8,
+              true,
+              false
+            ],
+            [
+              6,
+              7,
+              true,
+              false
+            ],
+            [
+              6,
+              8,
+              true,
+              false
+            ],
+            [
+              7,
+              8,
+              true,
+              false
+            ]
+          ],
+          "rows": [
+            {
+              "title": 0,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1,
+                2
+              ],
+              "order": [
+                1,
+                2,
+                6,
+                7,
+                4,
+                5,
+                3,
+                8
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                2,
+                6,
+                4,
+                7,
+                5,
+                8,
+                3
+              ]
+            },
+            {
+              "title": 0,
+              "whole": [
+                1
+              ],
+              "literal": [
+                1
+              ],
+              "order": [
+                1,
+                6,
+                4,
+                7,
+                2,
+                8,
+                5,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              true
+            ],
+            [
+              1,
+              3,
+              false,
+              false
+            ],
+            [
+              1,
+              4,
+              false,
+              false
+            ],
+            [
+              2,
+              3,
+              false,
+              false
+            ],
+            [
+              2,
+              4,
+              false,
+              false
+            ],
+            [
+              3,
+              4,
+              true,
+              true
+            ]
+          ],
+          "rows": []
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              true
+            ],
+            [
+              1,
+              3,
+              false,
+              false
+            ],
+            [
+              1,
+              4,
+              false,
+              false
+            ],
+            [
+              2,
+              3,
+              false,
+              false
+            ],
+            [
+              2,
+              4,
+              false,
+              false
+            ],
+            [
+              3,
+              4,
+              true,
+              true
+            ]
+          ],
+          "rows": []
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              false,
+              false
+            ],
+            [
+              1,
+              3,
+              false,
+              false
+            ],
+            [
+              1,
+              4,
+              false,
+              false
+            ],
+            [
+              2,
+              3,
+              false,
+              false
+            ],
+            [
+              2,
+              4,
+              false,
+              false
+            ],
+            [
+              3,
+              4,
+              true,
+              true
+            ]
+          ],
+          "rows": []
+        },
+        {
+          "pairs": [
+            [
+              1,
+              2,
+              true,
+              false
+            ],
+            [
+              1,
+              3,
+              false,
+              false
+            ],
+            [
+              1,
+              4,
+              false,
+              false
+            ],
+            [
+              2,
+              3,
+              false,
+              false
+            ],
+            [
+              2,
+              4,
+              false,
+              false
+            ],
+            [
+              3,
+              4,
+              false,
+              false
+            ]
+          ],
+          "rows": []
+        }
+      ]
+    }
+  }
+}

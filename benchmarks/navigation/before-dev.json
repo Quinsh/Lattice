@@ -1,0 +1,59 @@
+{
+  "split": "dev",
+  "hash": "c3a429d95a60cc83a541ee3cdbaf54708393ddbaf933f88a5846ab6147d6041a",
+  "browser": "153.0.8010.12",
+  "notes": 34,
+  "queries": 29,
+  "neural": {
+    "title": {
+      "n": 13,
+      "top1": 10,
+      "top5": 13,
+      "mrr5": 0.88462
+    },
+    "ambiguous": {
+      "n": 6,
+      "top1": 6,
+      "top5": 6,
+      "mrr5": 1
+    },
+    "other": {
+      "n": 10,
+      "top1": 5,
+      "top5": 8,
+      "mrr5": 0.625
+    },
+    "all": {
+      "n": 29,
+      "top1": 21,
+      "top5": 27,
+      "mrr5": 0.81897
+    }
+  },
+  "fallback": {
+    "title": {
+      "n": 13,
+      "top1": 8,
+      "top5": 13,
+      "mrr5": 0.79487
+    },
+    "ambiguous": {
+      "n": 6,
+      "top1": 4,
+      "top5": 5,
+      "mrr5": 0.72222
+    },
+    "other": {
+      "n": 10,
+      "top1": 4,
+      "top5": 7,
+      "mrr5": 0.53333
+    },
+    "all": {
+      "n": 29,
+      "top1": 16,
+      "top5": 25,
+      "mrr5": 0.68966
+    }
+  }
+}

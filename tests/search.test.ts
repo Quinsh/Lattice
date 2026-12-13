@@ -8,7 +8,7 @@ function note(id: string, text: string): AtomicNote {
   return { id, text, date: "2026-12-11", isTask: false, isCompleted: false };
 }
 
-it("ranks notes by raw cosine similarity without modifying notes, graph, pins or cache", async () => {
+it("retains pure cosine for paraphrases with no lexical overlap and never modifies notes, graph, pins or cache", async () => {
   const engine = new LatticeSemanticEngine();
   const notes = [
     note("a", "Buy coffee filters"),

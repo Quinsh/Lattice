@@ -9,7 +9,7 @@
  */
 
 import { env, pipeline } from "@huggingface/transformers";
-import { EMBEDDING_DIMENSION, l2Normalize } from "./embedder.ts";
+import { EMBEDDING_DIMENSION, isLocalModel, l2Normalize } from "./embedder.ts";
 import type { EmbeddingModelId } from "./types.ts";
 
 type FeatureExtractor = (
@@ -37,6 +37,10 @@ async function initModel(modelId: EmbeddingModelId): Promise<boolean> {
     env.allowRemoteModels = false;
     env.allowLocalModels = true;
     env.localModelPath = "/models/";
+    // A persistent Transformers.js cache uses the path as its key across
+    // upgrades. Only the files in this build match the index fingerprint.
+    env.useBrowserCache = false;
+    env.useWasmCache = false;
 
     const wasmCfg = env.backends?.onnx?.wasm;
     if (wasmCfg) {
@@ -68,20 +72,13 @@ async function computeEmbeddings(texts: string[]): Promise<number[][]> {
     normalize: true,
   });
 
-  const flat = output.data;
-  const dims = output.dims;
-  const width =
-    dims && dims.length >= 2 ? dims[dims.length - 1] : EMBEDDING_DIMENSION;
-
+  const width = output.dims?.at(-1) ?? EMBEDDING_DIMENSION;
+  if (width !== EMBEDDING_DIMENSION || output.data.length !== texts.length * width) {
+    throw new Error("Unexpected embedding tensor shape");
+  }
   const vectors: number[][] = [];
   for (let row = 0; row < texts.length; row++) {
-    const start = row * width;
-    const slice = new Float32Array(EMBEDDING_DIMENSION);
-    const copyLen = Math.min(EMBEDDING_DIMENSION, width, flat.length - start);
-    for (let j = 0; j < copyLen; j++) {
-      slice[j] = Number(flat[start + j]) || 0;
-    }
-    vectors.push(l2Normalize(slice));
+    vectors.push(l2Normalize(output.data.slice(row * width, (row + 1) * width)));
   }
   return vectors;
 }
@@ -101,7 +98,7 @@ if (workerScope) {
 
     if (msg.type === "init") {
       const modelId: EmbeddingModelId =
-        msg.modelId && msg.modelId !== "local-hybrid-v1"
+        msg.modelId && !isLocalModel(msg.modelId)
           ? msg.modelId
           : "Xenova/all-MiniLM-L6-v2";
       const ok = await initModel(modelId);

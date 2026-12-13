@@ -1,0 +1,27 @@
+{
+  "node": "v25.9.0",
+  "repeats": 5,
+  "results": [
+    {
+      "size": 500,
+      "initialMs": 55.41,
+      "unchangedMs": 2.27,
+      "editMs": 3.68,
+      "appendMs": 2.49
+    },
+    {
+      "size": 1000,
+      "initialMs": 153.59,
+      "unchangedMs": 4.85,
+      "editMs": 6.97,
+      "appendMs": 5.19
+    },
+    {
+      "size": 5000,
+      "initialMs": 3557.61,
+      "unchangedMs": 25.62,
+      "editMs": 46.66,
+      "appendMs": 25.55
+    }
+  ]
+}

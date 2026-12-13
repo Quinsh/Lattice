@@ -1,0 +1,60 @@
+{
+  "cpu": "Apple M5 Pro",
+  "chromium": "153.0.8010.12",
+  "viewport": {
+    "width": 1240,
+    "height": 800
+  },
+  "size": 1000,
+  "backend": "fallback",
+  "mode": "--compare",
+  "pointerMoves": 45,
+  "medians": {
+    "built": {
+      "elapsedMs": 745.9,
+      "rendererTaskMs": 310.4,
+      "p95FrameGapMs": 16.7
+    },
+    "boxless": {
+      "elapsedMs": 1866.2,
+      "rendererTaskMs": 1524.3,
+      "p95FrameGapMs": 33.4
+    }
+  },
+  "results": {
+    "built": [
+      {
+        "elapsedMs": 764.6,
+        "rendererTaskMs": 317.3,
+        "p95FrameGapMs": 16.7
+      },
+      {
+        "elapsedMs": 745.4,
+        "rendererTaskMs": 308.2,
+        "p95FrameGapMs": 16.7
+      },
+      {
+        "elapsedMs": 745.9,
+        "rendererTaskMs": 310.4,
+        "p95FrameGapMs": 16.8
+      }
+    ],
+    "boxless": [
+      {
+        "elapsedMs": 1866.2,
+        "rendererTaskMs": 1515.1,
+        "p95FrameGapMs": 33.4
+      },
+      {
+        "elapsedMs": 2070.3,
+        "rendererTaskMs": 1705.7,
+        "p95FrameGapMs": 16.8
+      },
+      {
+        "elapsedMs": 1848.3,
+        "rendererTaskMs": 1524.3,
+        "p95FrameGapMs": 33.4
+      }
+    ]
+  }
+}

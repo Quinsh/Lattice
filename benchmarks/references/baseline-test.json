@@ -1,0 +1,395 @@
+{
+  "split": "test",
+  "digest": "7a9a7cb3fa4ce80a0c1a5695c393cf26d53c10150c5d3bc1dc8b8f377dada314",
+  "notes": 80,
+  "judgedPairs": 40,
+  "allPairs": 3160,
+  "exact": 33,
+  "counts": {
+    "tp": 20,
+    "tn": 13,
+    "fp": 7,
+    "fn": 0,
+    "wrongKind": 0
+  },
+  "byKind": {
+    "shared-reference": {
+      "correct": 14,
+      "total": 14
+    },
+    "wikilink": {
+      "correct": 4,
+      "total": 4
+    },
+    "tag": {
+      "correct": 2,
+      "total": 2
+    },
+    "none": {
+      "correct": 13,
+      "total": 20
+    }
+  },
+  "results": [
+    {
+      "id": "paddle",
+      "focus": "aliases",
+      "expected": "none",
+      "predicted": "shared-reference",
+      "outcome": "fp",
+      "score": 0.65,
+      "label": "Shared reference: Polish"
+    },
+    {
+      "id": "keepsake",
+      "focus": "aliases",
+      "expected": "none",
+      "predicted": "shared-reference",
+      "outcome": "fp",
+      "score": 0.65,
+      "label": "Shared reference: Reserve"
+    },
+    {
+      "id": "water",
+      "focus": "aliases",
+      "expected": "none",
+      "predicted": "shared-reference",
+      "outcome": "fp",
+      "score": 0.65,
+      "label": "Shared reference: Fill"
+    },
+    {
+      "id": "boat",
+      "focus": "tasks",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "raffle",
+      "focus": "blocks",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "bell",
+      "focus": "blocks",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "leave",
+      "focus": "soft-break",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "coats",
+      "focus": "tasks",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "route",
+      "focus": "blocks",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "court",
+      "focus": "headings",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "field",
+      "focus": "partial-names",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "Smith",
+      "focus": "partial-names",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "pitch",
+      "focus": "ambiguous",
+      "expected": "none",
+      "predicted": "shared-reference",
+      "outcome": "fp",
+      "score": 0.65,
+      "label": "Shared reference: Apple"
+    },
+    {
+      "id": "time",
+      "focus": "generic",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "smtp",
+      "focus": "generic",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "mediawiki",
+      "focus": "code",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "app",
+      "focus": "code",
+      "expected": "none",
+      "predicted": "none",
+      "outcome": "tn",
+      "score": 0,
+      "label": null
+    },
+    {
+      "id": "tag",
+      "focus": "code",
+      "expected": "none",
+      "predicted": "tag",
+      "outcome": "fp",
+      "score": 0.225,
+      "label": "Shared #north-side"
+    },
+    {
+      "id": "computer",
+      "focus": "code",
+      "expected": "none",
+      "predicted": "shared-reference",
+      "outcome": "fp",
+      "score": 0.65,
+      "label": "Shared reference: @skips"
+    },
+    {
+      "id": "snippet",
+      "focus": "code",
+      "expected": "none",
+      "predicted": "shared-reference",
+      "outcome": "fp",
+      "score": 0.65,
+      "label": "Shared reference: coach@example.net"
+    },
+    {
+      "id": "day",
+      "focus": "links",
+      "expected": "wikilink",
+      "predicted": "wikilink",
+      "outcome": "tp",
+      "score": 0.92,
+      "label": "Wikilink [[Youth day]]"
+    },
+    {
+      "id": "team",
+      "focus": "aliases",
+      "expected": "wikilink",
+      "predicted": "wikilink",
+      "outcome": "tp",
+      "score": 0.92,
+      "label": "Wikilink [[Minis]]"
+    },
+    {
+      "id": "trail",
+      "focus": "tasks",
+      "expected": "wikilink",
+      "predicted": "wikilink",
+      "outcome": "tp",
+      "score": 0.92,
+      "label": "Wikilink [[River loop]]"
+    },
+    {
+      "id": "cheers",
+      "focus": "aliases",
+      "expected": "wikilink",
+      "predicted": "wikilink",
+      "outcome": "tp",
+      "score": 0.92,
+      "label": "Wikilink [[Club song]]"
+    },
+    {
+      "id": "class",
+      "focus": "names",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Katie Ledecky"
+    },
+    {
+      "id": "receipt",
+      "focus": "names",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Rafael Costa"
+    },
+    {
+      "id": "city",
+      "focus": "organizations",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Boston University"
+    },
+    {
+      "id": "cold",
+      "focus": "organizations",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: National Weather Service"
+    },
+    {
+      "id": "helmet",
+      "focus": "standalone",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Rohan"
+    },
+    {
+      "id": "fee",
+      "focus": "standalone",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Ingrid"
+    },
+    {
+      "id": "refund",
+      "focus": "multilingual",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Linda Chen"
+    },
+    {
+      "id": "cameras",
+      "focus": "punctuation",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Ana Mar"
+    },
+    {
+      "id": "captain",
+      "focus": "handle",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: @lakepilot"
+    },
+    {
+      "id": "crew",
+      "focus": "email",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: helpers@crewmail.example"
+    },
+    {
+      "id": "signup",
+      "focus": "email",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: office@skippers.example"
+    },
+    {
+      "id": "walk",
+      "focus": "tags",
+      "expected": "tag",
+      "predicted": "tag",
+      "outcome": "tp",
+      "score": 0.225,
+      "label": "Shared #spring-walk"
+    },
+    {
+      "id": "jam",
+      "focus": "multilingual",
+      "expected": "tag",
+      "predicted": "tag",
+      "outcome": "tp",
+      "score": 0.225,
+      "label": "Shared #여름모임"
+    },
+    {
+      "id": "ferry",
+      "focus": "links",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: harborcrossing.example"
+    },
+    {
+      "id": "station",
+      "focus": "aliases",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Damon Reid"
+    },
+    {
+      "id": "badge",
+      "focus": "tasks",
+      "expected": "shared-reference",
+      "predicted": "shared-reference",
+      "outcome": "tp",
+      "score": 0.65,
+      "label": "Shared reference: Sofia Herrera"
+    }
+  ]
+}
