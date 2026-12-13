@@ -107,3 +107,19 @@ it("uses complete compound and accented names for matching and explanations", ()
     ["Park Min-Jae", "Park Min-Ho"], ["Seung-Hee Kim", "Kyung-Hee Kim"],
   ]) assert.equal(context("Rehearsal with " + a, "A call for " + b).score, 0, a);
 });
+
+it("keeps the same bare contact evidence when an accepted link uses an ID", () => {
+  const target = "2026-12-12@abc";
+  const key = "2026-12-12@def";
+  const contact = "[[" + target + "|Jane Doe]] jane@example.org";
+  const action = "Email the proposal";
+  const entries = parse({ "2026-12-12@aaa":action, [key]:contact, [target]:"Jane Doe" });
+  assert.ok(isBareContactNote(entries[1]));
+  assert.equal(createContextIndex(entries).pair(0,1).evidence?.kind, "recipient-context");
+  assert.equal(createContextIndex(entries).pair(1,2).evidence?.kind, "wikilink");
+  assert.deepEqual(context(action,contact),context(action,"[[Jane Doe]] jane@example.org"));
+  assert.equal(context(contact,"Schedule a walk with Jane Doe").score,0);
+  assert.equal(context(action,"[[" + target + "|Jane Doe]] `jane@example.org`").score,0);
+  assert.equal(context(action,"[[" + target + "|Jane Doe]] old backup jane@example.org").score,0);
+  assert.equal(context(action,"[[" + target + "|Jane Doe]] login jane@example.org").score,0);
+});

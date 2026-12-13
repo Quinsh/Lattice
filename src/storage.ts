@@ -33,7 +33,7 @@ function multilineText(node: Nodes, view: TextView = {}): string {
   const { aliases } = view;
   if (node.type === "text" && aliases) {
     const parts = linkedText(node, aliases.source, aliases.links,
-      link => link?.alias ? { value: link.alias } : undefined);
+      link => link?.alias ? { value: view.proseOnly ? "[[" + link.alias + "]]" : link.alias } : undefined);
     if (parts) return parts.map(part => part.value).join("");
   }
   if (!("children" in node)) return toString(node);
@@ -75,26 +75,29 @@ function documentText(markdown: string, isTask: boolean, tree: Nodes) {
   const text = clean(multilineText(tree));
   let preview = text;
   let embeddingText: string | undefined;
+  let documentAliases: TextView["aliases"];
   // Stable ID targets belong in the Markdown and index. A card, title or
   // backlink can show the same readable alias as the reader.
   if (markdown.includes("[[") && markdown.includes("|")) {
     const links = parseWikilinks(markdown, tree).filter(l => l.alias);
-    const render = (items: Wikilink[]) => clean(multilineText(tree, {
-      aliases: { source: markdown, links: new Map(items.map(l => [l.start, l])) },
-    }));
-    if (links.length) preview = render(links);
+    const aliases = (items: Wikilink[]) => ({ source: markdown, links: new Map(items.map(l => [l.start, l])) });
+    const all = aliases(links);
+    if (links.length) preview = clean(multilineText(tree, { aliases: all }));
     // Embed readable aliases in place of opaque IDs. Preserve ordinary title
     // links and code examples, even alongside generated links in one note.
     const documents = links.filter(l => documentTarget.test(l.target));
     if (documents.length) {
-      embeddingText = (documents.length === links.length ? preview : render(documents)).replace(/\s+/g, " ");
+      documentAliases = documents.length === links.length ? all : aliases(documents);
+      const words = documentAliases === all ? preview : clean(multilineText(tree, { aliases: documentAliases }));
+      embeddingText = words.replace(/\s+/g, " ");
     }
   }
   // Only the reference scorer needs prose without example addresses,
   // handles or tags. Retain the original link syntax and paragraph breaks.
-  // Most notes have neither raw HTML nor a code delimiter or indentation.
-  const prose = /[`<\t]|~~~| {4}/.test(markdown)
-    ? clean(multilineText(tree, { proseOnly: true })) : text;
+  // A linked contact should have the same word count as [[Jane Doe]].
+  // Keep brackets so a linked name cannot also create a shared-name edge.
+  const prose = documentAliases || /[`<\t]|~~~| {4}/.test(markdown)
+    ? clean(multilineText(tree, { proseOnly: true, aliases: documentAliases })) : text;
   const fallback = isTask
     ? markdown.replace(/^\s*(?:[-*+]|\d+[.)])\s+\[[ \txX]\](?:\s+|$)/, "").trim()
     : markdown.trim();
