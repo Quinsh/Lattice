@@ -28,6 +28,7 @@ if (context) {
     render(0, 0);
   }
   resize();
-  new ResizeObserver(resize).observe(sky);
+  if (typeof ResizeObserver === "function") new ResizeObserver(resize).observe(sky);
+  else window.addEventListener("resize", resize);
   animateStars(render);
 }

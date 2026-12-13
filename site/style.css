@@ -1,4 +1,9 @@
-@import "@fontsource/outfit/latin-300.css";
+@font-face {
+  font-family: "Outfit";
+  src: url("@fontsource/outfit/files/outfit-latin-300-normal.woff2?inline") format("woff2");
+  font-weight: 300;
+  font-display: swap;
+}
 
 @font-face {
   font-family: "Lattice Funkis";
@@ -10,6 +15,8 @@
 
 :root {
   color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   --pearl: #f4eeff;
   --accent: #bc99ef;
@@ -50,9 +57,20 @@ a span { color: var(--accent); }
 }
 .constellation > div { position: absolute; }
 .pair { transform-style: preserve-3d; }
-.creek { left: 24%; top: 14%; width: 41%; height: 21%; }
-.piano { left: 81%; top: 63%; }
-.henry { left: 14%; top: 56%; width: 30%; height: 28%; }
+/* The narrow layout also fits browsers without container queries. */
+.creek { left: 28%; top: 10%; width: 33%; height: 21%; }
+.piano { left: 68%; top: 50%; }
+.henry { left: 22%; top: 70%; width: 34%; height: 21%; }
+@container (min-width: 331px) {
+  .creek { left: 26%; top: 14%; width: 39%; }
+  .piano { left: 74%; top: 63%; }
+  .henry { left: 19%; top: 56%; width: 29%; height: 28%; }
+}
+@container (min-width: 386px) {
+  .creek { left: 24%; width: 41%; }
+  .piano { left: 81%; }
+  .henry { left: 14%; width: 30%; }
+}
 
 .pair::before {
   content: "";
@@ -94,6 +112,7 @@ a span { color: var(--accent); }
   border-radius: 8px;
   background: #0b0c10;
   color: #e1dfe5;
+  font-size: 12px;
   font-size: clamp(12px, 3.15cqw, 15px);
   letter-spacing: -.01em;
   line-height: 1.38;
@@ -125,25 +144,18 @@ a span { color: var(--accent); }
 .pair:has(.note:hover) .thread { stroke: var(--accent); }
 .pair:has(.note:hover) .note { border-color: #bc99ef80; }
 
-/* On narrow screens give each card its own band, including its travel. */
-@container (max-width: 385px) {
-  .creek { left: 26%; width: 39%; }
-  .piano { left: 74%; }
-  .henry { left: 19%; width: 29%; }
-}
-@container (max-width: 330px) {
-  .creek { left: 28%; top: 10%; width: 33%; height: 21%; }
-  .piano { left: 68%; top: 50%; }
-  .henry { left: 22%; top: 70%; width: 34%; height: 21%; }
-}
 @media (max-width: 750px) {
   .intro { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 48px 0 32px; }
   .constellation { width: min(100%, 440px); margin: 0 auto; }
 }
 
+@supports not (translate: -50% -50%) {
+  .note { transform: translate(-50%, -50%); }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   /* One shared timeline. A pin stays put as its related thought glides in. */
-  .creek { --start: .08s; --settle: 2.05s; --drift: -1.4cqw; }
+  .creek { --settle: 2.05s; --drift: -1.4cqw; }
   .creek .follower { --start: .92s; --write: .84s; --dx: 5cqw; --dy: 6cqw; }
   .piano { --start: 1.96s; --drift: 2cqw; --phase: -7s; }
   .henry { --start: 2.94s; --settle: 4.91s; --drift: 1cqw; --phase: -11s; }
@@ -195,6 +207,16 @@ a span { color: var(--accent); }
     --level: var(--arc) alternate-reverse;
     animation: var(--travel), var(--arc) alternate;
   }
+
+  /* Enable motion only after initialization. Leave a readable anchor on
+     screen even when the browser throttles animation on the first frame. */
+  .creek .pinned { animation: var(--level); }
+  .creek .pinned span, .creek .pinned span::after,
+  .constellation:not([data-motion]) div,
+  .constellation:not([data-motion]) span,
+  .constellation:not([data-motion]) line,
+  .constellation:not([data-motion]) .pair::before,
+  .constellation:not([data-motion]) span::after { animation: none; }
 
   .constellation[data-paused] :is(div, span, line),
   .constellation[data-paused] .pair::before,

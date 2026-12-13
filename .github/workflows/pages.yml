@@ -21,12 +21,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 3
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run build:site
+      # Keep the two previously published sets of URLs alive during the
+      # transition. Later deployments have self-contained HTML and skip this.
+      - name: Support cached pages during the standalone rollout
+        if: github.event.before == '32bafe8ba28c667e2798ebbbdf1c93aef5c4eda2'
+        run: |
+          previous=$(mktemp -d "$PWD/previous.XXXXXX")
+          for rev in 73071c36e50ad2d0533e93f2fd5a8965205f8318 32bafe8ba28c667e2798ebbbdf1c93aef5c4eda2; do
+            git archive "$rev" site src/stars.ts | tar -xf - -C "$previous"
+            node_modules/.bin/vite build "$previous/site" --base=./
+            cp -R "$previous/site/dist/assets" site/dist/
+          done
       - uses: actions/upload-pages-artifact@v4
         with:
           path: site/dist
