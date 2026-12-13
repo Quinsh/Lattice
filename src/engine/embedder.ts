@@ -869,53 +869,67 @@ export class LocalHybridEmbedder {
     return this.embedSync(text);
   }
 
-  async embedBatch(texts: string[]): Promise<number[][]> {
-    return texts.map((t) => this.embedSync(t));
+  async embedBatch(texts: string[], signal?: AbortSignal): Promise<number[][]> {
+    const vectors = [];
+    for (let i = 0; i < texts.length; i++) {
+      if (i && i % 128 === 0 && typeof window !== "undefined") {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+      signal?.throwIfAborted();
+      vectors.push(this.embedSync(texts[i]));
+    }
+    return vectors;
   }
 }
 
-interface PendingWorkerRequest {
-  resolve: (value: unknown) => void;
-  reject: (reason?: unknown) => void;
+/** Cached and worker vectors must have a finite unit norm. The lexical
+ * fallback can also produce a zero vector for text without any features. */
+export function validVector(value: unknown, allowZero = false): value is number[] {
+  if (!Array.isArray(value) || value.length !== EMBEDDING_DIMENSION) return false;
+  let squaredNorm = 0;
+  for (const x of value) {
+    if (!Number.isFinite(x)) return false;
+    squaredNorm += x * x;
+  }
+  return (allowZero && squaredNorm === 0) || Math.abs(squaredNorm - 1) < 0.001;
 }
 
-/**
- * Optional browser / Tauri Web Worker embedder wrapper for local ONNX inference
- * (`@huggingface/transformers`). Checks `typeof Worker !== "undefined"` safely
- * and falls back silently to `LocalHybridEmbedder` if workers, ONNX runtime, or
- * local `/models/` assets are unavailable.
- */
+interface PendingWorkerRequest {
+  resolve: (vectors: unknown) => void;
+  reject: (reason: Error) => void;
+}
+
+const STARTUP_TIMEOUT_MS = 10_000;
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/** Shared local ONNX worker. A failure during indexing downgrades the whole
+ * backend. Failed or cancelled queries cannot rewrite the existing index. */
 export class WebWorkerEmbedder {
   private readonly requestedModelId: EmbeddingModelId;
   private readonly fallback: LocalHybridEmbedder;
   private worker: Worker | null = null;
   private ready = false;
-  private fallenBack = false;
+  private fallenBack: boolean;
   private initPromise: Promise<boolean> | null = null;
+  private finishStartup?: (ready: boolean) => void;
   private nextRequestId = 1;
   private pending = new Map<number, PendingWorkerRequest>();
 
   constructor(
-    modelId: EmbeddingModelId = "Xenova/bge-small-en-v1.5",
+    modelId: EmbeddingModelId = "Xenova/all-MiniLM-L6-v2",
     fallback: LocalHybridEmbedder = new LocalHybridEmbedder(),
   ) {
     this.requestedModelId = modelId;
     this.fallback = fallback;
-    if (modelId === "local-hybrid-v1" || typeof Worker === "undefined") {
-      this.fallenBack = true;
-    }
+    this.fallenBack = modelId === "local-hybrid-v1" || typeof Worker === "undefined";
   }
 
   get activeModelRevision(): string {
-    return this.ready && !this.fallenBack
-      ? this.requestedModelId
-      : this.fallback.modelRevision;
+    return this.ready ? this.requestedModelId : this.fallback.modelRevision;
   }
 
   get backend(): "transformers-wasm" | "local-hybrid" {
-    return this.ready && !this.fallenBack
-      ? "transformers-wasm"
-      : "local-hybrid";
+    return this.ready ? "transformers-wasm" : "local-hybrid";
   }
 
   get pendingCount(): number {
@@ -925,150 +939,123 @@ export class WebWorkerEmbedder {
   async ensureInitialized(): Promise<boolean> {
     if (this.fallenBack) return false;
     if (this.ready) return true;
-    if (this.initPromise) return this.initPromise;
-
-    this.initPromise = this.startWorker();
-    return this.initPromise;
+    return this.initPromise ??= this.startWorker();
   }
 
-  private async startWorker(): Promise<boolean> {
-    if (typeof Worker === "undefined") {
-      this.fallenBack = true;
-      return false;
-    }
-
-    try {
-      const worker = new Worker(
-        new URL("./embeddingWorker.ts", import.meta.url),
-        { type: "module" },
-      );
-      this.worker = worker;
-
-      const initialized = await new Promise<boolean>((resolve) => {
-        const timeout = setTimeout(() => {
-          resolve(false);
-        }, 5000);
-
+  private startWorker(): Promise<boolean> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => this.terminate(), STARTUP_TIMEOUT_MS);
+      this.finishStartup = (ready) => {
+        clearTimeout(timer);
+        this.finishStartup = undefined;
+        this.ready = ready;
+        resolve(ready);
+      };
+      try {
+        const worker = new Worker(new URL("./embeddingWorker.ts", import.meta.url), { type: "module" });
+        this.worker = worker;
         worker.onmessage = (event: MessageEvent) => {
           const msg = event.data;
-          if (!msg || typeof msg !== "object") return;
-
-          if (msg.type === "ready") {
-            clearTimeout(timeout);
-            this.ready = true;
-            resolve(true);
-            return;
-          }
-          if (msg.type === "unavailable") {
-            clearTimeout(timeout);
-            resolve(false);
-            return;
-          }
-          if (msg.type === "result" && typeof msg.id === "number") {
-            const req = this.pending.get(msg.id);
-            if (req) {
-              this.pending.delete(msg.id);
-              req.resolve(msg.vectors);
-            }
-            return;
-          }
-          if (msg.type === "error" && typeof msg.id === "number") {
-            const req = this.pending.get(msg.id);
-            if (req) {
-              this.pending.delete(msg.id);
-              req.reject(new Error(String(msg.error || "Worker error")));
-            }
+          if (!msg || this.worker !== worker) return;
+          if (msg.type === "ready" && msg.modelId === this.requestedModelId) {
+            this.finishStartup?.(true);
+          } else if (msg.type === "unavailable" || msg.type === "ready") {
+            this.terminate();
+          } else if (msg.type === "result") {
+            this.pending.get(msg.id)?.resolve(msg.vectors);
+          } else if (msg.type === "error") {
+            this.pending.get(msg.id)?.reject(new Error("Local embedding failed"));
           }
         };
-
-        worker.onerror = () => {
-          clearTimeout(timeout);
-          this.rejectAllPending(new Error("Embedding worker failed"));
-          resolve(false);
-        };
-
-        worker.postMessage({
-          type: "init",
-          modelId: this.requestedModelId,
-        });
-      });
-
-      if (!initialized) {
-        this.fallenBack = true;
+        worker.onerror = worker.onmessageerror = () => this.terminate();
+        worker.postMessage({ type: "init", modelId: this.requestedModelId });
+      } catch {
         this.terminate();
-        return false;
       }
-      return true;
-    } catch {
-      this.fallenBack = true;
-      this.terminate();
-      return false;
-    }
-  }
-
-  private rejectAllPending(err: Error): void {
-    for (const [, req] of this.pending) {
-      req.reject(err);
-    }
-    this.pending.clear();
+    });
   }
 
   async embed(text: string): Promise<number[]> {
-    const [vec] = await this.embedBatch([text]);
-    return vec;
-  }
-
-  async embedBatch(texts: string[]): Promise<number[][]> {
-    if (texts.length === 0) return [];
-    const ok = await this.ensureInitialized();
-    if (!ok || !this.worker || this.fallenBack) {
-      return this.fallback.embedBatch(texts);
-    }
-
-    try {
-      return await this.requestVectors(texts);
-    } catch {
-      this.fallenBack = true;
-      this.terminate();
-      return this.fallback.embedBatch(texts);
-    }
-  }
-
-  // Search uses the already indexed model. A query failure must never switch
-  // the embedding backend or invalidate the vectors used by the canvas.
-  async embedQuery(text: string): Promise<number[]> {
-    if (this.fallenBack) return this.fallback.embed(text);
-    if (!this.ready) throw new Error("Model is not ready");
-    const [vector] = await this.requestVectors([text]);
+    const [vector] = await this.embedBatch([text]);
     return vector;
   }
 
-  private requestVectors(texts: string[]): Promise<number[][]> {
+  async embedBatch(texts: string[], signal?: AbortSignal): Promise<number[][]> {
+    if (!texts.length) return [];
+    if (!(await this.ensureInitialized())) return this.fallback.embedBatch(texts, signal);
+
+    try {
+      // The q8 model pads a batch to its longest entry and its dynamic
+      // quantization can depend on the other rows. Single inputs give stable
+      // incremental vectors and let a new search or Space interrupt the queue.
+      const vectors: number[][] = [];
+      for (const text of texts) {
+        signal?.throwIfAborted();
+        const [vector] = await this.requestVectors([text], signal);
+        vectors.push(vector);
+      }
+      return vectors;
+    } catch {
+      signal?.throwIfAborted();
+      this.terminate();
+      return this.fallback.embedBatch(texts, signal);
+    }
+  }
+
+  async embedQuery(text: string, signal?: AbortSignal): Promise<number[]> {
+    if (this.fallenBack) return this.fallback.embed(text);
+    if (!this.ready) throw new Error("Model is not ready");
+    const [vector] = await this.requestVectors([text], signal);
+    return vector;
+  }
+
+  private requestVectors(texts: string[], signal?: AbortSignal): Promise<number[][]> {
+    const worker = this.worker;
     const id = this.nextRequestId++;
     return new Promise((resolve, reject) => {
+      if (!worker || !this.ready) return reject(new Error("Embedding worker is unavailable"));
+      const abort = () => fail(new Error("Embedding request cancelled"));
+      const timer = setTimeout(() => fail(new Error("Embedding worker timed out")), REQUEST_TIMEOUT_MS);
+      const cleanup = () => {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        signal?.removeEventListener("abort", abort);
+      };
+      const fail = (error: Error) => {
+        cleanup();
+        reject(error);
+      };
+      if (signal?.aborted) return abort();
+      signal?.addEventListener("abort", abort, { once: true });
       this.pending.set(id, {
-        resolve: (vectors) => resolve(vectors as number[][]),
-        reject,
+        resolve: (vectors) => {
+          cleanup();
+          if (!Array.isArray(vectors) || vectors.length !== texts.length ||
+              !vectors.every((vector) => validVector(vector))) {
+            reject(new Error("Invalid embedding worker output"));
+          } else {
+            resolve(vectors);
+          }
+        },
+        reject: fail,
       });
       try {
-        this.worker!.postMessage({ type: "embedBatch", id, texts });
-      } catch (err) {
-        this.pending.delete(id);
-        reject(err);
+        worker.postMessage({ type: "embedBatch", id, texts });
+      } catch {
+        fail(new Error("Could not post embedding request"));
       }
     });
   }
 
   terminate(): void {
+    this.fallenBack = true;
     this.ready = false;
-    if (this.worker) {
-      try {
-        this.worker.terminate();
-      } catch {
-        // Ignore termination cleanup errors.
-      }
-      this.worker = null;
+    this.finishStartup?.(false);
+    const worker = this.worker;
+    this.worker = null;
+    worker?.terminate();
+    for (const request of this.pending.values()) {
+      request.reject(new Error("Embedding worker terminated"));
     }
-    this.rejectAllPending(new Error("Embedding worker terminated"));
   }
 }

@@ -4,12 +4,11 @@ import {
   cosineSimilarity,
   EMBEDDING_DIMENSION,
   hashContent,
-  LocalHybridEmbedder,
   MODEL_CALIBRATION_PROFILES,
   normalizeInput,
-  prepareModelInput,
   WebWorkerEmbedder,
 } from "./embedder.ts";
+import { readIndex, stageIndex, type EmbeddingIndex } from "./embeddingIndex.ts";
 import { settleSpace2D, type PhysicsCardNode } from "./physics2d.ts";
 import type {
   AtomicNote,
@@ -152,13 +151,10 @@ const DEFAULT_CONFIG: SemanticEngineConfig = {
  */
 export class LatticeSemanticEngine implements SemanticEngine {
   private readonly config: SemanticEngineConfig;
-  private readonly localEmbedder: LocalHybridEmbedder;
-  private readonly workerEmbedder: WebWorkerEmbedder | null;
-  private cache = new Map<string, CachedEmbeddingEntry>();
-  private cacheModelRevision: string;
-  private pendingInitialCache: SemanticCacheFile | null = null;
+  private readonly embedder: WebWorkerEmbedder;
+  private index: EmbeddingIndex;
+  private generation = 0;
   private pendingCount = 0;
-  private settledLayout?: string;
   private spacing: PhysicsSpacingSettings = {
     nodeDistance: 1,
     kingDistance: 1,
@@ -173,77 +169,21 @@ export class LatticeSemanticEngine implements SemanticEngine {
       ...DEFAULT_CONFIG,
       ...config,
     };
-    this.localEmbedder = new LocalHybridEmbedder();
-    this.workerEmbedder =
-      this.config.modelId !== "local-hybrid-v1"
-        ? sharedWorker ?? new WebWorkerEmbedder(this.config.modelId, this.localEmbedder)
-        : null;
-    this.cacheModelRevision = this.getActiveModelRevision();
-
-    if (initialCache) {
-      this.loadCache(initialCache);
-    }
+    this.embedder = this.config.modelId === "local-hybrid-v1"
+      ? new WebWorkerEmbedder("local-hybrid-v1")
+      : sharedWorker ?? new WebWorkerEmbedder(this.config.modelId);
+    this.index = readIndex(initialCache, this.embedder.activeModelRevision);
   }
 
-  private getActiveModelRevision(): string {
-    return this.workerEmbedder
-      ? this.workerEmbedder.activeModelRevision
-      : this.localEmbedder.modelRevision;
-  }
-
-  private getBackend(): "transformers-wasm" | "local-hybrid" {
-    return this.workerEmbedder
-      ? this.workerEmbedder.backend
-      : this.localEmbedder.backend;
-  }
-
-  private getThreshold(): number {
-    if (typeof this.config.similarityThreshold === "number") {
-      return this.config.similarityThreshold;
-    }
-    const activeRev = this.getActiveModelRevision() as keyof typeof MODEL_CALIBRATION_PROFILES;
-    return (
-      MODEL_CALIBRATION_PROFILES[activeRev]?.threshold ??
-      MODEL_CALIBRATION_PROFILES["local-hybrid-v1"].threshold
-    );
+  private getThreshold(revision: string): number {
+    const profile = MODEL_CALIBRATION_PROFILES[revision as keyof typeof MODEL_CALIBRATION_PROFILES];
+    return this.config.similarityThreshold ?? profile?.threshold ??
+      MODEL_CALIBRATION_PROFILES["local-hybrid-v1"].threshold;
   }
 
   loadCache(cache: SemanticCacheFile | null): void {
-    this.cache.clear();
-    this.settledLayout = undefined;
-    if (!cache || cache.version !== 1 || cache.dimension !== EMBEDDING_DIMENSION) {
-      this.pendingInitialCache = null;
-      return;
-    }
-
-    const activeRev = this.getActiveModelRevision();
-    if (cache.modelRevision !== activeRev) {
-      // If worker initialization has not run yet, retain as pending in case
-      // the requested ONNX model matches after startup (or falls back).
-      this.pendingInitialCache = cache;
-      return;
-    }
-
-    this.pendingInitialCache = null;
-    this.cacheModelRevision = activeRev;
-    this.settledLayout = cache.settledLayout;
-    for (const [id, entry] of Object.entries(cache.entries)) {
-      if (
-        entry &&
-        typeof entry.contentHash === "string" &&
-        Array.isArray(entry.vector) &&
-        entry.vector.length === EMBEDDING_DIMENSION
-      ) {
-        this.cache.set(id, {
-          contentHash: entry.contentHash,
-          vector: entry.vector.slice(),
-          autoPosition: entry.autoPosition
-            ? { x: entry.autoPosition.x, y: entry.autoPosition.y }
-            : undefined,
-          updatedAt: entry.updatedAt ?? Date.now(),
-        });
-      }
-    }
+    this.generation++;
+    this.index = readIndex(cache, this.embedder.activeModelRevision);
   }
 
   exportCache(): SemanticCacheFile {
@@ -254,7 +194,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
   // Embedding vectors are immutable and replaced wholesale on edits.
   snapshotCache(copyVectors = false): SemanticCacheFile {
     const entries: Record<string, CachedEmbeddingEntry> = {};
-    for (const [id, entry] of this.cache.entries()) {
+    for (const [id, entry] of this.index.entries) {
       entries[id] = {
         contentHash: entry.contentHash,
         vector: copyVectors ? entry.vector.slice() : entry.vector,
@@ -264,8 +204,8 @@ export class LatticeSemanticEngine implements SemanticEngine {
     }
     return {
       version: 1,
-      modelRevision: this.cacheModelRevision,
-      settledLayout: this.settledLayout,
+      modelRevision: this.index.revision,
+      settledLayout: this.index.settledLayout,
       dimension: EMBEDDING_DIMENSION,
       entries,
     };
@@ -277,38 +217,10 @@ export class LatticeSemanticEngine implements SemanticEngine {
     pendingCount: number;
   } {
     return {
-      modelRevision: this.getActiveModelRevision(),
-      backend: this.getBackend(),
-      pendingCount:
-        this.pendingCount + (this.workerEmbedder?.pendingCount ?? 0),
+      modelRevision: this.embedder.activeModelRevision,
+      backend: this.embedder.backend,
+      pendingCount: this.pendingCount,
     };
-  }
-
-  private async ensureEmbedderReady(): Promise<void> {
-    if (this.workerEmbedder) {
-      await this.workerEmbedder.ensureInitialized();
-    }
-    const activeRev = this.getActiveModelRevision();
-    if (this.cacheModelRevision !== activeRev) {
-      this.cache.clear();
-      this.cacheModelRevision = activeRev;
-    }
-    if (
-      this.pendingInitialCache &&
-      this.pendingInitialCache.modelRevision === activeRev
-    ) {
-      const pending = this.pendingInitialCache;
-      this.pendingInitialCache = null;
-      this.loadCache(pending);
-    }
-  }
-
-  private async embedBatch(texts: string[]): Promise<number[][]> {
-    if (texts.length === 0) return [];
-    if (this.workerEmbedder) {
-      return this.workerEmbedder.embedBatch(texts);
-    }
-    return this.localEmbedder.embedBatch(texts);
   }
 
   // Read-only retrieval. No note ID, cache entry, graph edge or layout is
@@ -320,16 +232,21 @@ export class LatticeSemanticEngine implements SemanticEngine {
   ): Promise<Array<{ note: AtomicNote; score: number }>> {
     const text = normalizeInput(query);
     if (!text || !notes.length || signal?.aborted) return [];
-    const vector = this.workerEmbedder
-      ? await this.workerEmbedder.embedQuery(text)
-      : await this.localEmbedder.embed(text);
+    const index = this.index;
+    let vector: number[];
+    try {
+      vector = await this.embedder.embedQuery(text, signal);
+    } catch (error) {
+      if (signal?.aborted) return [];
+      throw error;
+    }
     if (signal?.aborted) return [];
-
+    if (this.index !== index || index.revision !== this.embedder.activeModelRevision) {
+      throw new Error("Note index is not ready");
+    }
     return notes.map((note) => {
-      const entry = this.cache.get(note.id);
-      if (!entry || this.cacheModelRevision !== this.getActiveModelRevision()) {
-        throw new Error("Note index is not ready");
-      }
+      const entry = index.entries.get(note.id);
+      if (!entry) throw new Error("Note index is not ready");
       return { note, score: cosineSimilarity(vector, entry.vector) };
     }).sort((a, b) => b.score - a.score || a.note.id.localeCompare(b.note.id));
   }
@@ -337,8 +254,9 @@ export class LatticeSemanticEngine implements SemanticEngine {
   async processNotes(
     notes: AtomicNote[],
     layout?: WorkspaceLayoutFile,
+    signal?: AbortSignal,
   ): Promise<SemanticGraphResult> {
-    return this.processWithOptions(notes, layout);
+    return this.processWithOptions(notes, layout, undefined, false, signal);
   }
 
   async onNoteAdded(
@@ -378,9 +296,9 @@ export class LatticeSemanticEngine implements SemanticEngine {
   }
 
   private layoutSignature(layout?: WorkspaceLayoutFile): string {
-    const rows = [...this.cache.keys()].sort().map((id) => {
+    const rows = [...this.index.entries.keys()].sort().map((id) => {
       const rec = layout?.notes[id];
-      return [id, this.cache.get(id)!.contentHash, rec?.captureOrder,
+      return [id, this.index.entries.get(id)!.contentHash, rec?.captureOrder,
         rec?.pinned ? [rec.x, rec.y] : null];
     });
     return hashContent(JSON.stringify([this.spacing.nodeDistance, rows]));
@@ -388,18 +306,19 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
   updateAutoPositions(positions: Record<string, Point>, layout?: WorkspaceLayoutFile): void {
     for (const [id, pos] of Object.entries(positions)) {
-      const entry = this.cache.get(id);
+      const entry = this.index.entries.get(id);
       if (entry && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
         entry.autoPosition = { x: pos.x, y: pos.y };
       }
     }
     if (this.config.deferLayout && layout) {
-      this.settledLayout = this.layoutSignature(layout);
+      this.index.settledLayout = this.layoutSignature(layout);
     }
   }
 
   private scoreGroupIntoEdges(
     groupNotes: AtomicNote[],
+    index: EmbeddingIndex,
     threshold: number,
     upsertEdge: (
       idA: string,
@@ -424,10 +343,10 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
     for (let i = 0; i < n; i++) {
       const noteI = groupNotes[i];
-      const vecI = this.cache.get(noteI.id)!.vector;
+      const vecI = index.entries.get(noteI.id)!.vector;
       for (let j = i + 1; j < n; j++) {
         const noteJ = groupNotes[j];
-        const vecJ = this.cache.get(noteJ.id)!.vector;
+        const vecJ = index.entries.get(noteJ.id)!.vector;
 
         const rawCosine = cosineSimilarity(vecI, vecJ);
         const textScore =
@@ -516,47 +435,15 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
   async computeKingEdges(kingNotes: AtomicNote[]): Promise<SemanticEdge[]> {
     if (kingNotes.length < 2) return [];
-    await this.ensureEmbedderReady();
-
-    // Ensure every king note has a cached vector without clearing unrelated entries.
-    const missing: { id: string; text: string; hash: string }[] = [];
-    for (const note of kingNotes) {
-      const text = prepareModelInput(note);
-      const hash = hashContent(text);
-      const cached = this.cache.get(note.id);
-      if (
-        !cached ||
-        cached.contentHash !== hash ||
-        cached.vector.length !== EMBEDDING_DIMENSION
-      ) {
-        missing.push({ id: note.id, text, hash });
-      }
-    }
-    if (missing.length > 0) {
-      this.pendingCount += missing.length;
-      try {
-        const vectors = await this.embedBatch(missing.map((m) => m.text));
-        const now = Date.now();
-        for (let i = 0; i < missing.length; i++) {
-          const item = missing[i];
-          const prev = this.cache.get(item.id);
-          this.cache.set(item.id, {
-            contentHash: item.hash,
-            vector: vectors[i],
-            autoPosition: prev?.autoPosition,
-            updatedAt: now,
-          });
-        }
-      } finally {
-        this.pendingCount = Math.max(0, this.pendingCount - missing.length);
-      }
-    }
-
-    return this.scoreSpace(kingNotes);
+    // A filtered Auto place must never prune or replace the full Space index.
+    const { index } = await stageIndex(kingNotes, this.index, this.embedder, false);
+    return this.scoreSpace(kingNotes, index);
   }
 
-  private scoreSpace(notes: AtomicNote[], pinCandidates?: Map<string, PinMatch[]>): SemanticEdge[] {
-    const threshold = this.getThreshold();
+  private scoreSpace(
+    notes: AtomicNote[], index: EmbeddingIndex, pinCandidates?: Map<string, PinMatch[]>,
+  ): SemanticEdge[] {
+    const threshold = this.getThreshold(index.revision);
     const edgesMap = new Map<string, SemanticEdge>();
 
     const upsertEdge = (
@@ -580,7 +467,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       }
     };
 
-    this.scoreGroupIntoEdges(notes, threshold, upsertEdge, pinCandidates);
+    this.scoreGroupIntoEdges(notes, index, threshold, upsertEdge, pinCandidates);
 
     return [...edgesMap.values()].sort((a, b) => {
       const s = a.source.localeCompare(b.source);
@@ -591,75 +478,27 @@ export class LatticeSemanticEngine implements SemanticEngine {
   async rebuildCache(
     notes: AtomicNote[],
     layout?: WorkspaceLayoutFile,
+    signal?: AbortSignal,
   ): Promise<SemanticGraphResult> {
-    this.cache.clear();
-    this.pendingInitialCache = null;
-    return this.processWithOptions(notes, layout);
+    return this.processWithOptions(notes, layout, undefined, true, signal);
   }
 
   private async processWithOptions(
     notes: AtomicNote[],
     layout?: WorkspaceLayoutFile,
     activeIdsHint?: Set<string>,
+    force = false,
+    signal?: AbortSignal,
   ): Promise<SemanticGraphResult> {
-    await this.ensureEmbedderReady();
+    const generation = ++this.generation;
+    const priorSettled = this.config.deferLayout && this.index.settledLayout !== undefined &&
+      this.index.settledLayout === this.layoutSignature(layout);
+    this.pendingCount += notes.length;
+    const { index, edited, removed } = await stageIndex(
+      notes, this.index, this.embedder, force, signal,
+    ).finally(() => { this.pendingCount -= notes.length; });
+    signal?.throwIfAborted();
 
-    const priorSettled = this.config.deferLayout && this.settledLayout !== undefined &&
-      this.settledLayout === this.layoutSignature(layout);
-
-    // 1. Incremental embeddings by content hash
-    const inputs = new Map<string, { text: string; hash: string }>();
-    const missingIds: string[] = [];
-    const missingTexts: string[] = [];
-    const noteIdSet = new Set<string>();
-
-    for (const note of notes) {
-      noteIdSet.add(note.id);
-      const text = prepareModelInput(note);
-      const hash = hashContent(text);
-      inputs.set(note.id, { text, hash });
-      const cached = this.cache.get(note.id);
-      if (
-        !cached ||
-        cached.contentHash !== hash ||
-        cached.vector.length !== EMBEDDING_DIMENSION
-      ) {
-        missingIds.push(note.id);
-        missingTexts.push(text);
-      }
-    }
-
-    // Reconcile deleted note IDs
-    let removed = false;
-    for (const cachedId of [...this.cache.keys()]) {
-      if (!noteIdSet.has(cachedId)) {
-        this.cache.delete(cachedId);
-        removed = true;
-      }
-    }
-
-    if (missingTexts.length > 0) {
-      this.pendingCount += missingTexts.length;
-      try {
-        const vectors = await this.embedBatch(missingTexts);
-        const now = Date.now();
-        for (let i = 0; i < missingIds.length; i++) {
-          const id = missingIds[i];
-          const prev = this.cache.get(id);
-          const hash = inputs.get(id)!.hash;
-          this.cache.set(id, {
-            contentHash: hash,
-            vector: vectors[i],
-            autoPosition: prev?.autoPosition,
-            updatedAt: now,
-          });
-        }
-      } finally {
-        this.pendingCount = Math.max(0, this.pendingCount - missingTexts.length);
-      }
-    }
-
-    const edited = new Set(missingIds);
     // Enrich notes with layout captureOrder / pinned metadata
     const workingNotes: AtomicNote[] = notes.map((note) => {
       const rec = layout?.notes[note.id];
@@ -670,14 +509,14 @@ export class LatticeSemanticEngine implements SemanticEngine {
         embeddingPending: false,
         ...(this.config.deferLayout ? {
           layoutChanged: !priorSettled || removed || edited.has(note.id) ||
-            (!rec?.pinned && !this.cache.get(note.id)?.autoPosition),
+            (!rec?.pinned && !index.entries.get(note.id)?.autoPosition),
         } : {}),
       };
     });
 
     // Each engine instance owns exactly one Space, regardless of capture dates.
     const pinCandidates = new Map<string, PinMatch[]>();
-    const edges = this.scoreSpace(workingNotes, pinCandidates);
+    const edges = this.scoreSpace(workingNotes, index, pinCandidates);
 
     // 2. Connected components -> emergent TopicClusters (size >= 2)
     const adj = new Map<string, string[]>();
@@ -735,7 +574,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
 
     // The app lays out once with measured DOM sizes. Headless callers still
     // receive fully settled positions based on estimated card dimensions.
-    const positions = this.positionNotes(workingNotes, layout, edges, pinCandidates, activeIdsHint);
+    const positions = this.positionNotes(workingNotes, layout, edges, pinCandidates, index, activeIdsHint);
     const finalNodes: AtomicNote[] = workingNotes.map((note) => ({
       ...note,
       clusterId: clusterIdByNote.get(note.id),
@@ -774,13 +613,14 @@ export class LatticeSemanticEngine implements SemanticEngine {
       };
     });
 
+    if (generation === this.generation) this.index = index;
     return {
       nodes: finalNodes,
       pinCandidates,
       edges,
       clusters: clustersResult,
-      modelRevision: this.getActiveModelRevision(),
-      backend: this.getBackend(),
+      modelRevision: index.revision,
+      backend: index.revision === "local-hybrid-v1" ? "local-hybrid" : "transformers-wasm",
     };
   }
 
@@ -789,13 +629,14 @@ export class LatticeSemanticEngine implements SemanticEngine {
     layout: WorkspaceLayoutFile | undefined,
     edges: SemanticEdge[],
     pinCandidates: PinCandidates,
+    index: EmbeddingIndex,
     activeIdsHint?: Set<string>,
   ): Map<string, Point> {
     // First determine known coordinates (pinned / layout / cached / input position)
     const knownCoords = new Map<string, { x: number; y: number }>();
     for (const note of workingNotes) {
       const rec = layout?.notes[note.id];
-      const cached = this.cache.get(note.id);
+      const cached = index.entries.get(note.id);
       const isPinned = Boolean(rec?.pinned ?? note.pinned);
       if (isPinned) {
         const x = rec?.x ?? note.position?.x ?? cached?.autoPosition?.x ?? 0;
@@ -908,7 +749,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
       settledPositions.set(node.id, point);
 
       if (!isPinned) {
-        const cached = this.cache.get(node.id);
+        const cached = index.entries.get(node.id);
         if (cached) {
           cached.autoPosition = { ...point };
         }

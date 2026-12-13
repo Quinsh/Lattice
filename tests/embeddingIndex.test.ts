@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import { it, type TestContext } from "node:test";
+import { LocalHybridEmbedder, WebWorkerEmbedder, hashContent } from "../src/engine/embedder.ts";
+import { LatticeSemanticEngine, type AtomicNote, type SemanticCacheFile } from "../src/engine/semanticEngine.ts";
+
+const modelId = "Xenova/all-MiniLM-L6-v2";
+const note = (id: string, text: string): AtomicNote => ({
+  id, text, date: "2026-01-15", isTask: false, isCompleted: false,
+});
+const notes = [note("a", "Bottled milk"), note("b", "Call the insurance office")];
+const syntheticVector = [1, ...new Array<number>(383).fill(0)];
+
+type Message = { type: string; modelId?: string; id: number; texts: string[] };
+
+function controlledWorker(t: TestContext, autoInit = true) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+  const requests: Message[] = [];
+  let worker!: FakeWorker;
+  class FakeWorker {
+    onmessage: ((event: { data: object }) => void) | null = null;
+    onerror?: () => void;
+    terminated = false;
+    constructor() { worker = this; }
+    postMessage(message: Message) {
+      if (message.type === "init") {
+        if (autoInit) this.emit({ type: "ready", modelId: message.modelId });
+      } else {
+        requests.push(message);
+      }
+    }
+    emit(data: object) { this.onmessage?.({ data }); }
+    terminate() { this.terminated = true; }
+  }
+  Object.defineProperty(globalThis, "Worker", { configurable: true, value: FakeWorker });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "Worker", original);
+    else Reflect.deleteProperty(globalThis, "Worker");
+  });
+  const embedder = new WebWorkerEmbedder(modelId);
+  const engine = new LatticeSemanticEngine({ modelId, deferLayout: true }, null, embedder);
+  const next = async () => {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.ok(requests.length, "Expected inference request");
+    return requests.shift()!;
+  };
+  const resolve = (request: Message) =>
+    worker.emit({ type: "result", id: request.id, vectors: request.texts.map(() => syntheticVector.slice()) });
+  return { engine, embedder, requests, next, resolve, worker: () => worker };
+}
+
+it("never mixes cached ONNX vectors with fallback vectors after a live backend failure", async (t) => {
+  const { engine, next, resolve, worker } = controlledWorker(t);
+  const first = engine.processNotes(notes.slice(0, 1));
+  resolve(await next());
+  assert.equal((await first).backend, "transformers-wasm");
+  engine.updateAutoPositions({ a: { x: -15, y: 30 } });
+  const before = engine.exportCache();
+  const update = engine.processNotes(notes);
+  const request = await next();
+  assert.deepEqual(request.texts, [notes[1].text]);
+  assert.deepEqual(engine.exportCache(), before, "no partial publication");
+  worker().emit({ type: "error", id: request.id });
+  const graph = await update;
+  const cache = engine.exportCache();
+  assert.equal(graph.backend, "local-hybrid");
+  assert.equal(cache.modelRevision, "local-hybrid-v1");
+  assert.ok(worker().terminated);
+  const local = new LocalHybridEmbedder();
+  for (const n of notes) assert.deepEqual(cache.entries[n.id].vector, local.embedSync(n.text));
+  assert.deepEqual(cache.entries.a.autoPosition, { x: -15, y: 30 });
+  assert.equal((await engine.searchNotes(notes[1].text, notes))[0].note.id, "b");
+});
+
+it("validates worker output and discards a partially completed batch on failure", async (t) => {
+  const { engine, next, resolve, worker } = controlledWorker(t);
+  const promise = engine.processNotes(notes);
+  const request = await next();
+  assert.equal(request.texts.length, 1);
+  resolve(request);
+  const broken = await next();
+  worker().emit({ type: "result", id: broken.id, vectors: [[0, 1]] });
+  await promise;
+  const cached = engine.exportCache();
+  assert.equal(cached.modelRevision, "local-hybrid-v1");
+  assert.deepEqual(cached.entries.a.vector, new LocalHybridEmbedder().embedSync(notes[0].text));
+  assert.equal(engine.getStatus().pendingCount, 0);
+});
+
+it("deduplicates identical normalized inputs and never publishes out-of-order edits", async (t) => {
+  const { engine, next, resolve, requests } = controlledWorker(t);
+  const old = engine.processNotes([notes[0], note("duplicate", notes[0].text)]);
+  const oldRequest = await next();
+  assert.deepEqual(oldRequest.texts, [notes[0].text]);
+  const recent = engine.processNotes([notes[1]]);
+  resolve(await next());
+  await recent;
+  const cache = engine.exportCache();
+  resolve(oldRequest);
+  assert.equal((await old).nodes.length, 2);
+  assert.equal(requests.length, 0);
+  assert.deepEqual(engine.exportCache(), cache);
+  assert.deepEqual(Object.keys(cache.entries), ["b"]);
+});
+
+it("aborts stale indexing and search requests without killing the shared worker", async (t) => {
+  const { engine, embedder, next, resolve } = controlledWorker(t);
+  const first = engine.processNotes([notes[0]]);
+  resolve(await next());
+  await first;
+  const before = engine.exportCache();
+  const cancel = new AbortController();
+  const rebuild = engine.rebuildCache(notes, undefined, cancel.signal);
+  const stale = await next();
+  cancel.abort();
+  await assert.rejects(rebuild, { name: "AbortError" });
+  resolve(stale);
+  assert.deepEqual(engine.exportCache(), before);
+  const query = new AbortController();
+  const search = engine.searchNotes("milk", [notes[0]], query.signal);
+  const request = await next();
+  query.abort();
+  assert.deepEqual(await search, []);
+  resolve(request);
+  assert.equal(embedder.pendingCount, 0);
+  assert.equal(embedder.backend, "transformers-wasm");
+  assert.deepEqual(engine.exportCache(), before);
+});
+
+it("releases requests from a stalled worker and handles late startup messages", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { engine, embedder, next, worker } = controlledWorker(t);
+  const update = engine.processNotes([notes[0]]);
+  const stuck = await next();
+  t.mock.timers.tick(30_001);
+  assert.equal((await update).backend, "local-hybrid");
+  assert.equal(embedder.pendingCount, 0);
+  worker().emit({ type: "ready", modelId });
+  worker().emit({ type: "result", id: stuck.id, vectors: [syntheticVector] });
+  assert.equal(embedder.backend, "local-hybrid");
+});
+
+it("can cancel a pending initialization immediately", async (t) => {
+  const { embedder, worker } = controlledWorker(t, false);
+  const init = embedder.ensureInitialized();
+  embedder.terminate();
+  assert.equal(await init, false);
+  worker().emit({ type: "ready", modelId });
+  assert.equal(await embedder.ensureInitialized(), false);
+});
+
+it("keeps query failure and filtered Auto place from overwriting a good index", async (t) => {
+  const { engine, next, resolve, worker } = controlledWorker(t);
+  const first = engine.processNotes(notes);
+  resolve(await next());
+  resolve(await next());
+  await first;
+  const cache = engine.exportCache();
+  const search = engine.searchNotes("milk", notes);
+  worker().emit({ type: "error", id: (await next()).id });
+  await assert.rejects(search, /embedding failed/i);
+  assert.equal(engine.getStatus().backend, "transformers-wasm");
+  const kings = engine.computeKingEdges([notes[0], note("c", "Unrelated")]);
+  resolve(await next());
+  await kings;
+  assert.deepEqual(engine.exportCache(), cache);
+});
+
+it("rejects corrupt cache entries, unversioned hashes and nonfinite auto positions", async () => {
+  const engine = new LatticeSemanticEngine({ deferLayout: true });
+  await engine.processNotes(notes);
+  const original = engine.exportCache();
+  for (const invalid of [null, [], [NaN, ...syntheticVector.slice(1)], syntheticVector.map(() => 2)]) {
+    const cache = structuredClone(original);
+    cache.entries.a.vector = invalid as number[];
+    cache.entries.b.autoPosition = { x: Infinity, y: NaN };
+    engine.loadCache(cache);
+    assert.equal(engine.exportCache().entries.a, undefined);
+    assert.equal(engine.exportCache().entries.b.autoPosition, undefined);
+    await engine.processNotes(notes);
+    assert.deepEqual(engine.exportCache().entries.a.vector, original.entries.a.vector);
+  }
+  const legacy = structuredClone(original);
+  legacy.entries.a.vector = syntheticVector;
+  legacy.entries.a.contentHash = hashContent(notes[0].text);
+  engine.loadCache(legacy);
+  await engine.processNotes(notes);
+  assert.deepEqual(engine.exportCache().entries.a.vector, original.entries.a.vector);
+  engine.loadCache({ ...legacy, entries: null } as unknown as SemanticCacheFile);
+  assert.deepEqual(engine.exportCache().entries, {});
+});

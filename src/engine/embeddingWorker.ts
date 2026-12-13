@@ -68,20 +68,13 @@ async function computeEmbeddings(texts: string[]): Promise<number[][]> {
     normalize: true,
   });
 
-  const flat = output.data;
-  const dims = output.dims;
-  const width =
-    dims && dims.length >= 2 ? dims[dims.length - 1] : EMBEDDING_DIMENSION;
-
+  const width = output.dims?.at(-1) ?? EMBEDDING_DIMENSION;
+  if (width !== EMBEDDING_DIMENSION || output.data.length !== texts.length * width) {
+    throw new Error("Unexpected embedding tensor shape");
+  }
   const vectors: number[][] = [];
   for (let row = 0; row < texts.length; row++) {
-    const start = row * width;
-    const slice = new Float32Array(EMBEDDING_DIMENSION);
-    const copyLen = Math.min(EMBEDDING_DIMENSION, width, flat.length - start);
-    for (let j = 0; j < copyLen; j++) {
-      slice[j] = Number(flat[start + j]) || 0;
-    }
-    vectors.push(l2Normalize(slice));
+    vectors.push(l2Normalize(output.data.slice(row * width, (row + 1) * width)));
   }
   return vectors;
 }
