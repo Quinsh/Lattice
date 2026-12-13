@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { withBrowserWriteLock } from "./layoutStore.ts";
+import { withBrowserWriteLock } from "./browserWriteLock.ts";
 import { writeVerified } from "./browserFiles.ts";
 
 export type Space = { name: string; dir: string };

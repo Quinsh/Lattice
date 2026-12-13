@@ -1,3 +1,4 @@
+import { withBrowserWriteLock } from "./browserWriteLock.ts";
 import { checklistState } from "./markdownTasks.ts";
 import { needsPlainText } from "./markdownSafety.ts";
 import { linkedText, parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
@@ -11,7 +12,6 @@ import type { AtomicNote } from "./engine/types.ts";
 import {
   assertActiveDocument,
   clearBrowserLayout,
-  withBrowserWriteLock,
 } from "./layoutStore.ts";
 
 export function day() {

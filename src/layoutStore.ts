@@ -1,3 +1,4 @@
+import { withBrowserWriteLock } from "./browserWriteLock.ts";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { parseAuthoredJson } from "./authoredJson.ts";
 import { browserFiles, hasLocalStorage, writeVerified } from "./browserFiles.ts";
@@ -93,16 +94,6 @@ function normalizeLayout(raw: unknown): WorkspaceLayoutFile {
     nextCaptureOrder: Math.max(maxCaptureOrder(notes) + 1, obj.nextCaptureOrder),
     notes,
   };
-}
-
-// Serialize read/compare/write across tabs where Web Locks is available.
-// Without it the callback still runs synchronously within a single turn.
-export async function withBrowserWriteLock(dir: string, write: () => void): Promise<void> {
-  if (typeof window !== "undefined" && navigator.locks) {
-    await navigator.locks.request("lattice-space:" + dir, write);
-  } else {
-    write();
-  }
 }
 
 function readBrowserLayout(dir: string): string | null {

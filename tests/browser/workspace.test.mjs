@@ -1248,6 +1248,59 @@ it("leaves a live draft alone in a second tab and recovers it when its owner rel
   assert.equal(await field.inputValue(),"Only in the first window");
 });
 
+it("serializes captures in two tabs even without Web Locks", async t => {
+  const init = () => {
+    window.Worker = undefined;
+    Object.defineProperty(navigator, "locks", {value:undefined});
+  };
+  const {page, stored, backups} = await open(t, {init});
+  const other = await page.context().newPage();
+  await other.addInitScript(init);
+  await other.goto(origin);
+  const pages = [page, other], texts = ["From the first tab", "From the second tab"];
+  await Promise.all(pages.map(async (tab, i) => {
+    await tab.locator(".capture:enabled").click();
+    await tab.locator("textarea").fill(texts[i]);
+  }));
+  // Queue both real writers behind a third transaction. No timing-dependent
+  // race or assumption that the tabs share the same renderer process.
+  await page.evaluate(() => new Promise((ready, reject) => {
+    const db = indexedDB.open("lattice-writes", 1);
+    db.onerror = () => reject(db.error);
+    db.onupgradeneeded = () => db.result.createObjectStore("writers");
+    db.onsuccess = () => {
+      const tx = db.result.transaction("writers", "readwrite");
+      const store = tx.objectStore("writers");
+      window.releaseWriter = () => { tx.abort(); db.result.close(); };
+      const keep = () => {
+        store.get(0).onsuccess = () => { ready(); keep(); };
+      };
+      keep();
+    };
+  }));
+  await Promise.all(pages.map(tab => tab.keyboard.press("Shift+Enter")));
+  await Promise.all(pages.map(tab => tab.getByText("Saving…", {exact:true}).waitFor({timeout:2000})));
+  assert.deepEqual(await stored(), {});
+  await page.evaluate(() => window.releaseWriter());
+  await Promise.all(pages.map(tab => tab.locator("textarea").waitFor({state:"hidden"})));
+  assert.deepEqual(Object.values(await stored()).sort(), texts);
+  assert.equal(await backups(), 0);
+});
+
+it("keeps capture open if neither cross-tab storage lock is available", async t => {
+  const {page, field, key, stored, backups} = await open(t, {fallback:true, init:() => {
+    Object.defineProperty(navigator, "locks", {value:undefined});
+    Object.defineProperty(window, "indexedDB", {value:undefined});
+  }});
+  await key("Enter");
+  await field.fill("Keep this draft");
+  await key("Shift+Enter");
+  await page.locator(".paper-warning").getByText(/lock browser storage/).waitFor();
+  assert.equal(await field.inputValue(), "Keep this draft");
+  assert.deepEqual(await stored(), {});
+  assert.equal(await backups(), 1);
+});
+
 it("forks an active draft after another window discards its copy without Web Locks", async t => {
   const noLocks = () => Object.defineProperty(navigator,"locks",{value:undefined});
   const {page, field, key} = await open(t,{fallback:true,init:noLocks});
