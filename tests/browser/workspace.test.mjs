@@ -1324,3 +1324,46 @@ it("keeps the archive readable and explains why restore is disabled during a leg
   await page.locator(".archive summary").click();
   assert.equal(await page.locator(".archive pre").innerText(), "Archived article");
 });
+
+it("does not display a live draft if ownership changes after another tab takes its lock snapshot", async t => {
+  const { page, key, field, backups } = await open(t, { fallback: true });
+  await key("Meta+n");
+  await field.fill("One live draft");
+  await page.waitForFunction(async () => (await navigator.locks.query()).held.some(l => l.name.startsWith("lattice-draft:")));
+  const late = await page.context().newPage();
+  await late.addInitScript(() => {
+    window.Worker = undefined;
+    // Equivalent to a snapshot taken before the writer acquired the lock.
+    navigator.locks.query = async () => ({ held: [], pending: [] });
+  });
+  await late.goto(origin);
+  await late.locator(".capture:enabled").waitFor();
+  await late.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await late.locator("textarea").count(), 0);
+  assert.equal(await backups(), 1);
+  assert.equal(await field.inputValue(), "One live draft");
+  await late.close();
+});
+
+it("recovers a single stored draft into only one of two simultaneously opening windows", async t => {
+  const { page } = await open(t, { fallback: true });
+  await page.evaluate(() => localStorage.setItem('lattice-draft:v1:"":shared', JSON.stringify({
+    id: "2026-12-01@a12", text: "One recovery", updated: 1, baseHash: null,
+  })));
+  const pair = await Promise.all([page.context().newPage(), page.context().newPage()]);
+  await Promise.all(pair.map(async p => {
+    await p.addInitScript(() => {
+      window.Worker = undefined;
+      navigator.locks.query = async () => ({ held: [], pending: [] });
+    });
+    await p.goto(origin);
+  }));
+  await Promise.all(pair.map(p => p.locator(".capture:enabled").waitFor()));
+  const editors = await Promise.all(pair.map(p => p.locator("textarea").count()));
+  assert.deepEqual([...editors].sort(), [0, 1]);
+  const owner = pair[editors.indexOf(1)];
+  assert.equal(await owner.locator("textarea").inputValue(), "One recovery");
+  await Promise.all(pair.map(p => p.close()));
+  await page.reload();
+  assert.equal(await page.locator("textarea").inputValue(), "One recovery");
+});

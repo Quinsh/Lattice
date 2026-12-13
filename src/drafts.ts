@@ -63,16 +63,46 @@ export class DraftBackup {
     this.raw = recovery?.raw ?? null;
   }
 
-  private reserve() {
+  private reserve(): Promise<boolean> {
+    if (this.release) return Promise.resolve(true);
+    // No lock API in some WebViews. The storage listener and per-writer
+    // record fork below remain active in those environments.
+    if (!navigator.locks?.request) return Promise.resolve(true);
     const done = new Promise<void>(resolve => { this.release = resolve; });
-    try {
-      void navigator.locks?.request(this.key, { ifAvailable: true }, lock => lock ? done : undefined)
-        .catch(() => {});
-    } catch { /* Some WebViews disable Web Locks. */ }
+    return new Promise(resolve => {
+      const timer = window.setTimeout(() => resolve(false), 500);
+      const ready = (available: boolean) => {
+        clearTimeout(timer);
+        resolve(available);
+      };
+      try {
+        void navigator.locks.request(this.key, { ifAvailable: true }, lock => {
+          ready(!!lock);
+          if (lock) return done;
+        }).catch(() => ready(true));
+      } catch { ready(true); }
+    });
+  }
+
+  releaseLock() {
+    this.release?.();
+    this.release = undefined;
+  }
+
+  // A lock query is only a snapshot. Two windows may both have selected
+  // this record. Claim it and check that it still exists before showing it.
+  async claim() {
+    if (await this.reserve()) {
+      try {
+        if (this.raw !== null && localStorage.getItem(this.key) === this.raw) return true;
+      } catch { /* Never display a record we can no longer verify. */ }
+    }
+    this.releaseLock();
+    return false;
   }
 
   watch(current: () => string, failed: (error: boolean) => void) {
-    this.reserve();
+    void this.reserve();
     // Cover simultaneous opens and browsers without Web Locks. If another
     // window replaced or discarded our live record, fork before it is lost.
     const verify = () => {
@@ -84,8 +114,8 @@ export class DraftBackup {
     const changed = (e: StorageEvent) => {
       if (e.key === null || e.key === this.key) verify();
     };
-    const hide = () => { verify(); this.release?.(); };
-    const show = () => { this.release?.(); this.reserve(); verify(); };
+    const hide = () => { verify(); this.releaseLock(); };
+    const show = () => { void this.reserve(); verify(); };
     window.addEventListener("storage", changed);
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", show);
@@ -93,8 +123,7 @@ export class DraftBackup {
       window.removeEventListener("storage", changed);
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", show);
-      this.release?.();
-      this.release = undefined;
+      this.releaseLock();
     };
   }
 
@@ -104,8 +133,8 @@ export class DraftBackup {
         this.key = prefix(this.dir) + crypto.randomUUID();
         this.raw = null;
         if (this.release) {
-          this.release();
-          this.reserve();
+          this.releaseLock();
+          void this.reserve();
         }
       }
       const draft: Draft = {

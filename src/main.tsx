@@ -30,7 +30,8 @@ import {
 import { pinNote, pinNotesBatch, unpinNote } from "./layoutStore";
 import { placementCurrent, rememberPlacement, undoPlacement, type PlacementUndo } from "./placementUndo";
 import { ArchiveDialog, Popover, ShortcutDialog, SpaceDialog } from "./WorkspaceDialogs";
-import { findDraft, newNoteId, occupiedDrafts, type RecoveredDraft } from "./drafts";
+import { newNoteId, type RecoveredDraft } from "./drafts";
+import { useDraftRecovery } from "./useDraftRecovery";
 import "./style.css";
 
 const SpaceMap = memo(SpaceMapView);
@@ -158,8 +159,6 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   const [session] = useState(() => new SpaceSession(dir));
   const { active: all, archived, notes: documents, layout, ready: loaded, loadError, layoutError, readOnlyLayout, warnings, legacyConflicts } =
     useSyncExternalStore(session.subscribe, session.snapshot);
-  const [occupied, setOccupied] = useState<Set<string>>();
-  const ready = loaded && !!occupied;
   const [arranging, setArranging] = useState(false);
   const index = useSpaceIndex(session);
   const { graph, engine } = index;
@@ -176,23 +175,17 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   useEffect(() => {
     const controller = new AbortController();
     void session.open(controller.signal);
-    void occupiedDrafts(session.dir).then(keys => {
-      if (!controller.signal.aborted) setOccupied(keys);
-    });
     return () => controller.abort();
   }, [session]);
 
   const mapControls = useRef<MapControls>(null);
   const reloadDialog = useRef<HTMLDialogElement>(null);
   const [recovery, setRecovery] = useState<RecoveredDraft>();
-  const [draftCount, setDraftCount] = useState(0);
-  const draftScan = useRef(0);
   const [reader, move] = useReducer(readerHistory, openReader(""));
   const selected = reader.current.id;
   const [resumeSearch, setResumeSearch] = useState<Reading>();
   const resultTop = useRef(0);
   const searchOpener = useRef<HTMLElement | null>(null);
-  const recoveryChecked = useRef(false);
   const [spaceError, setSpaceError] = useState("");
   const eraseDialog = useRef<HTMLDialogElement>(null);
   const eraseStarted = useRef(false);
@@ -220,59 +213,20 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
   const activeNote = all.find((n) => n.id === selected);
   const links = useMemo(() => createWikilinkIndex(all), [all]);
 
-  function openDraft(draft: RecoveredDraft) {
-    setDraftCount(draft.remaining);
-    setRecovery(draft);
-    move({ kind: "open", id: draft.id });
-    setPop("editor");
-  }
-
-  useLayoutEffect(() => {
-    if (!ready || recoveryChecked.current) return;
-    recoveryChecked.current = true;
-    try {
-      const recovered = findDraft(dir, documents, layout, { occupied, folder: session.folderIdentity });
-      if (!recovered) return;
-      if (recovered.differentFolder || afterErase || pop || switching) setDraftCount(recovered.remaining + 1);
-      else openDraft(recovered);
-    } catch {
-      notify("Draft recovery is unavailable on this device.");
-    }
-  }, [ready, dir, documents, layout, occupied, afterErase, pop, switching]);
-
-  // Review one draft at a time. The previous save may have changed a shared
-  // original, or a second window may have claimed the next draft meanwhile.
-  async function scanDrafts(review: boolean) {
-    const scan = ++draftScan.current;
-    const busy = await occupiedDrafts(dir);
-    if (scan !== draftScan.current || eraseStarted.current) return;
-    try {
-      const latest = session.snapshot();
-      const next = findDraft(dir, latest.notes, latest.layout, {
-        occupied: busy, source: "session", folder: session.folderIdentity,
-      });
-      if (review && next) return openDraft(next);
-      setDraftCount(next ? next.remaining + 1 : 0);
-      if (review) {
+  const { ready, draftCount, reviewDraft } = useDraftRecovery({
+    session, loaded, afterErase, pop, switching, eraseStarted,
+    review(draft) {
+      if (!draft) {
         setPop("");
         notify("No other drafts are available.");
+        return;
       }
-    } catch {
-      if (review) notify("Draft recovery is unavailable on this device.");
-    }
-  }
-
-  useLayoutEffect(() => {
-    if (!ready || switching || (pop && pop !== "options")) return;
-    const refresh = () => void scanDrafts(false);
-    if (pop === "options" || draftCount) refresh();
-    window.addEventListener("focus", refresh);
-    return () => {
-      // A late lock query must never replace a newly opened editor.
-      ++draftScan.current;
-      window.removeEventListener("focus", refresh);
-    };
-  }, [ready, switching, pop]);
+      setRecovery(draft);
+      move({ kind: "open", id: draft.id });
+      setPop("editor");
+    },
+    warn: () => notify("Draft recovery is unavailable on this device."),
+  });
 
   useEffect(() => {
     remember("lattice-stars", String(stars));
@@ -802,7 +756,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
                     <button onClick={() => setPop("search")}>
                       Search notes <kbd>⌘ F</kbd>
                     </button>
-                    {draftCount > 0 && <button onClick={() => void scanDrafts(true)}>
+                    {draftCount > 0 && <button onClick={reviewDraft}>
                       Review next draft ({draftCount})
                     </button>}
                     {archived.length > 0 && <button onClick={() => setPop("archive")}>
@@ -1063,7 +1017,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, 
         {!pop && !status && !notices.length && draftCount > 0 ? (
           <div className="savefeedback" role="status">
             {draftCount} unsaved {draftCount === 1 ? "draft" : "drafts"}
-            <button onClick={() => void scanDrafts(true)} aria-label="Review next draft">Review</button>
+            <button onClick={reviewDraft} aria-label="Review next draft">Review</button>
           </div>
         ) : (status || (index.indexing && graph.nodes.length > 0)) && (
           <div className="savefeedback" role="status">
