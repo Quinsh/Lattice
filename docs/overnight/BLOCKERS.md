@@ -9,4 +9,7 @@
 
 - Resolved conflicting archive recovery, concurrent draft ownership, replaced folders, scratchpad line drift, duplicate authored keys, stale visible text, active drags during background updates, stalled IndexedDB, keyboard focus restoration, checklist status and reading a search hit in source.
 - Resolved the macOS metadata and inherited-access issues, kept search selection by ID, and isolated large layout work. Cold graph computation remains quadratic.
-- Pending. Rerun comparable benchmarks, inspect final screenshots, verify the integrated native variant, finish the report and check the local bundle.
+- Completed the paired native and browser comparisons, screenshot inspection, isolated Mac interactions, clean-archive checks and local bundle verification. See the [engineering report](FINAL_REPORT.md) for the limitations of the actual trials.
+- Clippy was unavailable. Rust tests, compiler checks and formatting passed. A concurrent Vite build initially replaced assets mid-package. Serial packaging succeeded. The linker signature needed a local ad hoc bundle signature for strict verification.
+- A hard browser reload that bypasses the unload guard during a pending restore can retain the prior archive state. Wait for **Note restored**. A regression test now covers a new draft opened during this interval.
+- No release signing, installation, deployment, remote changes or tests against the regular user profile. Slower small-Space editor closure, mixed high-cardinality heap samples, imperfect search and other open work are recorded in the report.
