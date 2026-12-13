@@ -269,6 +269,10 @@ fn write_authored<'a>(
     legacy: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
 ) -> Result<(), String> {
     check_folder(folder, opened)?;
+    // A different writer may hold this lock for a while. Do not leave
+    // staged text in the old directory if the path changes during that wait.
+    let _lock = lock_folder(folder, true)?;
+    check_folder(folder, opened)?;
     let mut tmp = private_temp(folder)?;
     let recovery = if name == LAYOUT {
         ""
@@ -283,7 +287,6 @@ fn write_authored<'a>(
         tmp.as_file().sync_all().map_err(|e| e.to_string())?;
     }
 
-    let _lock = lock_folder(folder, true)?;
     check_folder(folder, opened)?;
     let target = folder.join(name);
     let conflict = || format!("{name} changed on disk. Reopen this Space to see the latest copy.");
@@ -583,6 +586,37 @@ mod tests {
         assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_waiting_writer_does_not_stage_text_before_locking_the_folder() {
+        use std::{sync::mpsc, thread, time::Duration};
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("Current");
+        let moved = root.path().join("Moved");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join(FILE), "original").unwrap();
+        let opened = folder_id(&dir).unwrap();
+        let lock = lock_folder(&dir, true).unwrap();
+        let (started, ready) = mpsc::sync_channel(0);
+        let target = dir.clone();
+        let writer = thread::spawn(move || {
+            started.send(()).unwrap();
+            super::write_note(&target, &opened, NOTE, "pending", Some("original"), None)
+        });
+        ready.recv().unwrap();
+        // Let the concurrent save reach a held lock, then simulate a move.
+        thread::sleep(Duration::from_millis(80));
+        fs::rename(&dir, &moved).unwrap();
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join(FILE), "replacement").unwrap();
+        drop(lock);
+        assert!(writer.join().unwrap().is_err());
+        for (path, text) in [(moved, "original"), (dir, "replacement")] {
+            assert_eq!(fs::read_dir(&path).unwrap().count(), 1);
+            assert_eq!(fs::read_to_string(path.join(FILE)).unwrap(), text);
+        }
+    }
+
     #[test]
     fn concurrent_changes_from_one_snapshot_have_one_winner() {
         use std::sync::Barrier;
@@ -786,6 +820,24 @@ mod tests {
         let names = attr(&[]);
         assert!(!names.contains("org.example.checksum#C"));
         assert!(!names.contains("org.example.transient#N"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_edit_preserves_finder_visibility_and_date_created() {
+        use std::os::macos::fs::MetadataExt as MacMetadata;
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let path = dir.join(FILE);
+        fs::write(&path, "old").unwrap();
+        mac_tool("/usr/bin/touch", &["-t", "202105060708.09"], &path);
+        mac_tool("/usr/bin/chflags", &["hidden,nodump"], &path);
+        let old = path.metadata().unwrap();
+        write_note(dir, NOTE, "edited", Some("old"), None).unwrap();
+        let updated = path.metadata().unwrap();
+        assert_eq!(updated.st_flags() & 0x8001, 0x8001);
+        assert_eq!(updated.created().unwrap(), old.created().unwrap());
+        assert!(updated.modified().unwrap() > old.modified().unwrap());
     }
 
     #[cfg(target_os = "macos")]

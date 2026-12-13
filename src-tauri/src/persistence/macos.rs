@@ -4,13 +4,18 @@ use std::{
     ffi::{c_char, c_int, c_void, CStr, CString},
     fs::File,
     io::{self, Error, ErrorKind},
-    os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
+    os::{
+        fd::AsRawFd,
+        macos::fs::{FileTimesExt, MetadataExt},
+        unix::fs::OpenOptionsExt,
+    },
     path::Path,
     ptr,
 };
 
 // From the macOS SDK's unistd.h, sys/acl.h, sys/xattr.h and xattr_flags.h.
 unsafe extern "C" {
+    fn fchflags(fd: c_int, flags: u32) -> c_int;
     fn faccessat(fd: c_int, path: *const c_char, mode: c_int, flags: c_int) -> c_int;
     fn acl_get_fd(fd: c_int) -> *mut c_void;
     fn acl_init(count: c_int) -> *mut c_void;
@@ -179,6 +184,26 @@ pub(super) fn preserve(source: &File, tmp: &File) -> io::Result<()> {
             )
         } != 0
         {
+            return Err(Error::last_os_error());
+        }
+    }
+    // Keep Finder's creation date and the user-visible flags that remain
+    // meaningful for new content. Never transfer immutability or system bits.
+    let metadata = source.metadata()?;
+    if let Ok(created) = metadata.created() {
+        if let Err(err) = tmp.set_times(std::fs::FileTimes::new().set_created(created)) {
+            if err.kind() != ErrorKind::Unsupported {
+                return Err(err);
+            }
+        }
+    }
+    const UF_NODUMP: u32 = 0x0001;
+    const UF_HIDDEN: u32 = 0x8000;
+    let flags = metadata.st_flags() & (UF_HIDDEN | UF_NODUMP);
+    if flags != 0 {
+        let current = tmp.metadata()?.st_flags();
+        // SAFETY: tmp owns the open descriptor and flags is a Darwin mask.
+        if unsafe { fchflags(tmp.as_raw_fd(), current | flags) } != 0 {
             return Err(Error::last_os_error());
         }
     }
