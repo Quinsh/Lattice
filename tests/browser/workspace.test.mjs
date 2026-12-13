@@ -1553,6 +1553,35 @@ it("guards browser reload only while manual pins are uncommitted", async t => {
   assert.equal(await blocks(),false);
 });
 
+it("guards an unfinished restore even when a new capture already has a recovery draft", async t => {
+  const { page, key, card, button, field, stored, backups } = await open(t, { files: sample, fallback: true });
+  const canUnload = () => page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  const archived = () => page.evaluate(id => !!JSON.parse(localStorage.getItem("lattice-layout:")).notes[id].archivedAt, first);
+  await card(first).click();
+  await button("Archive note").click();
+  await page.locator(".savefeedback").filter({ hasText: "Note archived" }).waitFor();
+  const release = await holdWriter(page);
+  await button("Workspace options").click();
+  await button("Archived notes (1)").click();
+  await button("Restore").click();
+  await card(first).waitFor();
+  await key("Meta+n");
+  await field.fill("Unfinished ☕ 서울");
+  assert.equal(await backups(), 1);
+  assert.equal(await archived(), true);
+  assert.equal(await canUnload(), false);
+  await release();
+  await page.waitForFunction(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  assert.equal(await archived(), false);
+  await page.reload();
+  await field.waitFor();
+  assert.equal(await field.inputValue(), "Unfinished ☕ 서울");
+  await key("Shift+Enter");
+  await field.waitFor({ state: "hidden" });
+  await card(first).waitFor();
+  assert.deepEqual(Object.values(await stored()).sort(), [...Object.values(sample), "Unfinished ☕ 서울"].sort());
+});
+
 it("restores keyboard focus and the prior view after cancelling a search from a card", async t => {
   const notes = Object.fromEntries(Object.keys(sample).map((id,i)=>[id,{
     id, date:"2026-12-01", captureOrder:i+1, updatedAt:1,createdAt:1,
