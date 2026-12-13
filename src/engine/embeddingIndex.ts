@@ -1,3 +1,4 @@
+import { usableCoordinate } from "./coordinates.ts";
 import {
   EMBEDDING_DIMENSION,
   hashContent,
@@ -60,7 +61,7 @@ export function readIndex(cache: SemanticCacheFile | null, revision: string): Em
       contentHash: entry.contentHash,
       contextHash: typeof entry.contextHash === "string" ? entry.contextHash : undefined,
       vector: entry.vector.slice(),
-      autoPosition: pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)
+      autoPosition: pos && usableCoordinate(pos.x) && usableCoordinate(pos.y)
         ? { x: pos.x, y: pos.y } : undefined,
       updatedAt: Number.isFinite(entry.updatedAt) ? entry.updatedAt : 0,
     });

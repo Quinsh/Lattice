@@ -1,4 +1,5 @@
 import { estimateCardDimensions } from "../cards.ts";
+import { usableCoordinate } from "./coordinates.ts";
 import { scoreGraph, type GraphMemo } from "./graphScorer.ts";
 import {
   cosineSimilarity,
@@ -335,7 +336,7 @@ export class LatticeSemanticEngine implements SemanticEngine {
     let changed = false;
     for (const [id, pos] of Object.entries(positions)) {
       const entry = this.index.entries.get(id);
-      if (entry && Number.isFinite(pos.x) && Number.isFinite(pos.y) &&
+      if (entry && usableCoordinate(pos.x) && usableCoordinate(pos.y) &&
           (entry.autoPosition?.x !== pos.x || entry.autoPosition.y !== pos.y)) {
         entry.autoPosition = { x: pos.x, y: pos.y };
         changed = true;
