@@ -2,7 +2,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { toString } from "mdast-util-to-string";
 import { gfm } from "micromark-extension-gfm";
-import { parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
+import { parseWikilinks } from "./engine/wikilinks.ts";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types.ts";
 import type { TextEdit } from "./writing.ts";
 
@@ -125,24 +125,26 @@ export function completeLink(range: LinkRange, choice: LinkChoice, value = ""): 
   const fullwidth = (ch: string) => String.fromCharCode(ch.charCodeAt(0) + 0xfee0);
   const alias = Array.from(title.slice(0, 144)).slice(0, 72).join("").trim()
     .replace(range.cell ? /[\[\]|]/g : /[\[\]]/g, fullwidth)
+    // A later "and 4*y" or "and V~N" can turn a completed link into
+    // emphasis or strikethrough. A run surrounded by spaces is literal.
+    .replace(/\*+|~+/g, (run, at, text) => {
+      if (/\s/.test(text.charAt(at - 1)) && /\s/.test(text.charAt(at + run.length))) return run;
+      return fullwidth(run[0]).repeat(run.length);
+    })
     // A code title can contain an entity that decodes into a bracket or newline.
     .replace(/&[#a-z0-9]+;/gi, entity =>
       /[\[\]\r\n]/.test(toString(fromMarkdown(entity))) ? "＆" + entity.slice(1) : entity);
   let insert = link(alias);
-  // Formatting can span two labels, e.g. 2*x and 4*y in one paragraph.
-  // Only reparse on acceptance. GFM also treats paired tildes as strikethrough.
-  const markers = alias.match(/[<>*_`~]/g);
+  // Check the remaining Markdown markers against adjacent text on acceptance.
+  const markers = alias.match(/[<>_`]/g);
   if (markers) {
     const before = value.slice(0, range.from), after = value.slice(range.to);
     const surrounding = markers.some(mark =>
       before.includes(mark === ">" ? "<" : mark) || after.includes(mark === "<" ? ">" : mark));
     const source = surrounding ? before + insert + after : insert;
     const start = surrounding ? before.length : 0;
-    const matches = (item: Wikilink) => item.start === start && item.alias === alias;
-    const checkStrike = alias.includes("~") && pairedTildes.test(source);
-    if (!parseWikilinks(source).some(matches) ||
-        (checkStrike && !parseWikilinks(source, fromMarkdown(source, gfmSyntax)).some(matches))) {
-      insert = link(alias.replace(/[<>*_`~]/g, fullwidth));
+    if (!parseWikilinks(source).some(item => item.start === start && item.alias === alias)) {
+      insert = link(alias.replace(/[<>_`]/g, fullwidth));
     }
   }
   const caret = range.from + insert.length;

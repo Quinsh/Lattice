@@ -91,17 +91,29 @@ it("keeps literal delimiters recognizable without letting them break a link or t
   }
 });
 
-it("avoids emphasis and HTML across two labels while keeping independent operators unchanged", () => {
+it("keeps aliases and backlinks intact when more arithmetic is typed later", () => {
+  const id = "2026-12-01@abc", source = "2026-12-01@def";
+  for (const [title, later] of [["2*x", " and 4*y"], ["U~N(0,1)", " and V~N(0,1)"]]) {
+    const original = parse({ [id]: "# " + title });
+    const [choice] = matchingTitles(original, emptyLayout(), "", "");
+    const { insert } = completeLink(openLinkRange("[[", 2, 2)!, choice);
+    const [note] = parse({ [source]: insert + later });
+    assert.equal(note.previewText?.normalize("NFKC"), title + later);
+    assert.equal(createWikilinkIndex([...original, note]).incoming(id)[0]?.id, source);
+  }
+});
+
+it("avoids emphasis and HTML across two labels, including a handwritten first label", () => {
   const id = "2026-12-01@abc", prior = "2026-12-01@def";
   const pairs = [
     ["2*x", "4*y", "4＊y", false], ["*args", "x*", "x＊", false],
-    ["<!--", "-->", "--＞", false], ["-->", "<!--", "＜!--", true],
+    ["<!--", "-->", "--＞", false, "-->"], ["-->", "<!--", "＜!--", true, "<!--"],
   ] as const;
-  for (const [first, second, safe, prepend] of pairs) {
+  for (const [first, second, safe, prepend, separate = safe] of pairs) {
     const [choice] = matchingTitles(parse({ [id]: "# `" + second + "`" }), emptyLayout(), "", "");
     const other = "[[" + prior + "|" + first + "]]";
     const sameLine = prepend ? ["", " and " + other, safe] : [other + " and ", "", safe];
-    for (const [before, after, label] of [sameLine, [other + "\n\n", "", second]]) {
+    for (const [before, after, label] of [sameLine, [other + "\n\n", "", separate]]) {
       const source = before + "[[" + after, at = before.length + 2;
       const { from, to, insert } = completeLink(openLinkRange(source, at, at)!, choice, source);
       const links = parseWikilinks(source.slice(0, from) + insert + source.slice(to));

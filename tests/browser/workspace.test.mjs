@@ -693,13 +693,14 @@ it("keeps opposite inequalities distinct and literal aliases clickable beside ot
   const files = {
     [first]: "# x < 2", [second]: "# x > 2", "2026-12-01@3": "# P(A|B)",
     "2026-12-01@4": "# `MyClass.__init__ [Q1]`", "2026-12-01@5": "# `~~old~~`",
-    "2026-12-01@6": "# 2*x", "2026-12-01@7": "# 4*y",
+    "2026-12-01@6": "# 2*x", "2026-12-01@7": "# 4*y", "2026-12-01@8": "# U~N(0,1)",
   };
   const { page, key, field, card, stored } = await open(t, { files, fallback: true });
   await key("Meta+n");
   await field.fill("# Cases\n\n[[" + first + "|Earlier, café!]]");
   const table = "\n\n| Odds | Name | Version | Owner |\n|---|---|---|---|\n| ";
-  const pairs = ["\n\n[[x <", " or [[x >", "\n\n[[2*", " and [[4*", "\n\n[[P(A"];
+  const pairs = ["\n\n[[x <", " or [[x >", "\n\n[[2*", " and [[4*",
+    " compared to 6*z\n\n[[U~", " and V~N(0,1)\n\n[[P(A"];
   for (const prefix of [...pairs, table + "[[P(A", " | [[MyClass", " | [[~~old"]) {
     await page.keyboard.insertText(prefix);
     await page.getByRole("listbox", { name: "Link to a note" }).waitFor();
@@ -709,9 +710,10 @@ it("keeps opposite inequalities distinct and literal aliases clickable beside ot
   await key("Meta+e");
   const links = page.locator(".paper-text .paper-link");
   const cells = ["P(A｜B)", "MyClass.＿＿init＿＿ ［Q1］", "～～old～～"];
-  const expected = ["Earlier, café!", "x < 2", "x > 2", "2*x", "4＊y", "P(A|B)", ...cells];
+  const expected = ["Earlier, café!", "x < 2", "x > 2", "2＊x", "4＊y", "U～N(0,1)", "P(A|B)", ...cells];
   await links.first().waitFor();
   assert.deepEqual(await links.allTextContents(), expected);
+  assert.equal(await page.locator(".paper-text em, .paper-text del").count(), 0);
   assert.deepEqual(await page.locator(".paper-text td").allTextContents(), [...cells, "Vera"]);
   await links.filter({ hasText: "x > 2" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Save note" }).click();
