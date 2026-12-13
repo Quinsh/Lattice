@@ -611,6 +611,31 @@ it("centers a Find deep inside one continuous paragraph and respects later manua
     [14, 20, "backward", 10]);
 });
 
+it("uses a caret for an entity or escape and selects only literal text beside it", async t => {
+  const source = "A&amp;B and an amp example\r\n\r\nRead \\* next\r\n\r\n" +
+    "D&amp;E before D&E\r\n\r\nPrefix &amp; suffix";
+  const { page, key, card, field } = await open(t, { [first]: source });
+  await card.waitFor();
+  const plain = source.replaceAll("\r\n", "\n");
+  for (const [query, spelling, selection] of [
+    ["&", "&amp;", ""], ["*", "\\*", ""], ["D&E", "D&amp;E", ""],
+    ["amp", "amp example", "amp"], ["Prefix", "Prefix", "Prefix"], ["suffix", "suffix", "suffix"],
+  ]) {
+    await key("Meta+k");
+    await page.getByRole("combobox").fill('"' + query + '"');
+    await page.getByRole("option").click();
+    await page.locator("article mark").waitFor();
+    await key("Meta+e");
+    const at = plain.indexOf(spelling);
+    assert.deepEqual(await field.evaluate(el => [el.selectionStart, el.value.slice(el.selectionStart, el.selectionEnd)]), [at, selection]);
+    await page.keyboard.insertText("X");
+    assert.equal(await field.inputValue(), plain.slice(0, at) + "X" + plain.slice(at + selection.length));
+    await key("Meta+z");
+    await key("Escape");
+    await field.waitFor({ state: "detached" });
+  }
+});
+
 it("edits a visible match after a BOM and preserves hidden URLs, aliases and CRLF", async t => {
   const original = "\uFEFF[Guide](https://example.test/Plan)\r\n\r\n**Plan**\r\n\r\n" +
     "[More](https://example.test/A&B) **A&amp;B**\r\n\r\nSee [[Project Plan|Plan]]";
