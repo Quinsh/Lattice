@@ -94,3 +94,36 @@ it("recovers older browser keys as new documents with a safe identifier", () => 
   assert.equal(recovered.text,"New");
   recovered.backup.clear();
 });
+
+it("counts only available drafts and rechecks the original before each review", () => {
+  const key = 'lattice-draft:v1:"queue":';
+  const original = parse({ [id]: "Saved" });
+  for (const [updated, text] of ["older", "newest", " ", "Saved", "in use"].entries()) {
+    map.set(key + updated, JSON.stringify({ id, text, updated, baseHash: null }));
+  }
+  const held = new Set([key + "4"]);
+  const first = findDraft("queue", original, undefined, held)!;
+  assert.equal(first.remaining, 1);
+  assert.equal(first.text, "newest");
+  assert.equal(map.has(key + "3"), false);
+  assert.equal(map.has(key + "4"), true);
+  assert.ok(first.backup.clear());
+  const next = findDraft("queue", original, undefined, held)!;
+  assert.equal(next.text, "older");
+  assert.equal(next.remaining, 0);
+  assert.ok(next.backup.clear());
+  map.delete(key + "2");
+  map.delete(key + "4");
+});
+
+it("does not delete a backup matching an older in-memory snapshot during a rescan", () => {
+  const d = new DraftBackup("rescan", id, "New file version");
+  d.store("Earlier version");
+  const stale = parse({ [id]: "Earlier version" });
+  assert.equal(findDraft("rescan", stale, undefined, undefined, "session"), undefined);
+  const current = parse({ [id]: "New file version" });
+  const restored = findDraft("rescan", current)!;
+  assert.equal(restored.text, "Earlier version");
+  assert.equal(restored.changed, false);
+  restored.backup.clear();
+});

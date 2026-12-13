@@ -128,12 +128,14 @@ export class DraftBackup {
 }
 
 export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: WorkspaceLayoutFile,
-                          occupied?: ReadonlySet<string>) {
+                          occupied?: ReadonlySet<string>, source: "fresh" | "session" = "fresh") {
   const start = prefix(dir);
   let newest: Recovery | undefined;
-  const byId = new Map(notes.map(n => [n.id, n.markdown]));
-  for (let i = localStorage.length - 1; i >= 0; --i) {
-    const key = localStorage.key(i);
+  let count = 0;
+  let byId: Map<string, string | undefined> | undefined;
+  // Removing a completed write can reorder the browser's remaining keys.
+  const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+  for (const key of keys) {
     if (!key?.startsWith(start) || occupied?.has(key)) continue;
     const raw = localStorage.getItem(key);
     if (!raw) continue;
@@ -143,11 +145,15 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
           typeof draft.id !== "string" || !draft.id ||
           !Number.isFinite(draft.updated) ||
           (draft.baseHash !== null && typeof draft.baseHash !== "string")) continue;
+      byId ??= new Map(notes.map(n => [n.id, n.markdown]));
       if (byId.get(draft.id) === draft.text) {
         // A successful write may have reached disk just before a crash.
-        if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
+        // Only prune against a fresh load. A later scan of this session
+        // could have a stale copy of a note edited in a different window.
+        if (source === "fresh" && localStorage.getItem(key) === raw) localStorage.removeItem(key);
         continue;
       }
+      ++count;
       if (!newest || draft.updated > newest.draft.updated) newest = { key, raw, draft };
     } catch {
       // Preserve malformed records for manual recovery.
@@ -155,7 +161,7 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
   }
   if (!newest) return;
   const { draft } = newest;
-  const current = byId.get(draft.id);
+  const current = byId?.get(draft.id);
   // Archived notes still own their files. Recover a differing draft outside
   // the archive, even when it was authored against that same base text.
   const changed = !/^\d{4}-\d\d-\d\d@[\da-f-]{1,36}$/i.test(draft.id) ||
@@ -163,7 +169,7 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
     draft.baseHash !== (current === undefined ? null : hashContent(current));
   const id = changed ? newNoteId() : draft.id;
   return {
-    id, text: draft.text, changed,
+    id, text: draft.text, changed, remaining: count - 1,
     backup: new DraftBackup(dir, id, changed ? undefined : current, newest),
   };
 }

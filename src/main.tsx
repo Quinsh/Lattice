@@ -67,7 +67,7 @@ function remember(key: string, value: string) {
 
 function App() {
   const [root, setRoot] = useState(() => preferred("lattice-dir") || "");
-  const [revision, setRevision] = useState(0);
+  const [revision, setRevision] = useState<{ key: number; erased?: string }>({ key: 0 });
   const [discovery, setDiscovery] = useState(0);
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [current, setCurrent] = useState<Space | null>(null);
@@ -127,8 +127,9 @@ function App() {
 
   return (
     <Workspace
-      key={JSON.stringify([current.dir, revision])}
-      reloadSpace={() => setRevision((v) => v + 1)}
+      key={JSON.stringify([current.dir, revision.key])}
+      afterErase={revision.erased === current.dir}
+      reloadSpace={reason => setRevision(v => ({ key: v.key + 1, erased: reason === "erase" ? current.dir : undefined }))}
       root={root}
       space={current}
       spaces={spaces}
@@ -144,8 +145,9 @@ function App() {
   );
 }
 
-function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }: {
-  reloadSpace: () => void;
+function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace, afterErase }: {
+  reloadSpace: (reason?: "erase") => void;
+  afterErase: boolean;
   root: string;
   space: Space;
   spaces: Space[];
@@ -182,6 +184,8 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
   const mapControls = useRef<MapControls>(null);
   const reloadDialog = useRef<HTMLDialogElement>(null);
   const [recovery, setRecovery] = useState<RecoveredDraft>();
+  const [draftCount, setDraftCount] = useState(0);
+  const draftScan = useRef(0);
   const [reader, move] = useReducer(readerHistory, openReader(""));
   const selected = reader.current.id;
   const [resumeSearch, setResumeSearch] = useState<Reading>();
@@ -214,20 +218,57 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
   const activeNote = all.find((n) => n.id === selected);
   const links = useMemo(() => createWikilinkIndex(all), [all]);
 
+  function openDraft(draft: RecoveredDraft) {
+    setDraftCount(draft.remaining);
+    setRecovery(draft);
+    move({ kind: "open", id: draft.id });
+    setPop("editor");
+  }
+
   useLayoutEffect(() => {
     if (!ready || recoveryChecked.current) return;
     recoveryChecked.current = true;
     try {
       const recovered = findDraft(dir, documents, layout, occupied);
-      if (recovered) {
-        setRecovery(recovered);
-        move({ kind: "open", id: recovered.id });
-        setPop("editor");
-      }
+      if (!recovered) return;
+      if (afterErase || pop || switching) setDraftCount(recovered.remaining + 1);
+      else openDraft(recovered);
     } catch {
       notify("Draft recovery is unavailable on this device.");
     }
-  }, [ready, dir, documents, layout, occupied]);
+  }, [ready, dir, documents, layout, occupied, afterErase, pop, switching]);
+
+  // Review one draft at a time. The previous save may have changed a shared
+  // original, or a second window may have claimed the next draft meanwhile.
+  async function scanDrafts(review: boolean) {
+    const scan = ++draftScan.current;
+    const busy = await occupiedDrafts(dir);
+    if (scan !== draftScan.current || eraseStarted.current) return;
+    try {
+      const latest = session.snapshot();
+      const next = findDraft(dir, latest.notes, latest.layout, busy, "session");
+      if (review && next) return openDraft(next);
+      setDraftCount(next ? next.remaining + 1 : 0);
+      if (review) {
+        setPop("");
+        notify("No other drafts are available.");
+      }
+    } catch {
+      if (review) notify("Draft recovery is unavailable on this device.");
+    }
+  }
+
+  useLayoutEffect(() => {
+    if (!ready || switching || (pop && pop !== "options")) return;
+    const refresh = () => void scanDrafts(false);
+    if (pop === "options" || draftCount) refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      // A late lock query must never replace a newly opened editor.
+      ++draftScan.current;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [ready, switching, pop]);
 
   useEffect(() => {
     remember("lattice-stars", String(stars));
@@ -498,7 +539,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     clearTimeout(kingRebalanceTimerRef.current);
     try {
       await index.erase();
-      reloadSpace();
+      reloadSpace("erase");
     } catch (err) {
       eraseStarted.current = false;
       setErasing(false);
@@ -720,7 +761,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                   {loadError ? <>
                     <strong>Couldn’t open this Space</strong>
                     <span>{loadError}</span>
-                    <button onClick={reloadSpace}>Try again</button>
+                    <button onClick={() => reloadSpace()}>Try again</button>
                     {isTauri() && <button onClick={folder}>Choose notes folder…</button>}
                   </> : !ready ? "Opening Space…" : all.length ? <>
                     <strong>Organizing {all.length} {all.length === 1 ? "note" : "notes"}…</strong>
@@ -746,6 +787,9 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
                     <button onClick={() => setPop("search")}>
                       Search notes <kbd>⌘ F</kbd>
                     </button>
+                    {draftCount > 0 && <button onClick={() => void scanDrafts(true)}>
+                      Review next draft ({draftCount})
+                    </button>}
                     {archived.length > 0 && <button onClick={() => setPop("archive")}>
                       Archived notes ({archived.length})
                     </button>}
@@ -901,7 +945,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
             {isTauri() && navigator.userAgent.includes("Mac")
               ? "This moves the notes and their pin layout to Trash, including archived and filtered notes."
               : "This permanently deletes all notes and pins, including archived and filtered notes."}
-            {" "}The Space will stay. Other Spaces won’t change.
+            {" "}This won’t remove the Space or affect other Spaces. Unsaved drafts stay on this device.
           </p>
           {eraseError && <p role="alert">{eraseError}</p>}
           <div>
@@ -971,7 +1015,7 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
           <p>Unsaved pin and archive changes will be lost. Your Markdown notes will stay on disk.</p>
           <div>
             <button onClick={() => reloadDialog.current?.close()}>Cancel</button>
-            <button onClick={reloadSpace}>Reload</button>
+            <button onClick={() => reloadSpace()}>Reload</button>
           </div>
         </dialog>
         {notices.length > 0 && (
@@ -998,7 +1042,12 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
             <button onClick={reload}>Reload</button>
           </aside>
         )}
-        {(status || (index.indexing && graph.nodes.length > 0)) && (
+        {!pop && !status && !notices.length && draftCount > 0 ? (
+          <div className="savefeedback" role="status">
+            {draftCount} unsaved {draftCount === 1 ? "draft" : "drafts"}
+            <button onClick={() => void scanDrafts(true)} aria-label="Review next draft">Review</button>
+          </div>
+        ) : (status || (index.indexing && graph.nodes.length > 0)) && (
           <div className="savefeedback" role="status">
             {status?.text || indexingMessage}
             {(status?.archive || status?.placement) && (
