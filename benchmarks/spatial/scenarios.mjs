@@ -38,7 +38,12 @@ try {
   });
   const button = name => page.getByRole("button", {name, exact: true});
   const card = i => page.locator(`[data-note-id="${id(i)}"]`);
-  const ready = () => page.waitForFunction(n => document.querySelectorAll(".glassnote").length === n, notes.length);
+  // Warm cards can be present before the first ResizeObserver delivery.
+  const ready = () => page.waitForFunction(n => {
+    const plane = document.querySelector(".space-map");
+    return document.querySelectorAll(".glassnote").length === n &&
+      plane?.querySelector("canvas")?.width === Math.round(plane.clientWidth * devicePixelRatio);
+  }, notes.length);
   const layout = () => page.evaluate(() => JSON.parse(localStorage.getItem("lattice-layout:")).notes);
   const world = () => page.locator(".glassnote").evaluateAll(cards =>
     Object.fromEntries(cards.map(n => [n.dataset.noteId, n.style.transform])));
@@ -129,11 +134,102 @@ try {
   assert.equal((await layout())[id(1)].pinned, false);
   assert.deepEqual((await layout())[id(2)], auto[id(2)]);
   assert.equal(await page.locator(".paper-backdrop[open]").count(), 0);
+
+  // A task pin stays authoritative when its type is filtered out. Two
+  // ordinary pins remain visible so Auto place can run while it is hidden.
+  for (const i of [3, 8]) {
+    await card(i).focus();
+    await page.keyboard.press("p");
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem("lattice-layout:")).notes[key].pinned, id(i));
+  }
+  const hideTasks = async () => {
+    await button("Workspace options").click();
+    await page.getByLabel("Tasks", {exact: true}).uncheck();
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".glassnote").count(), 7);
+    assert.equal(await card(3).count(), 0);
+  };
+  const showTasks = async () => {
+    await page.locator(".filter-count").click();
+    await ready();
+  };
+  const visible = positions => Object.fromEntries(Object.entries(positions)
+    .filter(([key]) => ![id(3), id(7)].includes(key)));
+  const pinned = await world();
+  const beforeFiltered = await layout();
+  await hideTasks();
+  assert.deepEqual(await world(), visible(pinned), "hiding a pin moved other cards");
+  await button("Search this Space").click();
+  await page.getByRole("combobox").fill("Reserve the seminar room for Friday");
+  await page.locator(`.glassnote.search-focus[data-note-id="${id(3)}"]`).waitFor();
+  assert.equal(await page.locator(".glassnote").count(), 8);
+  assert.equal(await card(3).getAttribute("aria-keyshortcuts"), null);
+  await page.keyboard.press("Escape");
+  await card(3).waitFor({state: "detached"});
+  await showTasks();
+  assert.deepEqual(await world(), pinned, "restoring a pin moved other cards");
+  await hideTasks();
+  await card(1).focus();
+  await page.keyboard.press("Enter");
+  await button("Edit Markdown").click();
+  await page.locator("textarea").fill("See [[2026-12-01@3]] for seminar details.");
+  await page.keyboard.press("Shift+Enter");
+  await card(1).filter({hasText:"seminar details"}).waitFor();
+  const afterEdit = await world();
+  await showTasks();
+  assert.deepEqual(visible(await world()), afterEdit, "edit lost the hidden pin's gravity");
+  await hideTasks();
+  await page.locator(".auto-place-button").click();
+  await page.waitForFunction(({key, time}) =>
+    JSON.parse(localStorage.getItem("lattice-layout:")).notes[key].updatedAt !== time,
+    {key: id(8), time: beforeFiltered[id(8)].updatedAt});
+  const filteredAuto = await layout();
+  assert.notDeepEqual(filteredAuto[id(2)], beforeFiltered[id(2)]);
+  assert.deepEqual(filteredAuto[id(3)], beforeFiltered[id(3)], "Auto place changed a hidden pin");
+  await showTasks();
+  const restored = await world();
+  await page.waitForTimeout(300);
+  await page.reload();
+  await ready();
+  assert.deepEqual(await world(), restored, "partial filtered layout persisted to cache");
+
+  // Changing a different spacing control interrupts a running Auto place.
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  await page.locator(".auto-place-button:enabled").waitFor();
+  await button("Settings").click();
+  await page.getByRole("slider", {name: "Pinned note distance"}).press("ArrowRight");
+  await page.locator(".auto-place-button[aria-busy=true]").waitFor();
+  await page.getByRole("slider", {name: "Floating note distance"}).press("ArrowRight");
+  await page.locator(".auto-place-button[aria-busy=false]").waitFor();
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await layout(), filteredAuto, "interrupted control moved pins");
+
+  // Starting Auto place, interrupting it with a drag, then pressing Escape
+  // must resume the earlier floating-distance animation.
+  await page.locator(".auto-place-button").click();
+  await page.locator(".auto-place-button[aria-busy=true]").waitFor();
+  const pin = await card(2).boundingBox();
+  const x = pin.x + pin.width / 2, y = pin.y + pin.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 56, y - 32, {steps: 3});
+  await page.locator(".glassnote.dragging").waitFor();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.locator(".auto-place-button[aria-busy=false]").waitFor();
+  await page.waitForFunction(before => [...document.querySelectorAll(".glassnote")]
+    .some(n => n.style.transform !== before[n.dataset.noteId]), await world());
+  assert.deepEqual(await layout(), filteredAuto, "cancelled drag changed a pin");
+  await page.emulateMedia({reducedMotion: "reduce"});
+
   // A malformed layout disables drag but must not hide readable cards or
   // replace the unrecognized file. This context contains synthetic data only.
   await page.evaluate(() => localStorage.setItem("lattice-layout:", "{"));
   await page.reload();
   await ready();
+  await card(2).focus();
+  await page.keyboard.press("p");
+  assert.equal(await card(2).getAttribute("aria-keyshortcuts"), null);
   const readonly = await card(2).boundingBox();
   await page.mouse.move(readonly.x + 20, readonly.y + 20);
   await page.mouse.down();
@@ -143,7 +239,7 @@ try {
   assert.equal(await page.locator(".glassnote.pinned").count(), 0);
 
   assert.deepEqual(errors, []);
-  console.log("Passed reload, filters, drag, Escape, Auto place interruption and completion, unpin, read-only layout.");
+  console.log("Passed reload, pinned filters, hidden-pin edits, keyboard pin, drag, Escape, Auto place, spacing interruption, unpin, read-only layout.");
 } finally {
   await browser.close();
 }

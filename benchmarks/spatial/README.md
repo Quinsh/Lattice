@@ -26,4 +26,8 @@ All runs preserved the manual pins. The spatial index changes pair traversal ord
 
 ## Browser checks
 
-Build the app, run `npx vite preview --host 127.0.0.1`, and pass its port to `node benchmarks/spatial/scenarios.mjs 4173`. The script uses a fresh headless Playwright context. Set `CHROMIUM_PATH` if the Playwright default browser is unavailable. It blocks nonlocal network requests and only populates synthetic browser storage. It checks fit, pair intersections, warm reload, filter round trips, drag cancellation, persistent manual pins, interrupted and completed Auto place, pin-dot release and malformed-layout protection.
+Build the app, run `npx vite preview --host 127.0.0.1`, and pass its port to `node benchmarks/spatial/scenarios.mjs 4173`. The script uses a fresh headless Playwright context. Set `CHROMIUM_PATH` if the Playwright default browser is unavailable. It blocks nonlocal network requests and only populates synthetic browser storage.
+
+The script checks fit, pair intersections, warm reloads, drag cancellation, keyboard pinning, pin-dot release, interrupted spacing changes and malformed-layout protection. With two regular pins and one task pin, it hides tasks, previews the hidden pin in search, edits a visible note to link to it, runs Auto place and reloads. The test compares card coordinates independently of camera movement. Filtering must leave those coordinates unchanged, and Auto place may only change visible pins.
+
+In a separate nine-card reproduction on `f3579f7`, a note linked to a task pin. Hiding and restoring tasks three times moved all eight other cards by up to 61.89 plane units. After the fix the maximum displacement was zero. Restoring the task after editing the linked note also produced zero displacement, down from 36.33 units.

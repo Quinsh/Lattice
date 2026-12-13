@@ -31,8 +31,8 @@ import {
 
 type MapProps = {
   clusters: TopicCluster[];
-  notes: AtomicNote[];
-  allNotes: AtomicNote[];
+  notes: AtomicNote[]; // Visible cards, in DOM order
+  allNotes: AtomicNote[]; // The active Space, including filtered-out cards
   layoutReadOnly: boolean;
   onAutoPlaceCancelled: () => void;
   emptySpace: boolean;
@@ -195,10 +195,12 @@ function CameraLayer(p: {
           backgroundPosition: `${size.w / 2 + offset.x}px ${size.h / 2 + offset.y}px`,
         }} />
       )}
-      <div className="space-content" style={{
-        transform: `translate(${offset.x}px, ${offset.y}px) scale(${camera.zoom})`,
-      }}>
-        {p.children}
+      <div className="space-viewport">
+        <div className="space-content" style={{
+          transform: `translate(${offset.x}px, ${offset.y}px) scale(${camera.zoom})`,
+        }}>
+          {p.children}
+        </div>
       </div>
     </>
   );
@@ -215,7 +217,7 @@ export default function SpaceMap(p: MapProps) {
   const [activeKingEdges, setActiveKingEdges] = useState<SemanticEdge[]>([]);
   const cardList = useRef<HTMLDivElement>(null);
   const previewCard = useRef<HTMLButtonElement>(null);
-  // Include a filtered match only in rendering, never in physics or fitting.
+  // A search preview adds one temporary DOM card without changing the fit or solver.
   const displayed = useMemo(() => {
     const note = p.preview;
     return note && !p.notes.some((n) => n.id === note.id) ? [...p.notes, note] : p.notes;
@@ -237,10 +239,12 @@ export default function SpaceMap(p: MapProps) {
     Map<string, { text: string; pinned: boolean; x: number; y: number }>
   >(new Map());
   const prevEdgeKeyRef = useRef<string>("");
+  const previousGraph = useRef<Pick<MapProps, "allNotes" | "edges" | "pinCandidates" | "layoutReadOnly"> | null>(null);
   const beforeAutoPlace = useRef<Map<string, PlanePos> | null>(null);
   const hasMountedRef = useRef<boolean>(false);
   const simFrameRef = useRef<number>(0);
   const pendingMotion = useRef<Set<string> | "all" | null>(null);
+  const resumeMotion = useRef<(() => void) | null>(null);
   const settleFadeTimerRef = useRef<number>(0);
   const handledAutoPlaceSeqRef = useRef<number>(0);
   const kingSimActiveRef = useRef<boolean>(false);
@@ -340,6 +344,7 @@ export default function SpaceMap(p: MapProps) {
     setSettlingIds(new Set());
     if (beforeAutoPlace.current) restorePositions(beforeAutoPlace.current);
     beforeAutoPlace.current = null;
+    resumeMotion.current?.();
     p.onAutoPlaceCancelled();
   }
 
@@ -349,7 +354,11 @@ export default function SpaceMap(p: MapProps) {
     dragRef.current = null;
     cancelAnimationFrame(drag.simFrame);
     setDraggingId("");
-    if (drag.snapshot) restorePositions(drag.snapshot);
+    if (drag.snapshot) {
+      suppressClickIdRef.current = drag.id;
+      restorePositions(drag.snapshot);
+      resumeMotion.current?.();
+    }
   }
 
   function commitPositions(nodes: PhysicsCardNode[], settled: boolean) {
@@ -367,12 +376,31 @@ export default function SpaceMap(p: MapProps) {
       if (settled && !n.pinned) autoOnly[n.id] = pos;
     }
     setPositions(next);
-    // A filter may temporarily hide the winning pin. Do not replace a
-    // complete cached layout with that partial arrangement.
     if (settled) {
       pendingMotion.current = null;
-      if (p.notes.length === p.allNotes.length) p.onPositionsSettled?.(autoOnly);
+      resumeMotion.current = null;
+      p.onPositionsSettled?.(autoOnly);
     }
+  }
+
+  // Drags and Auto place temporarily take ownership of the frame loop.
+  // Cancelling restores the previous simulation as well as card positions.
+  function animateFloating(sim: SpaceSimulation) {
+    let lastFrameTime = performance.now();
+    const animate = (now: number) => {
+      const dtScale = Math.min(2, Math.max(.25, (now - lastFrameTime) / 16.667));
+      lastFrameTime = now;
+      sim.step(dtScale);
+      commitPositions(sim.nodes, sim.settled);
+      if (sim.settled) {
+        settleFadeTimerRef.current = window.setTimeout(() => setSettlingIds(new Set()), 1400);
+      } else simFrameRef.current = requestAnimationFrame(animate);
+    };
+    resumeMotion.current = () => {
+      lastFrameTime = performance.now();
+      simFrameRef.current = requestAnimationFrame(animate);
+    };
+    resumeMotion.current();
   }
 
   useEffect(() => {
@@ -381,16 +409,29 @@ export default function SpaceMap(p: MapProps) {
       const drag = dragRef.current;
       if (!drag?.moved) return;
       event.preventDefault();
-      suppressClickIdRef.current = drag.id;
       cancelDrag();
     }
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, []);
 
-  // One measured layout per graph. Cached coordinates and pins are inputs,
-  // not a second approximate simulation to run again on every reload.
+  // Filtering affects drawing and fit only. Keep every active card in the
+  // simulation, including hidden pins and the space occupied by hidden cards.
   useLayoutEffect(() => {
+    const dims = measureCards(p.notes, cardList.current);
+    const prevGraph = previousGraph.current;
+    if (prevGraph?.allNotes === p.allNotes && p.allNotes.length && prevGraph.edges === edges &&
+        prevGraph.pinCandidates === p.pinCandidates && prevGraph.layoutReadOnly === p.layoutReadOnly &&
+        p.notes.every(n => {
+          const next = dims.get(n.id)!;
+          const old = measuredDimsRef.current.get(n.id);
+          return old?.width === next.width && old.height === next.height;
+        })) {
+      if (dragRef.current && !p.notes.some(n => n.id === dragRef.current?.id)) cancelDrag();
+      return;
+    }
+    previousGraph.current = { allNotes: p.allNotes, edges, pinCandidates: p.pinCandidates, layoutReadOnly: p.layoutReadOnly };
+    resumeMotion.current = null;
     cancelAutoPlace();
     cancelDrag();
     cancelAnimationFrame(simFrameRef.current);
@@ -405,18 +446,17 @@ export default function SpaceMap(p: MapProps) {
         liveVelocitiesRef.current.delete(id);
       }
     }
-    if (!p.notes.length) {
-      // Preserve coordinates hidden by filters. A first capture in a truly
-      // empty Space should appear at the user's current framing.
-      if (!p.allNotes.length && p.emptySpace) hasMountedRef.current = true;
+    if (!p.allNotes.length) {
+      // First capture in an empty Space should use the current framing.
+      if (p.emptySpace) hasMountedRef.current = true;
+      pendingMotion.current = null;
+      measuredDimsRef.current.clear();
       prevNoteSnapshotRef.current.clear();
       prevEdgeKeyRef.current = "";
       setPositions({});
       return;
     }
 
-    const dims = measureCards(p.notes, cardList.current);
-    measuredDimsRef.current = dims;
     const initial = !hasMountedRef.current;
     hasMountedRef.current = true;
     const previous = prevNoteSnapshotRef.current;
@@ -426,19 +466,25 @@ export default function SpaceMap(p: MapProps) {
     const changed = new Set<string>(pending instanceof Set ? pending : []);
     const snapshot = new Map<string, {text: string; pinned: boolean; x: number; y: number}>();
     let pinsChanged = pending === "all";
-    let visibilityChanged = p.notes.length !== previous.size;
+    let membershipChanged = p.allNotes.length !== previous.size;
     const physicsNodes: PhysicsCardNode[] = [];
     const placed: PhysicsCardNode[] = [];
     const incoming: PhysicsCardNode[] = [];
-    for (const n of p.notes) {
+    for (const n of p.allNotes) {
       const prev = previous.get(n.id);
       const live = livePositionsRef.current.get(n.id);
       const pinned = Boolean(n.pinned);
       const pos = pinned ? n.position : live ?? n.position;
       const x = pos?.x ?? 0, y = pos?.y ?? 0;
       const text = n.previewText ?? n.text;
+      if (!dims.has(n.id)) {
+        // Reuse the last actual size. Only cards created or edited while
+        // hidden need an estimate, corrected when they reappear.
+        const known = prev?.text === text && measuredDimsRef.current.get(n.id);
+        dims.set(n.id, known || estimateCardDimensions(text));
+      }
       const justReleased = prev?.pinned && !pinned;
-      if (!prev) visibilityChanged = true;
+      if (!prev) membershipChanged = true;
       const needsLayout = initial ? n.layoutChanged || !pos
         : !prev ? !pos || pinned
         : prev.text !== text || prev.pinned !== pinned ||
@@ -462,12 +508,13 @@ export default function SpaceMap(p: MapProps) {
     for (const [id, n] of previous) {
       if (n.pinned && !snapshot.has(id)) pinsChanged = true;
     }
+    measuredDimsRef.current = dims;
     prevNoteSnapshotRef.current = snapshot;
 
     const edgeKey = edges.map(e => e.source + ":" + e.target + ":" + e.similarity).join("|");
     const linksChanged = edgeKey !== prevEdgeKeyRef.current;
     prevEdgeKeyRef.current = edgeKey;
-    if (!pinsChanged && !changed.size && (initial || visibilityChanged || !linksChanged)) {
+    if (!pinsChanged && !changed.size && (initial || membershipChanged || !linksChanged)) {
       // Changing filters or reopening a settled Space should preserve spatial
       // memory. Only repair actual collisions, e.g. after a font change.
       commitPositions(resolvePairwiseCollisions(physicsNodes, undefined, 1), true);
@@ -521,17 +568,7 @@ export default function SpaceMap(p: MapProps) {
     pendingMotion.current = activeIds ?? "all";
     setSettlingIds(new Set(activeIds ?? changed));
     commitPositions(sim.nodes, false);
-    let lastFrameTime = performance.now();
-    const animate = (now: number) => {
-      const dtScale = Math.min(2, Math.max(.25, (now - lastFrameTime) / 16.667));
-      lastFrameTime = now;
-      sim.step(dtScale);
-      commitPositions(sim.nodes, sim.settled);
-      if (sim.settled) {
-        settleFadeTimerRef.current = window.setTimeout(() => setSettlingIds(new Set()), 1400);
-      } else simFrameRef.current = requestAnimationFrame(animate);
-    };
-    simFrameRef.current = requestAnimationFrame(animate);
+    animateFloating(sim);
   }, [p.notes, p.allNotes, edges, p.pinCandidates, p.emptySpace, p.layoutReadOnly]);
 
   useLayoutEffect(() => {
@@ -551,7 +588,6 @@ export default function SpaceMap(p: MapProps) {
     }
     cancelAnimationFrame(simFrameRef.current);
     clearTimeout(settleFadeTimerRef.current);
-    pendingMotion.current = null;
     beforeAutoPlace.current ??= new Map(livePositionsRef.current);
     const physicsNodes = liveNodes();
     const instant = reducedMotion();
@@ -570,20 +606,25 @@ export default function SpaceMap(p: MapProps) {
     const finalizeKingPlace = (nodes: PhysicsCardNode[]) => {
       kingSimActiveRef.current = false;
       beforeAutoPlace.current = null;
+      pendingMotion.current = null;
+      resumeMotion.current = null;
       const nextPos: Record<string, PlanePos> = {};
       const kingUpdates: Array<{ id: string; date: string; x: number; y: number }> = [];
       const autoPositions: Record<string, PlanePos> = {};
       const nextSnap = new Map(prevNoteSnapshotRef.current);
 
       for (const [index, node] of nodes.entries()) {
-        const rx = Math.round(node.x * 100) / 100;
-        const ry = Math.round(node.y * 100) / 100;
+        // Hidden pins participate as fixed obstacles. Only visible pins
+        // belong to this explicit Auto place request.
+        const fixed = node.pinned && !kingIdSet.has(node.id);
+        const rx = fixed ? node.x : Math.round(node.x * 100) / 100;
+        const ry = fixed ? node.y : Math.round(node.y * 100) / 100;
         const pos = { x: rx, y: ry };
         nextPos[node.id] = pos;
         livePositionsRef.current.set(node.id, pos);
         liveVelocitiesRef.current.set(node.id, { vx: 0, vy: 0 });
 
-        const note = p.notes[index];
+        const note = p.allNotes[index];
         if (note) {
           nextSnap.set(node.id, {
             text: note.previewText ?? note.text,
@@ -647,10 +688,9 @@ export default function SpaceMap(p: MapProps) {
     prevNodeDistanceRef.current = nextDist;
 
     if (
-      !p.notes.length ||
       dragRef.current ||
       kingSimActiveRef.current ||
-      !p.notes.some((n) => !n.pinned)
+      !p.allNotes.some((n) => !n.pinned)
     ) {
       return;
     }
@@ -671,27 +711,8 @@ export default function SpaceMap(p: MapProps) {
       return;
     }
 
-    let lastFrameTime = performance.now();
     pendingMotion.current = "all";
-    const animateRebalance = (now: number) => {
-      if (kingSimActiveRef.current || dragRef.current?.moved) return;
-      const dtScale = Math.min(2.0, Math.max(0.25, (now - lastFrameTime) / 16.667));
-      lastFrameTime = now;
-      sim.step(dtScale);
-      if (sim.settled) {
-        commitPositions(sim.nodes, true);
-        return;
-      }
-      commitPositions(sim.nodes, false);
-      simFrameRef.current = requestAnimationFrame(animateRebalance);
-    };
-    simFrameRef.current = requestAnimationFrame(animateRebalance);
-
-    return () => {
-      if (!kingSimActiveRef.current) {
-        cancelAnimationFrame(simFrameRef.current);
-      }
-    };
+    animateFloating(sim);
   }, [p.nodeDistance]);
 
   const inspecting = p.preview?.id || hover || p.selected || draggingId;
@@ -706,7 +727,7 @@ export default function SpaceMap(p: MapProps) {
   })), [displayed, positions, size]);
 
   function liveNodes(draggedId?: string, nextX = 0, nextY = 0): PhysicsCardNode[] {
-    return p.notes.map((n) => {
+    return p.allNotes.map((n) => {
       const dims =
         measuredDimsRef.current.get(n.id) ??
         estimateCardDimensions(n.previewText ?? n.text);
@@ -845,6 +866,7 @@ export default function SpaceMap(p: MapProps) {
             const center = byId.get(n.id);
             const cluster = n.clusterId ? clusters.get(n.clusterId) : undefined;
             const isDragging = draggingId === n.id;
+            const canPin = !p.layoutReadOnly && i < p.notes.length;
             return (
               <button
                 key={n.id}
@@ -862,11 +884,21 @@ export default function SpaceMap(p: MapProps) {
                   (n.pinned ? " pinned" : "") +
                   (isDragging ? " dragging" : "")
                 }
+                aria-keyshortcuts={canPin ? "P" : undefined}
+                onKeyDown={e => {
+                  if (!canPin || e.currentTarget !== document.activeElement || e.defaultPrevented ||
+                      e.key.toLowerCase() !== "p" || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
+                      e.repeat || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 ||
+                      dragRef.current || pan.current) return;
+                  e.preventDefault();
+                  const live = livePositionsRef.current.get(n.id) ?? center?.pos;
+                  if (n.pinned) p.onUnpinNote?.(n.id);
+                  else if (live) p.onPinNote?.(n.id, n.date, live.x, live.y);
+                }}
                 onPointerDown={(e) => {
                   e.stopPropagation();
                   suppressClickIdRef.current = "";
-                  if (p.layoutReadOnly || e.button !== 0 || !e.isPrimary ||
-                      i >= p.notes.length || dragRef.current) return;
+                  if (!canPin || e.button !== 0 || !e.isPrimary || dragRef.current) return;
                   const cur = center?.pos ?? { x: 0, y: 0 };
                   dragRef.current = {
                     id: n.id,
@@ -957,10 +989,12 @@ export default function SpaceMap(p: MapProps) {
                 }}
                 onPointerCancel={e => cancelDrag(e.pointerId)}
                 onLostPointerCapture={e => cancelDrag(e.pointerId)}
-                onClick={() => {
+                onClick={e => {
                   if (suppressClickIdRef.current === n.id) {
                     suppressClickIdRef.current = "";
-                    return;
+                    // Letting a pin float can remove the dot before click
+                    // fires. Never swallow a subsequent keyboard activation.
+                    if (e.detail !== 0) return;
                   }
                   p.pick(n);
                 }}
@@ -976,9 +1010,9 @@ export default function SpaceMap(p: MapProps) {
                 }}
                 onBlur={() => setHover("")}
                 title={
-                  n.pinned && !p.layoutReadOnly
-                    ? `${previews[i]}\n\nPinned position (click corner dot or Alt+click to let float)`
-                    : previews[i]
+                  !canPin ? previews[i] : n.pinned
+                    ? `${previews[i]}\n\nPinned · Press P, click the dot or Alt-click to let float`
+                    : `${previews[i]}\n\nDrag or press P to pin`
                 }
                 style={
                   {
@@ -994,7 +1028,7 @@ export default function SpaceMap(p: MapProps) {
                   {n.pinned && (
                     <span
                       className="pin-dot"
-                      title={p.layoutReadOnly ? "Pinned" : "Pinned position — click to let float"}
+                      title={canPin ? "Pinned position — click to let float" : "Pinned"}
                       aria-label="Pinned position"
                     />
                   )}
