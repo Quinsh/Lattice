@@ -91,6 +91,7 @@ export default function Paper({
   const completion = useLinkCompletion(field, notes, layout, noteId, links);
   const mode = useRef<HTMLButtonElement>(null);
   const selection = useRef<Selection | null>(null);
+  const previewChecks = useRef<{ at: number; insert: string }[]>([]);
   const preview = useRef<HTMLElement>(null);
   const previewScroll = useRef(reading.scroll);
   const matchFrom = useRef(0);
@@ -117,18 +118,30 @@ export default function Paper({
     return () => dialog.close();
   }, []);
 
-  // Let the browser own text input and native undo grouping. Reassigning the
-  // textarea's default value on each keystroke splits typed words into letters.
-  // Only initial content and programmatic task changes update the control.
+  // Setting .value erases the native undo stack. A hidden textarea cannot
+  // accept editing commands, so replay Preview checkmarks on return to source.
+  // Each click already updated the draft and any automatic save in toggle().
   useLayoutEffect(() => {
+    const changes = previewChecks.current;
+    if (changes.length && !write) return;
     const el = field.current!;
     const text = editorText(draft);
-    if (el.value === text) return;
+    if (!changes.length && el.value === text) return;
     const { selectionStart, selectionEnd, selectionDirection, scrollTop } = el;
-    el.value = text;
+    if (changes.length) {
+      el.focus({ preventScroll: true });
+      for (const { at, insert } of changes) {
+        if (!applyEdit(el, {
+          from: at, to: at + 1, insert, selection: [selectionStart, selectionEnd],
+        })) break;
+      }
+      changes.length = 0;
+    }
+    // Initial content or a host that declined the edit must show exact text.
+    if (el.value !== text) el.value = text;
     el.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
     el.scrollTop = scrollTop;
-  }, [draft]);
+  }, [draft, write]);
 
   useLayoutEffect(() => {
     if (!write) {
@@ -292,6 +305,10 @@ export default function Paper({
     }
     const next = toggleTask(draft, at);
     if (next === draft) return;
+    if (!write) {
+      const index = draft.indexOf("[", at) + 1;
+      previewChecks.current.push({ at: editorText(draft.slice(0, index)).length, insert: next[index] });
+    }
     edit(next);
     if (write) field.current?.focus({ preventScroll: true });
     // Only a clean, saved preview can commit immediately. Never submit an
@@ -435,6 +452,7 @@ export default function Paper({
             delete e.currentTarget.dataset.composing;
           }}
           onChange={e => {
+            if (previewChecks.current.length) return; // Already captured at click time.
             edit(authoredText(markdown, e.currentTarget.value));
             if (!composing.current && !(e.nativeEvent as InputEvent).isComposing) {
               completion.update(e.currentTarget);
