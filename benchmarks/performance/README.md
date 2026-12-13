@@ -1,4 +1,4 @@
-# Production browser benchmark
+# Performance measurements
 
 This exercise runs locally on synthetic data. It starts a temporary loopback server, launches a new headless Chromium process and isolated profile per trial, and seeds only that profile. It refuses a run that cannot commit the expected number of MiniLM entries to IndexedDB. No personal Markdown files or desktop app state are used.
 
@@ -6,13 +6,12 @@ This exercise runs locally on synthetic data. It starts a temporary loopback ser
 
 Build each revision with identical MiniLM assets in `public/models/Xenova/all-MiniLM-L6-v2`. The original revision also needs the ONNX runtime in `public/ort`. Keep the outputs in separate directories, then run the same benchmark file against both outputs. Use a quiet machine on the same power setting and do not run the builds or benchmarks concurrently.
 
-Install Playwright in a disposable directory if it is not already available. The app's production dependencies are unaffected.
+Playwright is a development dependency in the improved checkout. Install the matching browser shell or point CHROMIUM_PATH to an existing one.
 
 ```sh
-bench_tools=$(mktemp -d)
-npm install --prefix "$bench_tools" playwright@1.65.0
-"$bench_tools/node_modules/.bin/playwright" install chromium --only-shell
-export PLAYWRIGHT_PATH="$bench_tools/node_modules/playwright"
+npm ci
+./node_modules/.bin/playwright install chromium --only-shell
+node scripts/download-model.mjs
 npm run build
 node benchmarks/performance/run.mjs dist 5 10,100,250 > /tmp/lattice-perf.json
 ```
@@ -28,7 +27,54 @@ node benchmarks/performance/run.mjs dist 5 10,100,250 > /tmp/lattice-perf.json
 - Idle renderer task time is sampled over 600 ms with the starfield enabled, then normalized to one second. Warm JavaScript heap is a single renderer snapshot without forced garbage collection. These are noisy diagnostics and do not measure whole-process CPU, native memory, worker heap or energy.
 - All trials use a 1240×800 viewport with motion enabled. The same ten English, Korean and Traditional Chinese templates repeat with distinct numeric suffixes. These intentionally dense topics stress repeated relationships. They do not represent a natural distribution of user notes.
 
-The original `baseline.json` was produced using the production build of `e02461b`. Other local work was in progress during development, so small differences may reflect machine load. The benchmark is an interactive workflow check, not a pass/fail performance gate.
+## Production browser comparison
+
+[Baseline](baseline.json) at e02461b and [candidate](candidate.json) at 74c0677. Five sequential trials per size and build. Apple M5 Pro, Darwin 25.6.0, Node 25.9.0, Chromium 153.0.8010.12, quantized MiniLM. Times are medians in milliseconds. Small changes can reflect background load. Startup here measures elements in the DOM. The native and large-Space trials below use a later frame marker.
+
+| Metric | 10 notes | 100 notes | 250 notes |
+| --- | ---: | ---: | ---: |
+| Fresh capture enabled | 39.3 → 53.1 | 51.4 → 56.9 | 57.6 → 60.7 |
+| Fresh cards | 590.1 → 496.2 | 2295.6 → 1257.4 | 5541.8 → 2525.8 |
+| Warm cards | 298.7 → 23.4 | 414.4 → 41.0 | 856.4 → 61.8 |
+| Open to focus | 3.4 → 5.0 | 3.5 → 5.1 | 7.4 → 8.2 |
+| Save to close | 2.8 → 11.6 | 8.0 → 12.1 | 18.0 → 25.7 |
+| Save to card | 16.9 → 10.7 | 122.3 → 10.2 | 515.5 → 22.1 |
+| Search options | 275.7 → 150.4 | 272.8 → 150.2 | 281.9 → 151.7 |
+| Pan p95 frame gap | 16.7 → 16.7 | 16.8 → 16.7 | 16.8 → 16.8 |
+| Pan renderer work | 63.4 → 81.5 | 81.1 → 102.0 | 124.8 → 132.7 |
+| Idle renderer work, ms/s | 24.0 → 14.5 | 22.9 → 13.4 | 22.5 → 13.2 |
+
+The editor can remain over an already mounted card while the save completes. The newer editor waits for storage confirmation before it closes. Capture enablement, focus, editor closure and pan CPU cost all moved in the wrong direction in these runs. Navigation to first options excludes the intentional camera pause. A separate [empty notebook run](first-capture.json) on Vite preview measured Shift+Return to a frame with a nonzero-width first card at 1,291.6 → 21.7 ms. Both runs confirmed MiniLM. Absolute first-capture times depend on the server and asset cache.
+
+## Large Spaces
+
+[Paired geometry and timing](large-space.json) with repeated topics, local fallback and Reduce Motion. The comparison starts at ecc6456, an intermediate revision with the reliable save path already in place. The second build is 74c0677. Three trials per size and build with a separate single-run check disabling workers. All 21 trials matched their size's initial and post-save geometry digests. Visible time runs through two frame callbacks after the busy state clears and the expected number of cards mount. The separate cache measurement waits for an IndexedDB transaction with the new layout signature. A zero long-task value means no qualifying entry was observed by Chromium.
+
+| Notes | Startup to map | Longest startup task | Save to card set | Longest save task | Save to cache commit |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 500 | 331 → 340 | 178 → 0 | 83 → 36 | 0 → 0 | 139 → 181 |
+| 1,000 | 735 → 639 | 369 → 61 | 156 → 60 | 98 → 0 | 175 → 256 |
+| 5,000 | 8598 → 5424 | 2307 → 278 | 1035 → 223 | 783 → 130 | 1142 → 1052 |
+
+The 5,000-note single-run control without workers still took 5,426 ms to the map and had a 279 ms longest startup task. This comparison includes changes to graph scoring, scheduling, rendering and layout. It does not isolate the worker as the cause. The DOM retains all cards for keyboard access. Large Space startup and cache serialization remain expensive.
+
+```sh
+node benchmarks/performance/first-capture.mjs dist 5
+node benchmarks/performance/large-space.mjs dist 3 500,1000,5000
+node benchmarks/performance/large-space.mjs dist 1 500,1000,5000 --no-worker
+node benchmarks/performance/pan.mjs dist 3 1000 --compare
+```
+
+## Focused comparisons
+
+These isolates used production Chromium builds except the pure scoring and placement probes. The JSON files retain the raw repetitions. See the corresponding timing definitions inside each runner.
+
+- [Pan](pan.json) at 1,000 notes compares the same 74c0677 app with its normal viewport versus overriding just its box to use display contents. Over 45 moves, median renderer task time was 310.4 versus 1,524.3 ms, p95 gaps 16.7 versus 33.4 ms. The boxless control is a CSS experiment.
+- [Drag](drag.json) from f281674 to 50f1f93 at 5,000 notes measured a 30-step held-card gesture at 6,230.5 → 658.4 ms, with frame gaps at p95 of 83.4 → 16.8 ms. There was no comparable gain at 1,000 where live gravity remains. At 1,500 or more, only the held card moves during the drag. See [settlement motion](motion.json) and the [spatial report](../spatial/README.md) for final positions and temporary intersections.
+- [Idle](idle.json) from f4794b5 to d154612 reduced 22.6 decorative paints per second behind the editor to zero, with renderer work at 23.5 → 1.9 ms/s. On the active map it was 28.1 → 29.8 ms/s. No power or battery measurement.
+- [Exact result navigation](search.json), a controlled change to 4a0458b. With 5,000 hits, Up from the first to the last took 147.8 → 21.0 ms and Back from the reader 169.3 → 62.3 ms. At 1,000 matches the next key took 20.2 → 29.8 ms. The visible selection and wheel tests include frame scheduling.
+- [Writing](writing.json), isolated link probe reuse in b9ae40f. On a 114,892-character list, the next link query key took 61.0 → 18.0 ms. Opening the picker still took 64.2 → 63.8 ms. [Command tests](commands.json) around 1232ffe measured 5,000-note keyboard capture at 43.8 → 34.9 ms and reader opening at 57.5 → 47.9 ms.
+- [MiniLM](graph-minilm.json) and [fallback](graph-fallback.json) scoring compare ecc6456 with 090b13a using the same vectors in each pair. At 5,000 notes, graph creation took 8,455.3 → 2,797.7 and 5,606.6 → 1,341.8 ms respectively. Vector generation is excluded. The [pin](pins.json) and [Auto place](placement.json) probes isolate exact assignment and cancellation on Node. See [the experiment log](../../docs/overnight/EXPERIMENTS.md) for methodology and tradeoffs.
 
 ## Native startup on macOS
 
