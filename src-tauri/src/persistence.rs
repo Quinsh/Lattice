@@ -9,6 +9,8 @@ use std::{
 
 pub type Files = BTreeMap<String, String>;
 const LAYOUT: &str = "lattice-layout.json";
+const ERASE_PREFIX: &str = "Lattice notes ";
+const ERASE_SUFFIX_LEN: usize = 6;
 
 // Lock the directory itself so replacing a file does not invalidate the lock.
 // All Lattice writers, including separate processes, cooperate on macOS.
@@ -63,6 +65,51 @@ pub fn read_regular(path: &Path) -> Result<Option<String>, String> {
     }
 }
 
+// A process can stop between the first move and Trash. Match the existing
+// tempfile naming convention and inspect just one level of filenames. Never
+// merge a staged copy with a newer file that happens to have the same name.
+fn recovery_warning(entry: &fs::DirEntry, name: &str, layout_only: bool) -> Option<String> {
+    let suffix = name.strip_prefix(ERASE_PREFIX)?;
+    if suffix.len() != ERASE_SUFFIX_LEN
+        || !suffix.bytes().all(|c| c.is_ascii_alphanumeric())
+        || !entry.file_type().ok()?.is_dir()
+    {
+        return None;
+    }
+    let staged = entry.path();
+    let has_data = fs::read_dir(&staged).map_or(true, |mut entries| {
+        entries.any(|item| {
+            item.map_or(true, |file| {
+                let name = file.file_name();
+                name == LAYOUT
+                    || (!layout_only
+                        && name
+                            .to_string_lossy()
+                            .strip_suffix(".md")
+                            .is_some_and(valid_file_stem))
+            })
+        })
+    });
+    has_data.then(|| {
+        format!(
+            "An erase may have been interrupted. Check {} for files to recover.",
+            staged.display()
+        )
+    })
+}
+
+// A normal load or update of an existing layout needs no directory scan.
+fn check_missing_layout(folder: &Path) -> Result<(), String> {
+    for entry in fs::read_dir(folder).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if let Some(warning) = recovery_warning(&entry, &entry.file_name().to_string_lossy(), true)
+        {
+            return Err(warning);
+        }
+    }
+    Ok(())
+}
+
 fn read_note_files(folder: &Path) -> Result<(Files, Vec<String>), String> {
     let mut files = Files::new();
     let mut warnings = Vec::new();
@@ -78,6 +125,8 @@ fn read_note_files(folder: &Path) -> Result<(Files, Vec<String>), String> {
                 Ok(None) => warnings.push(format!("Skipped {name}. The file disappeared.")),
                 Err(err) => warnings.push(format!("Skipped {name}. {err}")),
             }
+        } else if let Some(warning) = recovery_warning(&entry, &name, false) {
+            warnings.insert(0, warning);
         }
     }
     Ok((files, warnings))
@@ -90,7 +139,28 @@ pub fn read_space(folder: &Path) -> Result<(Files, Vec<String>), String> {
 
 pub fn read_layout(folder: &Path) -> Result<Option<String>, String> {
     let _lock = lock_folder(folder, false)?;
-    read_regular(&folder.join(LAYOUT))
+    let raw = read_regular(&folder.join(LAYOUT))?;
+    if raw.is_none() {
+        check_missing_layout(folder)?;
+    }
+    Ok(raw)
+}
+
+// NamedTempFile defaults to 0600. Keep new notes private, but don't silently
+// remove an owner's existing sharing permissions when replacing a document.
+#[cfg(unix)]
+fn preserve_access(original: &fs::Metadata, replacement: &fs::File) -> Result<(), String> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let new = replacement.metadata().map_err(|e| e.to_string())?;
+    if original.uid() == new.uid() && original.gid() == new.gid() {
+        let mode = original.mode() & 0o777;
+        if mode != new.mode() & 0o777 {
+            replacement
+                .set_permissions(fs::Permissions::from_mode(mode))
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
 }
 
 fn write_authored(
@@ -115,19 +185,33 @@ fn write_authored(
         }
     }
     if expected.is_some() {
+        let original = target.symlink_metadata().map_err(|e| match e.kind() {
+            ErrorKind::NotFound => conflict(),
+            _ => e.to_string(),
+        })?;
+        if !original.is_file() {
+            return Err(conflict());
+        }
+        if original.permissions().readonly() {
+            return Err(format!("{name} is read-only."));
+        }
+        // Replacement needs only directory access. Check effective file access
+        // too, without truncating the file. A group write bit alone can make
+        // readonly() false even when this user is denied a write.
+        let _writable = fs::OpenOptions::new()
+            .write(true)
+            .open(&target)
+            .map_err(|e| format!("Cannot write {name}. {e}"))?;
         if read_regular(&target)?.as_deref() != expected {
             return Err(conflict());
         }
-        if target
-            .metadata()
-            .map_err(|e| e.to_string())?
-            .permissions()
-            .readonly()
-        {
-            return Err(format!("{name} is read-only."));
-        }
+        #[cfg(unix)]
+        preserve_access(&original, tmp.as_file())?;
         tmp.persist(target).map_err(|e| e.to_string())?;
     } else {
+        if name == LAYOUT {
+            check_missing_layout(folder)?;
+        }
         tmp.persist_noclobber(target).map_err(|err| {
             if err.error.kind() == ErrorKind::AlreadyExists {
                 conflict()
@@ -197,7 +281,8 @@ pub fn erase_notes(
         names.push(LAYOUT.into());
     }
     let staged = tempfile::Builder::new()
-        .prefix("Lattice notes ")
+        .prefix(ERASE_PREFIX)
+        .rand_bytes(ERASE_SUFFIX_LEN)
         .tempdir_in(folder)
         .map_err(|e| e.to_string())?
         .keep();
@@ -343,6 +428,10 @@ mod tests {
         fs::write(&read_only, "safe").unwrap();
         fs::set_permissions(&read_only, fs::Permissions::from_mode(0o400)).unwrap();
         assert!(write_note(dir, "2026-12-11@a", "unsafe", Some("safe"), None).is_err());
+        fs::set_permissions(&read_only, fs::Permissions::from_mode(0o460)).unwrap();
+        if fs::OpenOptions::new().write(true).open(&read_only).is_err() {
+            assert!(write_note(dir, "2026-12-11@a", "unsafe", Some("safe"), None).is_err());
+        }
         assert_eq!(fs::read_to_string(read_only).unwrap(), "safe");
     }
 
@@ -365,6 +454,72 @@ mod tests {
         assert!(!dir.join(LAYOUT).exists());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn same_owner_writes_preserve_access_modes_on_notes_and_layouts() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        for (name, mode) in [(FILE, 0o640), (LAYOUT, 0o644)] {
+            fs::write(dir.join(name), "old").unwrap();
+            fs::set_permissions(dir.join(name), fs::Permissions::from_mode(mode)).unwrap();
+        }
+        write_note(dir, NOTE, "new", Some("old"), None).unwrap();
+        write_layout(dir, "new", Some("old")).unwrap();
+        for (name, mode) in [(FILE, 0o640), (LAYOUT, 0o644)] {
+            let path = dir.join(name);
+            assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+            assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, mode);
+        }
+        let new_note = "2026-12-11@abc1";
+        write_note(dir, new_note, "new", None, None).unwrap();
+        let path = dir.join(format!("{new_note}.md"));
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
+    }
+
+    #[test]
+    fn interrupted_erase_reports_recovery_location_and_blocks_another_erase() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let staged = dir.join("Lattice notes h1k2z3");
+        fs::create_dir(&staged).unwrap();
+        fs::write(staged.join(FILE), "first").unwrap();
+        fs::write(dir.join("2026-12-10.md"), "- Second").unwrap();
+        let (files, warnings) = read_space(dir).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files["2026-12-10"], "- Second");
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains(&staged.display().to_string()));
+        assert!(erase_notes(dir, &files, None, |_| panic!()).is_err());
+        assert_eq!(fs::read_to_string(staged.join(FILE)).unwrap(), "first");
+        fs::rename(staged.join(FILE), dir.join(FILE)).unwrap();
+        assert!(read_space(dir).unwrap().1.is_empty());
+        fs::write(staged.join(LAYOUT), "pins").unwrap();
+        assert_eq!(read_space(dir).unwrap().1.len(), 1);
+        assert!(read_layout(dir).is_err());
+        assert!(write_layout(dir, "replacement", None).is_err());
+        assert!(!dir.join(LAYOUT).exists());
+        fs::rename(staged.join(LAYOUT), dir.join(LAYOUT)).unwrap();
+        assert_eq!(read_layout(dir).unwrap().as_deref(), Some("pins"));
+        assert!(read_space(dir).unwrap().1.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recovery_scan_skips_unrelated_directories_and_links() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let unrelated = dir.join("Lattice notes about travel");
+        fs::create_dir(&unrelated).unwrap();
+        fs::write(unrelated.join(LAYOUT), "private").unwrap();
+        std::os::unix::fs::symlink(&unrelated, dir.join("Lattice notes abc123")).unwrap();
+        let other = dir.join("Lattice notes def456");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("README.md"), "unrelated").unwrap();
+        assert!(read_space(dir).unwrap().1.is_empty());
+        assert_eq!(read_layout(dir).unwrap(), None);
+    }
+
     #[test]
     fn rollback_keeps_both_copies_when_an_external_writer_intervenes() {
         let root = tempfile::tempdir().unwrap();
@@ -382,6 +537,10 @@ mod tests {
         assert!(error.contains(&staged.display().to_string()));
         assert_eq!(fs::read_to_string(staged.join(FILE)).unwrap(), "original");
         assert_eq!(fs::read_to_string(dir.join(FILE)).unwrap(), "external");
+        let (current, warnings) = read_space(dir).unwrap();
+        assert_eq!(current[NOTE], "external");
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains(&staged.display().to_string()));
     }
 
     #[test]
