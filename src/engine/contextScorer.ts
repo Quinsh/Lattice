@@ -345,11 +345,10 @@ function scriptCues(text: string) {
   return cues;
 }
 
-function describe(note: AtomicNote) {
-  const text = noteRawText(note);
+function describe(text: string) {
   const tags = new Set<string>();
   for (const [, tag] of text.matchAll(TAG_RE)) tags.add(tag.normalize().toLowerCase());
-  return { note, text, tags, role: contactRole(text), refs: extractSpecificReferences(text), cues: scriptCues(text) };
+  return { text, tags, role: contactRole(text), refs: extractSpecificReferences(text), cues: scriptCues(text) };
 }
 
 type Description = ReturnType<typeof describe>;
@@ -383,9 +382,13 @@ function match(
   };
 }
 
-/** Parse each note and count references once per Space, never per pair. */
-export function createContextIndex(notes: readonly AtomicNote[]) {
-  const facts = notes.map(describe);
+/** Reuse only text-derived facts. Targets, counts and capture orders can
+ * change independently of the prose and always come from this snapshot. */
+export function createContextIndex(notes: readonly AtomicNote[], prior?: readonly Description[]) {
+  const facts = notes.map((note, i) => {
+    const text = noteRawText(note);
+    return prior?.[i]?.text === text ? prior[i] : describe(text);
+  });
   const links = notes.some((n) => (n.markdown ?? n.text).includes("[["))
     ? createWikilinkIndex(notes) : undefined;
   const outreachCount = facts.filter((f) => f.role === "outreach").length;
@@ -406,14 +409,14 @@ export function createContextIndex(notes: readonly AtomicNote[]) {
 
   function pair(i: number, j: number): ContextAttractionResult {
     const a = facts[i], b = facts[j];
-    if (links) {
-      const target = links.reference(a.note.id, b.note.id) ?? links.reference(b.note.id, a.note.id);
+    if (links && explicit.length) {
+      const target = links.reference(notes[i].id, notes[j].id) ?? links.reference(notes[j].id, notes[i].id);
       if (target) return match("wikilink", `Wikilink [[${target}]]`, 0.92);
     }
     const recipient = a.role === "outreach" && b.role === "contact"
-      ? recipientScore(a.note, b.note, outreachCount)
+      ? recipientScore(notes[i], notes[j], outreachCount)
       : b.role === "outreach" && a.role === "contact"
-        ? recipientScore(b.note, a.note, outreachCount) : 0;
+        ? recipientScore(notes[j], notes[i], outreachCount) : 0;
     const shared = reference(a, b);
     if (shared && recipient < 0.65) return match("shared-reference", `Shared reference: ${shared}`, 0.65);
 
@@ -448,7 +451,7 @@ export function createContextIndex(notes: readonly AtomicNote[]) {
     });
   }
   const reuseKey = JSON.stringify([outreachCount, [...tagCounts], explicit]);
-  return { allowsText, pair, reuseKey, explicit };
+  return { allowsText, pair, reuseKey, explicit, facts };
 }
 
 /** Standalone diagnostic for callers scoring just one pair. */

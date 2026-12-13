@@ -23,12 +23,63 @@ function squaredNorm(v: number[]) {
   return sum;
 }
 
+// A cold pass can need millions of full-precision dot products. Transpose
+// at most 1,024 candidate vectors (3 MiB) and accumulate across candidates.
+// Each individual sum still visits k in order.
+// Short updates and highly repeated inputs favor the scalar path below.
+function productBlock(vectors: readonly number[][], rowCount: number) {
+  const n = vectors.length;
+  if (n < 384 || rowCount <= 64 || new Set(vectors).size <= n / 2) return;
+  const width = Math.min(1024, n);
+  const columns = Array.from({ length: EMBEDDING_DIMENSION }, () => new Float64Array(width));
+  const dots = new Float64Array(width);
+  return {
+    width,
+    load(start: number, count: number) {
+      for (let k = 0; k < EMBEDDING_DIMENSION; k++) {
+        const column = columns[k];
+        for (let j = 0; j < count; j++) column[j] = vectors[start + j][k];
+      }
+    },
+    row(i: number, first: number, count: number) {
+      dots.fill(0, first, count);
+      const a = vectors[i];
+      for (let k = 0; k < EMBEDDING_DIMENSION; k++) {
+        const value = a[k];
+        if (value === 0) continue;
+        const column = columns[k];
+        for (let j = first; j < count; j++) dots[j] += value * column[j];
+      }
+      return dots;
+    },
+  };
+}
+
+// A new browser task lets input and cancellations through without the
+// delay imposed on a long chain of nested timers.
+function yieldForInput() {
+  return new Promise<void>((resolve) => {
+    if (typeof MessageChannel === "undefined") {
+      setTimeout(resolve, 0);
+      return;
+    }
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      port2.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+}
+
 function pairScorer(
   notes: readonly AtomicNote[],
   index: EmbeddingIndex,
   threshold: number,
   enableContext: boolean,
   scope?: readonly AtomicNote[],
+  prior?: GraphMemo["facts"],
 ) {
   const vectors = notes.map((note) => index.entries.get(note.id)!.vector);
   const squared = vectors.map(squaredNorm);
@@ -40,15 +91,13 @@ function pairScorer(
     const ids = new Set(notes.map(n => n.id));
     contextNotes = [...notes, ...scope.filter(n => !ids.has(n.id))];
   }
-  const context = enableContext ? createContextIndex(contextNotes) : undefined;
+  const context = enableContext ? createContextIndex(contextNotes, prior) : undefined;
 
   // Precompute both norms once per note. Keep double precision, including
   // accumulation order, so sub-decimal differences still choose the same pin.
-  function cosine(i: number, j: number): number {
-    const scale = norms[i] * norms[j];
-    if (!scale) return 0;
+  function dotProduct(i: number, j: number): number {
     const a = vectors[i], b = vectors[j];
-    if (a === b) return Math.min(1, squared[i] / scale);
+    if (a === b) return squared[i];
     let dot = 0;
     for (let k = 0; k < EMBEDDING_DIMENSION; k += 8) {
       dot += a[k] * b[k];
@@ -60,17 +109,18 @@ function pairScorer(
       dot += a[k + 6] * b[k + 6];
       dot += a[k + 7] * b[k + 7];
     }
-    return Math.max(-1, Math.min(1, dot / scale));
+    return dot;
   }
 
-  function score(i: number, j: number): Pair {
-    const raw = cosine(i, j);
+  function score(i: number, j: number, product?: number): Pair {
+    const scale = norms[i] * norms[j];
+    const raw = scale ? Math.max(-1, Math.min(1, (product ?? dotProduct(i, j)) / scale)) : 0;
     const text = raw > threshold && threshold < 1 && (!context || context.allowsText(i, j))
       ? (raw - threshold) / (1 - threshold) : 0;
     const ctx = context?.pair(i, j);
     return { raw, text, context: ctx, attraction: Math.max(text, ctx?.score ?? 0) };
   }
-  return { score, vectors, reuseKey: context?.reuseKey ?? "", explicit: context?.explicit ?? [] };
+  return { score, vectors, context };
 }
 
 function asEdge(a: string, b: string, pair: Pair): SemanticEdge {
@@ -145,6 +195,7 @@ function nominate(
 export type GraphMemo = {
   notes: readonly AtomicNote[];
   vectors: number[][];
+  facts?: ReturnType<typeof createContextIndex>["facts"];
   nominations: Nomination[][];
   threshold: number;
   reuseKey: string;
@@ -191,7 +242,10 @@ export async function scoreGraph(
   const edges: SemanticEdge[] = [];
   const pins = new Map<string, PinMatch[]>();
   if (n < 2) return { edges, pinCandidates: pins };
-  const { score, vectors, reuseKey, explicit } = pairScorer(notes, index, threshold, config.enableContextRules, scope);
+  const { score, vectors, context } = pairScorer(
+    notes, index, threshold, config.enableContextRules, scope, previous?.facts,
+  );
+  const reuseKey = context?.reuseKey ?? "";
   const eager = includePins && n <= EAGER_PIN_LIMIT;
   const cap = Math.max(0, config.maxNominationsPerNote);
   const remember = includePins && !eager;
@@ -210,34 +264,44 @@ export async function scoreGraph(
   }
 
   let slice = performance.now();
-  const stride = Math.max(1, Math.floor(4096 / n));
   const rows = reuse ? [...reuse.dirty] : notes.map((_, i) => i);
-  for (const [row, i] of rows.entries()) {
-    if (n >= 192 && row % stride === 0 && typeof window !== "undefined" &&
-        performance.now() - slice >= 7) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      signal?.throwIfAborted();
-      slice = performance.now();
-    }
-    for (let j = reuse ? 0 : i + 1; j < n; j++) {
-      if (reuse && j <= i && reuse.dirty.has(j)) continue;
-      const pair = j < i ? score(j, i) : score(i, j);
-      if (pair.attraction < MUTUAL_MIN) continue;
-      if (eager) {
-        addPin(notes[i].id, notes[j].id, pair);
-        addPin(notes[j].id, notes[i].id, pair);
+  const block = productBlock(vectors, rows.length);
+  const width = block?.width ?? n;
+  const stride = Math.max(1, Math.floor(4096 / width));
+  for (let start = 0; start < n; start += width) {
+    const count = Math.min(width, n - start);
+    block?.load(start, count);
+    for (const [row, i] of rows.entries()) {
+      const first = reuse ? 0 : Math.max(0, i + 1 - start);
+      if (first >= count) continue;
+      if (n >= 192 && row % stride === 0 && typeof window !== "undefined" &&
+          performance.now() - slice >= 7) {
+        await yieldForInput();
+        signal?.throwIfAborted();
+        slice = performance.now();
       }
-      if (!pair.context?.bypassTopK && cap > 0) {
-        nominate(nominations[i], j, pair, cap, rank);
-        if (!reuse || reuse.dirty.has(j) || reuse.changed.has(i)) {
-          nominate(nominations[j], i, pair, cap, rank);
+      const products = block?.row(i, first, count);
+      for (let offset = first; offset < count; offset++) {
+        const j = start + offset;
+        if (reuse && j <= i && reuse.dirty.has(j)) continue;
+        const pair = j < i ? score(j, i, products?.[offset]) : score(i, j, products?.[offset]);
+        if (pair.attraction < MUTUAL_MIN) continue;
+        if (eager) {
+          addPin(notes[i].id, notes[j].id, pair);
+          addPin(notes[j].id, notes[i].id, pair);
+        }
+        if (!pair.context?.bypassTopK && cap > 0) {
+          nominate(nominations[i], j, pair, cap, rank);
+          if (!reuse || reuse.dirty.has(j) || reuse.changed.has(i)) {
+            nominate(nominations[j], i, pair, cap, rank);
+          }
         }
       }
     }
   }
 
   // Author-specified edges survive nomination limits and incremental passes.
-  for (const [i, j] of explicit) {
+  for (const [i, j] of context?.explicit ?? []) {
     if (i < n && j < n) edges.push(asEdge(notes[i].id, notes[j].id, score(i, j)));
   }
 
@@ -254,6 +318,6 @@ export async function scoreGraph(
   return {
     edges,
     pinCandidates: includePins && !eager ? livePins(notes, score) : pins,
-    memo: remember ? { notes, vectors, nominations, threshold, reuseKey } : undefined,
+    memo: remember ? { notes, vectors, nominations, threshold, reuseKey, facts: context?.facts } : undefined,
   };
 }
