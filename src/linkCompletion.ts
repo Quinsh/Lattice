@@ -36,7 +36,7 @@ export function matchingTitles(
     if (!key || at < 0) continue;
     matches.push({
       id: note.id, title, date: note.date,
-      detail: note.text.startsWith(title) ? note.text.slice(title.length, title.length + 94).trim() : "",
+      detail: (note.previewText || note.text).slice(title.length, title.length + 94).trim().replace(/\s+/g, " "),
       rank: key === term ? 0 : at === 0 ? 1 : 2,
       order: layout.notes[note.id]?.captureOrder ?? 0,
     });

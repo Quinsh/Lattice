@@ -1,6 +1,6 @@
 import { needsPlainText } from "../markdownSafety.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import type { Nodes } from "mdast";
+import type { Nodes, Text } from "mdast";
 import type { AtomicNote } from "./types.ts";
 
 export type Wikilink = { target: string; alias?: string; start: number; end: number };
@@ -8,7 +8,7 @@ export type Wikilink = { target: string; alias?: string; start: number; end: num
 // Offsets refer to the original Markdown so a caller can render links without
 // rewriting the author’s source. Ignore code samples, escaped brackets, links
 // and destinations. Avoid parsing notes with no candidate brackets.
-export function parseWikilinks(markdown: string): Wikilink[] {
+export function parseWikilinks(markdown: string, parsed?: Nodes): Wikilink[] {
   if (!markdown.includes("[[") || needsPlainText(markdown)) return [];
   const links: Wikilink[] = [];
   function visit(node: Nodes) {
@@ -31,13 +31,40 @@ export function parseWikilinks(markdown: string): Wikilink[] {
     }
   }
   try {
-    visit(fromMarkdown(markdown));
+    visit(parsed ?? fromMarkdown(markdown));
   } catch {
     // A pathological nesting depth can exceed mdast's stack. Do not infer
     // links from the raw fallback or prevent the rest of the Space opening.
     return [];
   }
   return links;
+}
+
+export function linkedText<T>(node: Pick<Text, "position" | "value">, source: string, links: ReadonlyMap<number, Wikilink>,
+  render: (link: Wikilink | undefined, original: string) => T | undefined) {
+  const start = node.position?.start.offset;
+  if (start === undefined || !node.value.includes("[[")) return;
+  const raw = source.slice(start, node.position?.end.offset);
+  // The Markdown parser decodes escapes and entities. Match occurrences in
+  // order, but only make the shared resolver's exact source offsets eligible.
+  const pattern = /\[\[[^\[\]\r\n]+\]\]/g;
+  const original = Array.from(raw.matchAll(pattern));
+  const rendered = Array.from(node.value.matchAll(pattern));
+  if (original.length !== rendered.length) return;
+  const parts: (Text | T)[] = [];
+  let cursor = 0;
+  rendered.forEach((match, i) => {
+    const part = render(links.get(start + original[i].index), match[0]);
+    if (!part) return;
+    if (cursor < match.index) {
+      parts.push({ type: "text", value: node.value.slice(cursor, match.index) });
+    }
+    parts.push(part);
+    cursor = match.index + match[0].length;
+  });
+  if (!cursor) return;
+  if (cursor < node.value.length) parts.push({ type: "text", value: node.value.slice(cursor) });
+  return parts;
 }
 
 function normalize(value: string) {

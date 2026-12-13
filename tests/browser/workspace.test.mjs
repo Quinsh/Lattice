@@ -625,6 +625,14 @@ it("completes explicit local links, handles duplicate titles and keeps Escape an
   await page.getByRole("alertdialog").getByRole("button",{name:"Save note"}).click();
   await page.getByRole("checkbox",{name:"Prove recurrence"}).waitFor();
   assert.ok(Object.values(await stored()).includes("See [[2026-12-01@2|Markov chains]]"));
+  await page.getByLabel("Backlinks").getByRole("button", { name: "See Markov chains", exact: true }).waitFor();
+  await key("Escape");
+  await page.getByRole("button", { name:"See Markov chains", exact:true }).waitFor();
+  await key("Meta+f");
+  await page.getByRole("combobox").fill('"See Markov chains"');
+  await page.getByRole("option").getByText("See Markov chains", {exact:true}).waitFor();
+  await page.getByRole("combobox").fill('"2026-12-01@2"');
+  await page.getByRole("option").locator("mark").filter({hasText:"2026-12-01@2"}).waitFor();
 });
 
 it("inserts title links by click as a single undoable edit and skips code", async t => {

@@ -54,3 +54,21 @@ it("does not take down other backlinks when one deeply nested document exceeds M
   assert.doesNotThrow(() => parseWikilinks(deep));
   assert.equal(parseWikilinks("[[After]]")[0].target, "After");
 });
+
+it("presents aliases in card titles without changing source, indexed targets or literal examples", () => {
+  const id = "2026-12-01@2";
+  const source = [
+    "# See [[" + id + "|研究組]]",
+    "", "Keep \\[[same|example]] and `[[same|example]]`",
+    "", "A &amp; B [[same|shown]] and [[普通]]",
+  ].join("\r\n");
+  const notes = parse({ "2026-12-01@1": source, [id]: "# Study group" });
+  const [card, target] = notes;
+  assert.equal(card.markdown, source);
+  assert.ok(card.text.includes("[[" + id + "|研究組]]"));
+  assert.equal(card.previewText?.replaceAll("\r", ""), "See 研究組\n\nKeep [[same|example]] and [[same|example]]\n\nA & B shown and [[普通]]");
+  const links = createWikilinkIndex(notes);
+  assert.deepEqual(links.outgoing(card.id), [target]);
+  assert.equal(links.resolve("See 研究組"), card);
+  assert.equal(links.reference(card.id, target.id), id);
+});

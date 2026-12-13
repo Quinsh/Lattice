@@ -1,9 +1,9 @@
 import { isChecked, task } from "./markdownTasks.ts";
-import type { Element, Root, Text } from "hast";
+import type { Element, Root } from "hast";
 import type { Link, Nodes } from "mdast";
 import type {} from "remark-parse";
 import type { Processor } from "unified";
-import { parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
+import { linkedText, parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
 
 export function editorText(source: string): string {
   return source.replace(/\r\n?/g, "\n");
@@ -39,33 +39,6 @@ export function externalDestination(href?: string): string | undefined {
 
 type LinkMap = Map<number, Wikilink>;
 const indexLinks = (source: string) => new Map(parseWikilinks(source).map(link => [link.start, link]));
-
-function linkedText<T>(node: Text, source: string, links: LinkMap,
-  render: (link: Wikilink | undefined, original: string) => T | undefined) {
-  const start = node.position?.start.offset;
-  if (start === undefined || !node.value.includes("[[")) return;
-  const raw = source.slice(start, node.position?.end.offset);
-  // The Markdown parser decodes escapes and entities. Match occurrences in
-  // order, but only make the shared resolver's exact source offsets clickable.
-  const pattern = /\[\[[^\[\]\r\n]+\]\]/g;
-  const original = Array.from(raw.matchAll(pattern));
-  const rendered = Array.from(node.value.matchAll(pattern));
-  if (original.length !== rendered.length) return;
-  const parts: (Text | T)[] = [];
-  let cursor = 0;
-  rendered.forEach((match, i) => {
-    const part = render(links.get(start + original[i].index), match[0]);
-    if (!part) return;
-    if (cursor < match.index) {
-      parts.push({ type: "text", value: node.value.slice(cursor, match.index) });
-    }
-    parts.push(part);
-    cursor = match.index + match[0].length;
-  });
-  if (!cursor) return;
-  if (cursor < node.value.length) parts.push({ type: "text", value: node.value.slice(cursor) });
-  return parts;
-}
 
 function wikiButton(link: Wikilink | undefined, original: string) {
   if (!link) return;

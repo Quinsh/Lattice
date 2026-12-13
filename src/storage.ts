@@ -1,5 +1,6 @@
 import { checklistState } from "./markdownTasks.ts";
 import { needsPlainText } from "./markdownSafety.ts";
+import { linkedText, parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { toString } from "mdast-util-to-string";
 import type { Nodes } from "mdast";
@@ -20,8 +21,14 @@ export function day() {
   ].join("-");
 }
 export type Files = Record<string, string>;
-function multilineText(node: Nodes): string {
+type AliasContext = { source: string; links: Map<number, Wikilink> };
+function multilineText(node: Nodes, aliases?: AliasContext): string {
   if (node.type === "break") return "\n";
+  if (node.type === "text" && aliases) {
+    const parts = linkedText(node, aliases.source, aliases.links,
+      link => link?.alias ? { value: link.alias } : undefined);
+    if (parts) return parts.map(part => part.value).join("");
+  }
   if (!("children" in node)) return toString(node);
   return node.children
     .map((child, i, siblings) => {
@@ -29,7 +36,7 @@ function multilineText(node: Nodes): string {
       const gap = previous && child.position
         ? Math.max(0, child.position.start.line - previous.end.line)
         : 0;
-      return "\n".repeat(gap) + multilineText(child);
+      return "\n".repeat(gap) + multilineText(child, aliases);
     })
     .join("");
 }
@@ -53,13 +60,21 @@ function documentNote(id: string, markdown: string): AtomicNote {
 function documentText(markdown: string, isTask: boolean, tree: Nodes) {
   // Preserve word boundaries across list items and paragraph breaks. Flattening
   // a list with toString(list) concatenates the end of one item with the next.
-  const text = multilineText(tree).trim();
-  const preview = isTask ? text.replace(/^\[[ \txX]\](?:\s+|$)/, "").trim() : text;
+  const clean = (text: string) => isTask
+    ? text.trim().replace(/^\[[ \txX]\](?:\s+|$)/, "").trim() : text.trim();
+  const text = clean(multilineText(tree));
+  let preview = text;
+  // Stable ID targets belong in the Markdown and index. A card, title or
+  // backlink can show the same readable alias as the reader.
+  if (markdown.includes("[[") && markdown.includes("|")) {
+    const links = new Map(parseWikilinks(markdown, tree).filter(l => l.alias).map(l => [l.start, l]));
+    if (links.size) preview = clean(multilineText(tree, { source: markdown, links }));
+  }
   const fallback = isTask
     ? markdown.replace(/^\s*(?:[-*+]|\d+[.)])\s+\[[ \txX]\](?:\s+|$)/, "").trim()
     : markdown.trim();
   return {
-    text: preview.replace(/\s+/g, " ") || fallback || "Untitled note",
+    text: text.replace(/\s+/g, " ") || fallback || "Untitled note",
     previewText: preview || undefined,
   };
 }

@@ -157,7 +157,7 @@ export function ArchiveDialog({ notes, restore, close }: {
       {matches.map(note => (
         <div className="archive-row" key={note.id}>
           <details>
-            <summary title="Read Markdown">{note.text.slice(0, 110)}</summary>
+            <summary title="Read Markdown">{(note.previewText ?? note.text).slice(0, 110)}</summary>
             <pre>{note.markdown}</pre>
           </details>
           <button onClick={() => restore(note)}>Restore</button>

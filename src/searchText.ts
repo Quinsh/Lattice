@@ -39,6 +39,9 @@ export function textMatches(notes: readonly AtomicNote[], query: string) {
   for (const note of notes) {
     const text = note.text.normalize().toLowerCase();
     let offset = text.indexOf(q);
+    if (offset < 0 && note.previewText && text.includes("[[")) {
+      offset = note.previewText.replace(/\s+/g, " ").normalize().toLowerCase().indexOf(q);
+    }
     if (offset < 0 && note.markdown) offset = note.markdown.normalize().toLowerCase().indexOf(q);
     if (offset >= 0) matches.push({ note, offset });
   }
@@ -50,7 +53,7 @@ export function textMatches(notes: readonly AtomicNote[], query: string) {
 export function excerptParts(note: AtomicNote, query: string) {
   const q = query.slice(0, 2048).trim().normalize();
   const pattern = q && new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
-  let text = note.text.normalize();
+  let text = (note.previewText ?? note.text).replace(/\s+/g, " ").normalize();
   let hit = pattern ? pattern.exec(text) : null;
   if (!hit && pattern && note.markdown) {
     const markdown = note.markdown.normalize().replace(/\s+/g, " ");
