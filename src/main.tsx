@@ -1,5 +1,6 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Paper from "./Paper";
+import { CloseGuard } from "./closeGuard";
 import { createRoot } from "react-dom/client";
 import {
   Ellipsis,
@@ -31,6 +32,7 @@ import { DraftBackup, findDraft, newNoteId, type RecoveredDraft } from "./drafts
 import "./style.css";
 
 const SpaceMap = memo(SpaceMapView);
+const closeGuard = new CloseGuard();
 const PHYSICS_SETTINGS_KEY = "lattice-physics-settings";
 
 function clampDistance(value: unknown, fallback = 1): number {
@@ -68,6 +70,19 @@ function App() {
   const [current, setCurrent] = useState<Space | null>(null);
   const [error, setError] = useState("");
   const lastSpace = "lattice-current-space:" + root;
+
+  useLayoutEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    const unregister = getCurrentWindow().onCloseRequested(async event => {
+      const allowed = active && await closeGuard.allowClose();
+      if (!allowed || !active) event.preventDefault();
+    });
+    return () => {
+      active = false;
+      void unregister.then(stop => stop()).catch(() => {});
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -417,25 +432,11 @@ function Workspace({ root, space, spaces, chooseRoot, selectSpace, reloadSpace }
     await index.flushCache();
   }
 
-  useEffect(() => {
-    if (!isTauri()) return;
-    const unregister = getCurrentWindow().onCloseRequested(async event => {
-      // Draft text is already backed up on input. Keep the window open if a
-      // draft could not be backed up or a pin still needs the user's attention.
-      if (eraseStarted.current || document.querySelector("[data-draft-unsafe]")) {
-        event.preventDefault();
-        return;
-      }
-      try {
-        await session.flush();
-        await index.flushCache();
-        if (eraseStarted.current || document.querySelector("[data-draft-unsafe]")) event.preventDefault();
-      } catch {
-        event.preventDefault();
-      }
-    });
-    return () => { void unregister.then(stop => stop()).catch(() => {}); };
-  }, [session, index.flushCache]);
+  useLayoutEffect(() => closeGuard.attach({
+    blocked: () => eraseStarted.current || !!document.querySelector("[data-draft-unsafe]"),
+    flushCache: index.flushCache,
+    flushWrites: () => session.flush(),
+  }), [session, index.flushCache]);
 
   async function eraseAll() {
     if (!ready || !documents.length || eraseStarted.current) return;

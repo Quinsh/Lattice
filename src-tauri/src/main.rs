@@ -1,5 +1,7 @@
 mod external;
 mod persistence;
+#[cfg(target_os = "macos")]
+mod quit;
 
 use persistence::Files;
 use std::{
@@ -234,6 +236,11 @@ async fn clear_semantic_cache(app: tauri::AppHandle, dir: String) -> Result<(), 
 
 fn main() {
     tauri::Builder::default()
+        .setup(|app| {
+            #[cfg(target_os = "macos")]
+            quit::install(app.handle())?;
+            Ok(())
+        })
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             external::open_confirmed_link,
@@ -248,22 +255,8 @@ fn main() {
             write_semantic_cache,
             clear_semantic_cache
         ])
-        .build(tauri::generate_context!())
+        .run(tauri::generate_context!())
         .expect("Unable to start Lattice")
-        .run(|app, event| {
-            // Run Quit through the same close request as the title-bar button.
-            // Once the window is gone there is no work left to flush.
-            if let tauri::RunEvent::ExitRequested {
-                code: None, api, ..
-            } = event
-            {
-                if let Some(window) = app.get_webview_window("main") {
-                    if window.close().is_ok() {
-                        api.prevent_exit();
-                    }
-                }
-            }
-        });
 }
 
 #[cfg(test)]

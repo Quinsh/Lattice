@@ -111,6 +111,7 @@ it("rejects a stale edit and saves a copy without changing the external revision
   await key("Shift+Enter");
   await page.getByText(/save failed|changed outside/i).first().waitFor();
   assert.equal(await field.inputValue(), "My local revision");
+  assert.equal(await page.locator("[data-draft-unsafe]").count(), 1);
   assert.equal(await backups(), 1);
   await page.getByRole("button", {name:/save.*copy/i}).click();
   await page.locator(".paper-backdrop[open]").waitFor({state:"hidden"});
@@ -269,6 +270,7 @@ it("survives a failed note save and retries without duplicate captures", async t
   await key("Shift+Enter");
   await page.getByText(/Synthetic quota failure/).first().waitFor();
   assert.equal(await field.inputValue(), "Keep this text");
+  assert.equal(await page.locator("[data-draft-unsafe]").count(),1);
   assert.equal(await backups(), 1);
   await page.evaluate(() => { window.retry = true; });
   await key("Shift+Enter");

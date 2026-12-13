@@ -217,7 +217,7 @@ export default function Paper({
       ref={paper}
       className="paper-backdrop"
       aria-label="Markdown note"
-      data-draft-unsafe={dirty && backupFailed ? true : undefined}
+      data-draft-unsafe={saving || (dirty && (backupFailed || !!error)) ? true : undefined}
       onPointerDown={e => { pressedBackdrop.current = e.target === e.currentTarget; }}
       onClick={e => {
         if (e.target === e.currentTarget && pressedBackdrop.current) requestLeave();
