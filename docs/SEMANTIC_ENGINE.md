@@ -55,7 +55,7 @@ For unquoted search, [`rankByRelevance`](../src/engine/lexicalSearch.ts) combine
 
 4. An exact document scores 1. A phrase scores $0.8+0.2\max(0,s)$. When any phrase matches, all other notes score $0.8h$. Otherwise they score $h$. Exact and phrase matches win ties, then note ID breaks remaining ties. A query with no lexical matches keeps its cosine order.
 
-At the UI layer, [title navigation](../benchmarks/navigation/README.md) places a single unambiguous normalized full-title match first for an unquoted query. This also works in text mode. The underlying scores remain unchanged. Duplicates and prefix matches keep their ranked order.
+At the UI layer, [title navigation](../benchmarks/navigation/README.md) places a single unambiguous normalized full-title match first for an unquoted query. This also works in text mode. In ranked results only, an [interrupted first line](../benchmarks/navigation/prefixes/README.md) can also go first if the query ends mid-word, contains at least three letters or numbers, identifies one title and has no whole phrase match in the text or Markdown. Ambiguous starts and CJK substrings keep their ranked order. The UI shows “Title” instead of a score. Neither lookup changes engine scores, pin gravity or link resolution.
 
 Document features live in a weak map keyed by note identity and checked against current source strings. Queries and query vectors never enter the persistent index. Search scans the current notes and sorts the results. No approximate nearest-neighbor database or remote reranker is involved.
 

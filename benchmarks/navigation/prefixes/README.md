@@ -30,3 +30,14 @@ Evaluate a title prefix only if incomplete destination searches leave room to im
 Comparison build 67da04b already has full-title lookup. In both engines “bal” and “Jingl” missed the desired first line in the first five. A unique first-line prefix alone would also send “ham”, “bus” and “dog” to Hammock, Business cards and Dogwood ahead of complete words. Instead consider only a prefix that ends inside a word with at least three letters or numbers in the query. Require one visible first line and no whole phrase elsewhere in the ranked text or Markdown. Retain native substring matching for CJK. The UI marks the row “Title”. This changes neither similarity scores nor quoted, offline text-only or recent searches.
 
 On development, titles first went from 15/17 to 17/17 with MiniLM and 13/17 to 17/17 on fallback. Ambiguous and other ranks did not change. Overall top one went 31 → 33/34 and 28 → 32/34, MRR@5 .922 → .980 and .868 → .963. Freeze this rule for the separate test Space.
+
+## Held-out result
+
+Each build ran once against the precommitted 43-note test Space after 0b49cf7. The per-query vectors in [before](test-before.json) and [after](test-after.json) show no losses. On MiniLM two title misses moved to first. On fallback three lower ranked titles and two misses moved to first. All other first acceptable ranks stayed unchanged.
+
+| Engine | Titles first | Ambiguous first | Other first | All first | MRR@5 | Any in top 5 |
+| --- | --- | --- | --- | --- | --- | --- |
+| MiniLM | 15 → 17/17 | 5/6 | 8/11 | 28 → 30/34 | .844 → .903 | 30 → 32/34 |
+| Fallback | 12 → 17/17 | 5/6 | 6/11 | 23 → 28/34 | .733 → .848 | 28 → 30/34 |
+
+A unique interrupted prefix could still be an unrelated term, or the user could want a title even when a body has a complete match. Ambiguous titles and four fallback queries without any acceptable result in the first five remain difficult. This is UI navigation on tiny synthetic Spaces. It gives no evidence of better embeddings. Keep the rule scoped to the ranked UI and re-evaluate on new examples before broadening it.
