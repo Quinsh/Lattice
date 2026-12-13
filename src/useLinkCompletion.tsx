@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject }
 import { FileText } from "lucide-react";
 import { linkProbe, completeLink, matchingTitles, openLinkRange, type LinkChoice, type LinkIndex, type LinkRange } from "./linkCompletion";
 import type { AtomicNote, WorkspaceLayoutFile } from "./engine/types";
+import { textMirror } from "./noteMatches";
 import { applyEdit } from "./writing";
 
 type Menu = { range: LinkRange; matches: LinkChoice[]; active: number };
@@ -9,16 +10,9 @@ type Menu = { range: LinkRange; matches: LinkChoice[]; active: number };
 // A textarea does not expose caret geometry. Mirror just the leading text
 // while a link is being completed and remove it immediately after measurement.
 function place(input: HTMLTextAreaElement, menu: HTMLElement) {
-  const metric = document.createElement("div");
+  const metric = textMirror(input);
   const marker = document.createElement("span");
   const style = getComputedStyle(input);
-  Object.assign(metric.style, {
-    position: "absolute", visibility: "hidden", pointerEvents: "none",
-    top: "0", left: "0", boxSizing: "border-box", width: input.clientWidth + "px",
-    font: style.font, letterSpacing: style.letterSpacing, padding: style.padding,
-    lineHeight: style.lineHeight, tabSize: style.tabSize, wordBreak: style.wordBreak,
-    whiteSpace: "pre-wrap", overflowWrap: "anywhere",
-  });
   metric.textContent = input.value.slice(0, input.selectionStart);
   marker.textContent = "\u200b";
   metric.appendChild(marker);

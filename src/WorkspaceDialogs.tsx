@@ -172,7 +172,7 @@ export function ArchiveDialog({ notes, restore, close }: {
 const shortcuts = [
   ["Canvas", [
     ["New note", "⌘ N"],
-    ["Search this Space", "⌘ F"],
+    ["Search this Space", "⌘ F / K"],
     ["Focus and navigate cards", "← ↑ ↓ →"],
     ["Open focused card", "Return"],
     ["Pin or release focused card", "P"],
@@ -182,6 +182,7 @@ const shortcuts = [
   ]],
   ["Reading and writing", [
     ["Edit or preview", "⌘ E"],
+    ["Find in note", "⌘ F"],
     ["Save and keep writing", "⌘ S"],
     ["Save and close", "⇧ Return"],
     ["Bold or italic", "⌘ B / I"],

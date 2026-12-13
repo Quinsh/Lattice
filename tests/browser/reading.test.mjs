@@ -248,3 +248,151 @@ it("opens a long reader ready for Page Down and carries the reading position int
   assert.ok(await field.evaluate(el => el.selectionStart === el.value.length &&
     el.scrollHeight - el.clientHeight - el.scrollTop < 3));
 });
+
+it("finds repeated phrases across formatting and line breaks, skipping destinations and backlinks", async t => {
+  const source = [
+    "# Index", "Cafe\u0301 **서울** is open.",
+    "A separate paragraph without a match.\n\n".repeat(40),
+    "CAFÉ\n서울 again", "[Directions](https://example.test/private-destination)",
+    "~~~\n" + "Wide ".repeat(60) + "Edge token\n~~~",
+  ].join("\n\n");
+  const { page, card, button, key } = await open(t, { [first]: source, "2026-12-01@2": "# Another café 서울\n\n[[Index]]" });
+  await card.click();
+  const article = page.locator(".paper-text");
+  await article.locator(".paper-backlinks").waitFor();
+  const start = await article.boundingBox();
+  await key("Meta+f");
+  const find = page.getByRole("textbox", { name: "Find in note" });
+  const status = page.locator(".paper-find [role=status]");
+  await find.fill("café 서울");
+  assert.deepEqual(await article.boundingBox(), start);
+  assert.equal(await status.innerText(), "1 of 2");
+  const activeText = () => page.evaluate(() => Array.from(CSS.highlights.get("note-find"), String)[0]);
+  assert.equal(await activeText(), "Cafe\u0301 서울");
+  await key("Enter");
+  assert.equal(await status.innerText(), "2 of 2");
+  assert.equal((await activeText()).replace(/\s+/g," "), "CAFÉ 서울");
+  assert.ok(await article.evaluate(el => el.scrollTop > 500));
+  await key("Meta+g");
+  assert.equal(await status.innerText(), "1 of 2");
+  await key("Shift+Meta+g");
+  assert.equal(await status.innerText(), "2 of 2");
+  await button("Previous match").click();
+  assert.equal(await status.innerText(), "1 of 2");
+  await button("Next match").click();
+  assert.equal(await status.innerText(), "2 of 2");
+  await key("Meta+f");
+  assert.ok(await find.evaluate(el => el === document.activeElement && el.selectionEnd === el.value.length));
+  await find.fill("private-destination");
+  assert.equal(await status.innerText(), "No matches");
+  assert.ok(await button("Next match").isDisabled());
+  assert.equal(await article.evaluate(el => el.scrollTop), 0);
+  await find.fill("edge token");
+  assert.equal(await status.innerText(), "1 of 1");
+  assert.ok(await article.locator("pre").evaluate(el => el.scrollLeft > 500));
+  await article.evaluate(el => { el.scrollTop = 0; });
+  await key("Enter");
+  assert.ok(await article.evaluate(el => el.scrollTop > 500));
+  await key("Escape");
+  assert.equal(await page.evaluate(() => CSS.highlights.has("note-find")), false);
+  assert.ok(await article.evaluate(el => el === document.activeElement));
+  await key("Escape");
+  await card.waitFor();
+  await key("Meta+f");
+  await page.getByRole("combobox").waitFor();
+});
+
+it("finds literal Markdown in source without altering text, history, selection or draft backups", async t => {
+  const text = "# Test\r\n\r\nFirst **臺北**.\r\n\r\n" +
+    "Keep reading and collecting examples.\r\n\r\n".repeat(50) + "🌱 Cafe\u0301\r\n**臺北**";
+  const { page, card, button, key, field } = await open(t, { [first]: text });
+  await card.click();
+  await key("Meta+e");
+  await field.evaluate(el => el.setSelectionRange(0, 0));
+  await page.keyboard.insertText("Unsaved! ");
+  const chosen = () => field.evaluate(el => [el.value.slice(el.selectionStart, el.selectionEnd), el.selectionStart, el.scrollTop]);
+  const backups = () => page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("lattice-draft:")));
+  const before = await backups();
+  const source = await field.inputValue();
+  const dims = await field.boundingBox();
+  await button("Find in note").click();
+  const find = page.locator(".paper-find input");
+  await find.fill("**臺北**");
+  assert.deepEqual(await field.boundingBox(), dims);
+  assert.equal((await chosen())[1], source.indexOf("**臺北**"));
+  await key("Shift+Enter");
+  const [highlight, offset, top] = await chosen();
+  assert.equal(highlight, "**臺北**");
+  assert.equal(offset, source.lastIndexOf("**臺北**"));
+  assert.ok(top > 700);
+  await page.setViewportSize({ width: 1120, height: 760 });
+  await page.waitForFunction(() => {
+    const editor = document.querySelector(".paper-source");
+    const mirror = document.querySelector(".find-mirror");
+    return getComputedStyle(editor).padding === getComputedStyle(mirror).padding &&
+      Math.abs(mirror.scrollHeight - editor.scrollHeight) < 3;
+  });
+  await key("Escape");
+  assert.equal(await page.locator(".find-mirror").count(), 0);
+  assert.equal((await chosen())[1], offset);
+  assert.ok(await field.evaluate(el => el === document.activeElement));
+  await key("Meta+f");
+  assert.equal(await find.inputValue(), "**臺北**");
+  assert.equal(await page.locator(".paper-find [role=status]").innerText(), "2 of 2");
+  await find.fill("absent");
+  await button("Close find").click();
+  assert.equal((await chosen())[1], offset);
+  assert.equal(await field.inputValue(), source);
+  assert.deepEqual(await backups(), before);
+  await key(process.platform === "darwin" ? "Meta+z" : "Control+z");
+  assert.equal(await field.inputValue(), text.replaceAll("\r\n", "\n"));
+  assert.deepEqual(await backups(), []);
+  assert.equal(await page.evaluate(id => JSON.parse(localStorage.getItem("lattice-days"))[id], first), text);
+});
+
+it("keeps composition and Return in Find separate from writing, save and global search", async t => {
+  const { page, button, key, field } = await open(t);
+  await key("Meta+n");
+  await field.fill("New thought 春天");
+  await field.dispatchEvent("compositionstart", {data:"中"});
+  await key("Meta+f");
+  assert.equal(await page.locator(".paper-find").count(), 0);
+  await field.dispatchEvent("compositionend", {data:"中"});
+  await key("Meta+f");
+  const find = page.locator(".paper-find input");
+  await find.fill("春天");
+  await find.dispatchEvent("compositionstart", {data:"天"});
+  for (const command of ["Enter", "Shift+Enter", "Meta+s", "Meta+k", "Escape"]) await key(command);
+  assert.ok(await find.isVisible());
+  await find.dispatchEvent("compositionend", {data:"天"});
+  await key("Shift+Enter");
+  await key("Meta+Enter");
+  assert.equal(await field.inputValue(), "New thought 春天");
+  assert.equal(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("lattice-days") || "{}")).length), 0);
+  await key("Meta+k");
+  await button("Keep writing").click();
+  assert.equal(await field.inputValue(), "New thought 春天");
+  await key("Meta+k");
+  await button("Discard").click();
+  await page.getByRole("combobox").waitFor();
+});
+
+it("lets older WebViews navigate and exit Find without the custom highlight API", async t => {
+  const { page, card, key, field } = await open(t, { [first]: "An **early** clue\n\n" + "Further notes\n\n".repeat(35) + "One last clue" });
+  await page.evaluate(() => Object.defineProperty(window, "Highlight", { value: undefined }));
+  await card.click();
+  await key("Meta+f");
+  const find = page.locator(".paper-find input");
+  await find.fill("clue");
+  await key("Enter");
+  assert.equal(await page.locator(".paper-find [role=status]").innerText(), "2 of 2");
+  assert.ok(await page.locator("article").evaluate(el => el.scrollTop > 200));
+  await key("Escape");
+  await key("Meta+e");
+  await key("Meta+f");
+  await find.fill("**early**");
+  assert.equal(await page.locator(".find-spot").textContent(), "**early**");
+  await key("Escape");
+  assert.equal(await field.evaluate(el => el.value.slice(el.selectionStart,el.selectionEnd)), "**early**");
+  assert.equal(await page.locator(".find-mirror").count(), 0);
+});

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { Archive, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Archive, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import type { Reading } from "./readerHistory";
 import { searchQuery } from "./searchText";
 import { DraftBackup, type RecoveredDraft } from "./drafts";
@@ -11,6 +11,8 @@ import { authoredText, editorText } from "./lineEndings";
 import { readingCaret, revealReading } from "./readingPosition";
 import { firstTask, footerTask, toggleTask } from "./markdownTasks";
 import NotePreview from "./NotePreview";
+import NoteFind, { type FindControls } from "./NoteFind";
+import { readerSurface, sourceSurface, type FindSurface } from "./noteMatches";
 import { applyEdit, emphasis, listReturn } from "./writing";
 import "./paper.css";
 
@@ -76,6 +78,9 @@ export default function Paper({
   const previewChecks = useRef<{ at: number; insert: string }[]>([]);
   const preview = useRef<HTMLElement>(null);
   const previewScroll = useRef(reading.scroll);
+  const [finding, setFinding] = useState<{ surface: FindSurface; initial: string }>();
+  const finder = useRef<FindControls>(null);
+  const lastQuery = useRef<string>(undefined);
   const matchFrom = useRef<number | undefined>(undefined);
   const currentScroll = () => preview.current?.scrollTop ?? previewScroll.current ?? 0;
   const highlight = reading.query && searchQuery(reading.query).text;
@@ -170,8 +175,29 @@ export default function Paper({
     return () => window.removeEventListener("beforeunload", preventLoss);
   }, [dirty, backupFailed]);
 
+  function beginFind() {
+    if (composing.current || busy.current === "finishing") return;
+    if (finder.current) return finder.current.focus();
+    completion.dismiss();
+    const el = field.current!;
+    const article = preview.current;
+    const selected = window.getSelection();
+    const text = write ? el.value.slice(el.selectionStart, el.selectionEnd)
+      : selected && article?.contains(selected.anchorNode) && article.contains(selected.focusNode)
+        ? selected.toString() : "";
+    const initial = (text.length <= 256 && text.trim().replace(/\s+/g, " ")) || (lastQuery.current ?? highlight ?? "");
+    lastQuery.current = initial;
+    setFinding({ surface: write ? sourceSurface(el) : readerSurface(article!), initial });
+  }
+
+  function closeFind() {
+    setFinding(undefined);
+    (write ? field.current : preview.current)?.focus({ preventScroll: true });
+  }
+
   function toggleMode() {
     if (busy.current || composing.current) return;
+    setFinding(undefined);
     if (write) {
       const el = field.current!;
       selection.current = {
@@ -228,6 +254,7 @@ export default function Paper({
 
   function edit(next: string) {
     if (busy.current === "finishing") return;
+    if (finding) setFinding(undefined);
     latest.current = next;
     // Write through in the input event. An effect could be lost on window close.
     // Undoing back to the original while its replacement is being written
@@ -324,21 +351,34 @@ export default function Paper({
       aria-label="Markdown note"
       data-draft-unsafe={saving || (dirty && (backupFailed || !!error)) ? true : undefined}
       onPointerDown={e => { pressedBackdrop.current = e.target === e.currentTarget; }}
+      onCompositionStart={() => { composing.current = true; }}
+      onCompositionEnd={() => { composing.current = false; }}
+      onFocusCapture={e => {
+        if (finding && (field.current?.contains(e.target) || preview.current?.contains(e.target))) setFinding(undefined);
+      }}
       onClick={e => {
         if (e.target === e.currentTarget && pressedBackdrop.current) requestLeave();
       }}
       onCancel={e => {
         if (e.target !== e.currentTarget) return;
         e.preventDefault();
-        if (!ignoreCancel.current) requestLeave();
+        if (!ignoreCancel.current && !composing.current) {
+          if (finding) closeFind();
+          else requestLeave();
+        }
       }}
       onKeyDown={e => {
         const command = e.metaKey || e.ctrlKey;
         const key = e.key.toLowerCase();
         const ime = composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
         ignoreCancel.current = ime;
-        if (command && key === "s") e.preventDefault();
+        if (command && (key === "s" || key === "f")) e.preventDefault();
         if (ime || dialogOpen() || e.altKey) return;
+        if (command && !e.shiftKey && key === "f") {
+          if (!e.repeat) beginFind();
+          return;
+        }
+        if (finder.current?.key(e)) return;
         if (busy.current !== "finishing" && completion.key(e)) return;
         const el = field.current;
         if (write && el && e.target === el && !e.shiftKey && busy.current !== "finishing") {
@@ -374,49 +414,57 @@ export default function Paper({
       }}
     >
       <section className="paper">
-        <div className="paper-bar">
-          {back && (
-            <button
-              className="paper-back" disabled={saving}
-              title={backLabel + " (⌘[)"} aria-label={backLabel}
-              onClick={() => requestLeave(() => back(currentScroll()))}
-            >
-              <ChevronLeft size={14} /> {reading.query !== undefined ? "Results" : "Back"}
-            </button>
-          )}
-          {forward && (
-            <button className="paper-back" disabled={saving} title="Forward (⌘])" aria-label="Forward"
-              onClick={() => requestLeave(() => forward(currentScroll()))}>
-              <ChevronRight size={14} />
-            </button>
-          )}
-          <span className="paper-space">{spaceName}</span>
-          <div>
-            {!write && !isNew && !dirty && !saving && onArchive && (
+        {finding ? (
+          <NoteFind ref={finder} {...finding} close={closeFind} remember={text => { lastQuery.current = text; }} />
+        ) : (
+          <div className="paper-bar">
+            {back && (
               <button
-                aria-label="Archive note"
-                title="Archive note (keeps the Markdown file)"
-                onClick={() => requestLeave(onArchive)}
+                className="paper-back" disabled={saving}
+                title={backLabel + " (⌘[)"} aria-label={backLabel}
+                onClick={() => requestLeave(() => back(currentScroll()))}
               >
-                <Archive size={14} />
+                <ChevronLeft size={14} /> {reading.query !== undefined ? "Results" : "Back"}
               </button>
             )}
-            <button
-              disabled={saving}
-              title={write ? "Preview (⌘E)" : "Edit Markdown (⌘E)"}
-              aria-keyshortcuts="Meta+e Control+e"
-              onClick={toggleMode}
-            >
-              {write ? "Preview" : "Edit Markdown"}
-            </button>
-            <button
-              aria-label="Close note" title="Close note (Esc)" disabled={saving}
-              onClick={() => requestLeave()}
-            >
-              <X size={15} />
-            </button>
+            {forward && (
+              <button className="paper-back" disabled={saving} title="Forward (⌘])" aria-label="Forward"
+                onClick={() => requestLeave(() => forward(currentScroll()))}>
+                <ChevronRight size={14} />
+              </button>
+            )}
+            <span className="paper-space">{spaceName}</span>
+            <div>
+              <button aria-label="Find in note" title="Find in note (⌘F)" aria-keyshortcuts="Meta+f Control+f"
+                onClick={beginFind}>
+                <Search size={14} />
+              </button>
+              {!write && !isNew && !dirty && !saving && onArchive && (
+                <button
+                  aria-label="Archive note"
+                  title="Archive note (keeps the Markdown file)"
+                  onClick={() => requestLeave(onArchive)}
+                >
+                  <Archive size={14} />
+                </button>
+              )}
+              <button
+                disabled={saving}
+                title={write ? "Preview (⌘E)" : "Edit Markdown (⌘E)"}
+                aria-keyshortcuts="Meta+e Control+e"
+                onClick={toggleMode}
+              >
+                {write ? "Preview" : "Edit Markdown"}
+              </button>
+              <button
+                aria-label="Close note" title="Close note (Esc)" disabled={saving}
+                onClick={() => requestLeave()}
+              >
+                <X size={15} />
+              </button>
+            </div>
           </div>
-        </div>
+        )}
         {recovery && dirty && (
           <p className="paper-notice" role="status">
             {recovery.differentFolder
@@ -446,12 +494,10 @@ export default function Paper({
           onPointerDown={completion.dismiss}
           onCompositionStart={e => {
             // A native Quit can arrive before the IME's first input event.
-            composing.current = true;
             e.currentTarget.dataset.composing = "true";
             completion.dismiss();
           }}
           onCompositionEnd={e => {
-            composing.current = false;
             delete e.currentTarget.dataset.composing;
           }}
           onChange={e => {

@@ -241,3 +241,58 @@
   border-radius: 3px;
   box-shadow: 0 0 0 2px #aebaff40;
 }
+
+/* Use the same space as the note toolbar so opening Find never shifts text. */
+.paper .paper-find {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 18px;
+  color: #b7b9c6;
+  font-size: 12px;
+  border-bottom: 1px solid #ffffff0e;
+}
+.paper-find > input {
+  flex: 1;
+  min-width: 0;
+  margin: 0 4px;
+  padding: 3px 7px;
+  background: #ffffff08;
+  border-radius: 5px;
+  font-size: 13px;
+  color: #ececf1;
+  outline: none;
+}
+.paper-find > input:focus-visible {
+  outline: 1px solid #b5c1ff80;
+  outline-offset: 0;
+}
+.paper-find > input::placeholder {
+  color: #9798a4;
+}
+.paper-find > span {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  margin-right: 6px;
+}
+.paper-find .find-done {
+  color: #c2ccf3;
+}
+.paper .find-mirror {
+  color: transparent;
+  overflow: hidden;
+  user-select: none;
+}
+.paper .find-spot {
+  background-color: #f5cf705c;
+}
+.find-mirror::highlight(note-find),
+.paper-text::highlight(note-find) {
+  background-color: #f5cf705c;
+}
+.paper-find ~ .paper-text mark {
+  background: transparent;
+  color: inherit;
+  box-shadow: none;
+}
