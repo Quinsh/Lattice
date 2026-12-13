@@ -1,0 +1,260 @@
+{
+  "notes": {
+    "v01": "# Plot 41\n\nTaken over by Noel in March. The two apple trees by the gate stay. He's happy for me to take the spare pavers once the shed is up.\n\nOld map has this marked as Plot 14. The numbers got swapped when they widened the path.",
+    "v02": "# Plot 14\n\nSigned the lease! Our patch is the long narrow one between the water butt and the brick wall. Split the rent with Fran.\n\n## Beds\n- East side gets sun until four. Save it for tomatoes.\n- Put the peas against the wall.\n- Leave a strip of flowers down the middle.",
+    "v03": "# Seed library\n\nBorrow up to five envelopes per household. Write the variety and year in the ledger beside the biscuit tin.\n\nThey'd like seed back in paper, with the date it was picked and a few words about how it grew. The little brown bags from the bakery are fine.",
+    "v04": "# Bean swap\n\nThe seed library is lending us its folding tables again. Pick them up Thursday after lunch.\n\nFlyer copy\n\n> A handful of beans goes a long way. Drop by the seed library this Sunday and meet the people behind your favourite varieties.\n\nSee [[Seed library]] for the usual borrowing rules. No limit on the day if people trade directly.",
+    "v05": "# Rain gauge\n\nFinally worked out why the chart had two spikes every time it rained. The logger was counting the lid bouncing shut. A felt pad fixed it.\n\nSee also [[rain.csv]] and the graph on the fridge.",
+    "v06": "# rain.csv\n\nThe date column is local time even when it ends in Z. Keep the raw files, including the empty ones.\n\n```csv\ndate,mm,flag\n2025-02-19,0.0,ok\n2025-02-20,,offline\n2025-02-21,6.4,ok\n```\n\nBlank means we have no reading. A dry day gets a zero.",
+    "v07": "# Ready to pick?\n\nCaption ideas for the berry stall. Could put a question on the front of the punnet and the answer under the lid. Sketch has a cartoon strawberry winking.",
+    "v08": "# Ruth’s orchard lesson\n\nTo check a pear, cup it in your palm and tilt it sideways. If the stalk comes away easily, take the fruit indoors to ripen. Ruth keeps hers in a single layer in a shallow box by the pantry door.\n\nI used to wait for them to go soft on the branch. That explains last year's wasps.",
+    "v09": "# Orchard map\n\n```\n          north fence\n    pear      pear      plum\npath     old stone trough\n    quince    bench     shed\n```\n\nBoth pear trees are Conference. The plum produces just enough for one small jar of jam.",
+    "v10": "# North fence\n\nFran measured 7.2 m between the brick posts. Two of the boards are still straight enough to use as shelves. Ask Noel if he wants the rest for his shed.",
+    "v11": "# Glasshouse rota\n\n| Day | Open | Close |\n| --- | --- | --- |\n| Sat | Jay | Bea |\n| Sun | Fran | Jay |\n\nThe person closing up also takes the empty trays down to the shed. Swap with someone in the same row before asking for cover.",
+    "v12": "# Under Glass\n\nPossible opening for the short story\n\n*By the time Bea got to the glasshouse, every last pot was gone. There were forty rings of red dust on the bench and a word drawn in the middle of each one.*",
+    "v13": "# Wren 2.4.1\n\nThe weather station can now export a month of readings in one go. Files keep the old names (`temp.csv`, `rain.csv`). It still forgets the time zone after a flat battery.\n\nFrom the display choose **History → Month → Save**.",
+    "v14": "# September jobs\n\n1. Ask about a Sunday swap on the [[Glasshouse rota]].\n2. Cut back the brambles along the north fence.\n3. Try the new export on Wren 2.4.1. The last version of Wren kept dropping February.\n4. Find Ruth's shallow boxes before the pears come in.",
+    "v15": "# Wren 2.4\n\nTried this release on the spare display. Export only gives me seven days even when I select the whole month. Sent them a picture and got ticket WRN-612.\n\nEdit, fixed in [[Wren 2.4.1]].",
+    "v16": "# 이사\n\n새집 잔금 치르는 날이 수요일이라 오전 반차를 냈다. 짐은 토요일 아침에 옮긴다.\n\n- 냉장고에 남은 건 동생이 가져가기로 함\n- 책은 작은 상자에 나눠 담기\n- 마지막에 나올 때 베란다 빨래 확인",
+    "v17": "# 책장 실측\n\n거실 창가에 남는 폭이 162cm다. 지금 쓰는 낮은 책장 두 개를 붙이면 158cm라 양쪽에 손가락 하나 들어갈 정도.\n\n높은 책장은 안방에 두고 맨 위 칸을 비우자. 커튼을 치려면 손이 닿아야 한다.",
+    "v18": "# 중고 거래\n\n작은 원형 식탁은 팔렸다. 책장도 내놓으려고 사진까지 찍었는데 [[책장 실측]]을 보니 그냥 가져가도 될 것 같다.\n\n소파 보러 오는 분이 금요일 여섯 시쯤 도착한다고 했다. 그 전에 강아지 털 청소해 두기.",
+    "v19": "# 무인 택배함\n\n친구네 빌라에 있는 제품을 써 봤다. 화면에 글씨가 작아서 어르신들이 쓰기에는 좀 불편해 보였다. 우리 동네 주민 회의에서 다른 제품도 알아보기로 했다.",
+    "v20": "# 입주 첫날\n\n관리실에서 알려 준 것들\n\n- 집에 아무도 없을 때 온 택배는 경비실 옆 보관대에서 찾으면 된다. 동이랑 호수만 말하면 찾아 주신다.\n- 종이 상자는 수요일 저녁에만 버릴 수 있다.\n- 자전거 스티커는 다음 달부터 배부한다.",
+    "v21": "# 이사\n\n금요일 오후 세 시에 사무실 네트워크가 끊긴다. 그 전까지 공유 문서에서 자기 자리 번호를 확인하고 모니터 뒤에 붙여 두기.\n\n편집팀은 새 사무실에서도 창가 쪽이다. 공용 책장은 복사기 맞은편으로 간다.",
+    "v22": "# 작은방\n\n지금은 박스를 쌓아 뒀지만 봄이 되면 작업실로 쓸 생각이다. 고양이가 창틀에 앉을 수 있게 책상은 벽 쪽으로.\n\n페인트 견본 중에는 '새벽 안개'가 제일 무난했다.",
+    "v23": "# 회의실 예약\n\n달력에서 빈 시간을 누르고 장소에 방 이름을 입력하면 된다. 새 사무실에서는 작은 회의실이 ‘솔’, 큰 회의실이 ‘숲’이다.\n\n화상 회의할 때는 큰방을 쓰자. 작은방에서는 옆방 말소리가 다 들린다.",
+    "v24": "# 모래시계\n\n김 작가님 산문집을 다 읽었다. 이삿짐을 풀다가 바닥에 떨어진 모래알을 하나씩 주워 담는 장면이 오래 남는다. 다음 독서 모임 때는 마지막 두 문단을 소리 내서 읽어 보고 싶다.",
+    "v25": "# 한영 용어집\n\n| 원문 | 영문판 |\n| --- | --- |\n| 판권면 | copyright page |\n| 속표지 | title page |\n| 띠지 | belly band |\n\n‘해설’은 책마다 성격이 달라서 역자한테 먼저 물어보기. 띠지는 북미판에서 뺄 수도 있다.",
+    "v26": "# 전자책 교정표\n\n《모래시계》 시안 3차\n\n- [x] 12쪽 각주가 본문과 겹침\n- [x] 38쪽 사진 설명 두 줄로 나누기\n- [ ] 목차에서 마지막 글을 누르면 빈 페이지로 이동함 (`EPB-203`)\n\n가로 화면에서만 생기는 문제라 기기를 돌려 가면서 봐야 한다.",
+    "v27": "# 週末陶藝課\n\n老師要我們各帶一片有紋路的葉子，下週試著壓在土板上。我想用陽台上那盆薄荷，葉脈比九層塔清楚。\n\n作品底部記得刻上學號和月份。領作品的事寫在 [[工作室公告]]。",
+    "v28": "# 工作室公告\n\n燒好的杯子會先放在靠窗的木架上，每週六下午兩點到五點開放領取。超過兩週沒人拿，助教就會把它們移到櫃檯後面的紙箱裡。\n\n請自備袋子和舊報紙。",
+    "v29": "# 什麼時候去拿杯子？\n\n明早出門前別忘了去樓下咖啡店拿昨天掉在那裡的保溫杯。店員說已經幫我收到吧台下面了。黑色杯蓋上有一張貓咪貼紙。",
+    "v30": "# 海鹽白\n\n試片代號 S07。白陶土上有一點藍，紅陶土上反而像淡淡的灰。杯口積釉的地方會有細細的小斑點。\n\n想拿來做一組早餐盤，邊緣留一圈土色。",
+    "v31": "# 海鹽白吐司\n\n麵包店星期三才有的口味。上面那層奶油有一點鹹，剛好配無糖豆漿。下次買半條就好，切厚片比較好烤。",
+    "v32": "# 雙耳杯／第三版\n\n右邊的把手比左邊高，端起來倒是很順手。這次想試 [[海鹽白]]，先看看上週的試片。\n\n![在轉盤上的杯子](./clay/cup-v3.jpg)\n\n媽媽說兩個把手看起來像一對小耳朵。",
+    "v33": "# 山線一日遊\n\n早上先坐區間車到小鎮，從後站走去老戲院。午餐後看天氣決定要不要租腳踏車。回程一定要坐在靠河的那一側。\n\n出發前看 [[車次筆記]]，上次差點搭到反方向。",
+    "v34": "# 車次筆記\n\n去程兩班都可以。七點半那班要在中途換車，八點十分那班可以直接坐到終點。\n\n回來想搭 16:42 的區間快，錯過就要等到 18:05。",
+    "v35": "# 河岸單車\n\n租車店在後站右手邊，還車卻在前站的停車場。車籃放得下小背包，老闆還借了我們一張手繪地圖。\n\n過了紅橋往右騎，就能看到河邊那排老榕樹。",
+    "v36": "# 老戲院\n\n大廳的地磚和外婆家一模一樣。二樓還留著木頭座椅，坐下去整排都會響。\n\n導覽員把一小段舊膠卷舉到窗前，才看清楚那是一列開過河谷的火車。"
+  },
+  "queries": [
+    {
+      "text": "Plot 14",
+      "targets": [
+        "v02"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "Wren 2.4",
+      "targets": [
+        "v15"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "이사",
+      "targets": [
+        "v16",
+        "v21"
+      ],
+      "kind": "ambiguous"
+    },
+    {
+      "text": "Why was the graph showing each shower twice?",
+      "targets": [
+        "v05"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "海鹽白",
+      "targets": [
+        "v30"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "seed library",
+      "targets": [
+        "v03"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "새집에 온 택배 어디서 찾아야 하지?",
+      "targets": [
+        "v20"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "pears",
+      "targets": [
+        "v08",
+        "v09",
+        "v14"
+      ],
+      "kind": "ambiguous"
+    },
+    {
+      "text": "rain.csv",
+      "targets": [
+        "v06"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "什麼時候可以去拿陶藝課做的杯子？",
+      "targets": [
+        "v28"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "한영 용어집",
+      "targets": [
+        "v25"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "EPB-203",
+      "targets": [
+        "v26"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "雙耳杯／第三版",
+      "targets": [
+        "v32"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "Wren 2.4.1",
+      "targets": [
+        "v13"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "책장 실측",
+      "targets": [
+        "v17"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "사무실 옮기기 전에 자리 번호를 어디에 붙여야 해?",
+      "targets": [
+        "v21"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "How can I tell if a pear is ready to pick?",
+      "targets": [
+        "v08"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "車次筆記",
+      "targets": [
+        "v34"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "後站",
+      "targets": [
+        "v33",
+        "v35"
+      ],
+      "kind": "ambiguous"
+    },
+    {
+      "text": "회의실 예약",
+      "targets": [
+        "v23"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "모래시계",
+      "targets": [
+        "v24"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "책장",
+      "targets": [
+        "v17",
+        "v18",
+        "v21"
+      ],
+      "kind": "ambiguous"
+    },
+    {
+      "text": "S07",
+      "targets": [
+        "v30"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "Wren",
+      "targets": [
+        "v13",
+        "v15",
+        "v14"
+      ],
+      "kind": "ambiguous"
+    },
+    {
+      "text": "Glasshouse rota",
+      "targets": [
+        "v11"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "How many packets can my family borrow from the seed library?",
+      "targets": [
+        "v03"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "河岸單車",
+      "targets": [
+        "v35"
+      ],
+      "kind": "title"
+    },
+    {
+      "text": "哪班火車不用換車？",
+      "targets": [
+        "v34"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "Does an empty cell mean it didn't rain?",
+      "targets": [
+        "v06"
+      ],
+      "kind": "other"
+    },
+    {
+      "text": "Under Glass",
+      "targets": [
+        "v12"
+      ],
+      "kind": "title"
+    }
+  ]
+}
