@@ -2306,3 +2306,26 @@ it("renders italic phrases inside Chinese, Korean and Japanese text and keeps bo
   await key(process.platform === "darwin" ? "Meta+z":"Control+z");
   assert.ok((await field.inputValue()).endsWith("我們***下午***出發"));
 });
+
+it("renders italics beside emoji and protects an existing bold marker at the caret", async t => {
+  const {page,key,field} = await open(t,{fallback:true});
+  await key("Meta+n");
+  const text = "**Study** 💡서울 👩‍🔬臺北💡";
+  await field.fill(text);
+  for (const at of [1,8]) {
+    await field.evaluate((el,at) => el.setSelectionRange(at,at),at);
+    await key("Meta+i");
+    assert.equal(await field.inputValue(),text);
+    assert.equal(await field.evaluate(el => el.selectionStart),at);
+  }
+  for (const word of ["서울","臺北"]) {
+    await field.evaluate((el,word) => {
+      const at = el.value.indexOf(word);
+      el.setSelectionRange(at,at + word.length);
+    },word);
+    await key("Meta+i");
+  }
+  await key("Meta+e");
+  assert.deepEqual(await page.locator("article em").allTextContents(),["서울","臺北"]);
+  assert.equal(await page.locator("article strong").innerText(),"Study");
+});

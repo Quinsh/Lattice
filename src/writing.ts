@@ -11,22 +11,24 @@ export type TextEdit = {
   selection: [start: number, end: number];
 };
 
-function actualItem(source: string, offset: number) {
-  // Check only a potential list continuation, never on ordinary typing. A
-  // Markdown-looking line can be indented code, fenced code, or part of HTML.
-  // Leave Enter to the platform for pathological or very long source.
-  if (source.length > 128 * 1024 || needsPlainText(source)) return false;
+// Only parse on a possible list continuation or ambiguous delimiter. In
+// pathological documents, leave the key or the existing marker alone.
+function markdownAt(source: string, offset: number, kind: "item" | "delimiter") {
+  if (source.length > 128 * 1024 || needsPlainText(source)) return kind === "delimiter";
   function visit(node: Nodes): boolean {
     const start = node.position?.start.offset;
     if (start !== undefined && start > offset) return false;
     if ((node.position?.end.offset ?? offset) < offset) return false;
-    if (node.type === "listItem" && start === offset) return true;
+    if (kind === "item" && node.type === "listItem" && start === offset) return true;
+    if (kind === "delimiter" && (node.type === "strong" || node.type === "emphasis")) {
+      if (start === offset - 1 || node.position?.end.offset === offset + 1) return true;
+    }
     return "children" in node && node.children.some(visit);
   }
   try {
     return visit(fromMarkdown(source));
   } catch {
-    return false;
+    return kind === "delimiter";
   }
 }
 
@@ -42,7 +44,7 @@ export function listReturn(value: string, start: number, end: number): TextEdit 
   if (!match) return;
   const [, quote, indent, marker, number, gap, checkbox, body] = match;
   const itemStart = lineStart + quote.length + indent.length;
-  if (!actualItem(value.slice(bom, start) + (body.trim() ? "" : "item"), itemStart - bom)) return;
+  if (!markdownAt(value.slice(bom, start) + (body.trim() ? "" : "item"), itemStart - bom, "item")) return;
   if (!body.trim()) {
     // Preserve prior lines and the quote. Only remove this empty marker.
     const insert = quote || (lineStart > bom ? "\n" : "");
@@ -57,15 +59,23 @@ export function listReturn(value: string, start: number, end: number): TextEdit 
   return { from: start, to: start, insert, selection: [cursor, cursor] };
 }
 
-// Underscore emphasis cannot split a CommonMark word. Check both adjacent
-// code points, including Korean particles, combining marks and surrogate pairs.
+// The Markdown tokenizer checks adjacent UTF-16 units. A surrogate next to
+// the delimiter (including an emoji) also prevents underscore emphasis.
 function touchesWord(value: string, start: number, end: number) {
-  return /[\p{L}\p{M}\p{N}]$/u.test(value.slice(Math.max(0, start - 2), start)) ||
-    /^[\p{L}\p{M}\p{N}]/u.test(value.slice(end, end + 2));
+  const word = /[\p{L}\p{M}\p{N}\p{Cs}\p{Cf}]/u;
+  return word.test(value.charAt(start - 1)) || word.test(value.charAt(end));
 }
 
 export function emphasis(value: string, start: number, end: number, marker: "**" | "_"): TextEdit {
   const text = value.slice(start, end);
+  if (start === end && marker === "_" && /^(?:\*\*|__)$/.test(value.slice(start - 1, start + 1))) {
+    // Distinguish an empty italic pair from the two halves of a bold
+    // delimiter. A shortcut in the middle of a delimiter must not erase it.
+    const bom = value.startsWith("\uFEFF") ? 1 : 0;
+    if (markdownAt(value.slice(bom), start - bom, "delimiter")) {
+      return { from: start, to: start, insert: "", selection: [start, start] };
+    }
+  }
   // Accept both italic spellings. A double run is bold. A triple run
   // contains one layer of each, so removing italics leaves two stars.
   function wrapped(from: number, to: number, token: string) {
@@ -102,6 +112,7 @@ export function emphasis(value: string, start: number, end: number, marker: "**"
 /** Use one native editing transaction so Undo, Redo and input events still
  * work. If the host declines it, leave the selection and ordinary Enter alone. */
 export function applyEdit(field: HTMLTextAreaElement, change: TextEdit): boolean {
+  if (change.from === change.to && !change.insert) return false;
   const { value, selectionStart, selectionEnd, selectionDirection, scrollTop } = field;
   if (field.readOnly || field !== document.activeElement) return false;
   field.setSelectionRange(change.from, change.to);

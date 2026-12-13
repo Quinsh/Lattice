@@ -58,7 +58,7 @@ it("toggles emphasis over a selection while preserving Unicode and surrounding s
 it("uses reversible italics inside a word, next to particles and across combining marks", () => {
   for (const [before, word, after] of [
     ["我們","明天","要去臺北。"], ["다음 ","서울","에서"], ["東","京","へ"],
-    ["a", "bc", "d"], ["𝒜", "bc", "d"], ["바", "람", " "], ["e\u0301", "clair", ""],
+    ["💡", "서울", ""], ["", "서울", "👩‍🔬"], ["a", "bc", "d"], ["𝒜", "bc", "d"], ["바", "람", " "], ["e\u0301", "clair", ""],
   ]) {
     const value = before + word + after;
     const edit = emphasis(value, before.length, before.length + word.length,"_");
@@ -81,5 +81,14 @@ it("does not consume bold markers or the underscores in an identifier when toggl
     const edit = emphasis(value,at,at+2,"_");
     assert.equal(apply(value,edit),target);
     if (target !== "明天") assert.equal(apply(target,emphasis(target,...edit.selection,"_")),value);
+  }
+});
+
+it("never deletes a bold delimiter when the caret is between its characters", () => {
+  for (const value of ["**bold**","__bold__","\uFEFF# **臺北**","文字***重點***"]) {
+    for (const run of value.matchAll(/\*\*|__/g)) {
+      const i = run.index! + 1;
+      assert.equal(apply(value, emphasis(value,i,i,"_")),value);
+    }
   }
 });
