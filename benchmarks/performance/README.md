@@ -98,3 +98,16 @@ node benchmarks/performance/native.mjs e02461b 74c0677 100 5 > /tmp/lattice-nati
 | 74c0677 | Warm | 371.8 | 400.5 | 439.9 |
 
 The new map can display before the cache flush. Fresh cache persistence took 2,786.3 → 1,894.5 ms from startup. No warm run at 74c0677 rewrote a cache before the probe exited. Timing hooks exist only in temporary copies.
+
+### Larger Mac Space
+
+[Five hundred notes](native-500.json) on the same machine using the same fixture generator and release probe, three repetitions per condition. Run `node benchmarks/performance/native.mjs e02461b 3c00fcf 500 3`. Every fresh launch submitted 500 texts. Warm launches submitted zero.
+
+| Revision | Cache | Capture enabled | Cards | Frame callbacks |
+| --- | --- | ---: | ---: | ---: |
+| e02461b | Fresh | 382.7 | 13463.1 | 13734.3 |
+| 3c00fcf | Fresh | 386.7 | 5723.5 | 5899.7 |
+| e02461b | Warm | 404.2 | 3070.9 | 3327.9 |
+| 3c00fcf | Warm | 400.5 | 500.1 | 690.0 |
+
+The larger launch comparison shows a much earlier map with similar time to enabled capture. A fresh cache reached disk in 12,354.6 → 5,826 ms. The different revisions for the two sizes rule out using this table to estimate a scaling law.
