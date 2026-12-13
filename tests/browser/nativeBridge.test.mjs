@@ -173,3 +173,22 @@ it("allows changing folders while discovery is stalled and ignores late results 
   assert.equal(await page.locator(".glassnote").innerText(), "Starter");
   assert.equal(await page.evaluate(() => localStorage.getItem("lattice-dir")), "/temp/base");
 });
+
+it("protects a more recent Undo that happens to match a slow initial disk snapshot", async t => {
+  const { page, capture, release, call, field } = await open(t, { gate: "read_space" });
+  const key = 'lattice-draft:v1:"":undo';
+  const record = JSON.stringify({ id: "2026-12-12@abc", baseHash: "changed", text: "Starter", folder: "1:101", updated: 1 });
+  await call("read_space");
+  await page.evaluate(([key, record]) => localStorage.setItem(key, record), [key, record]);
+  await release("read_space");
+  await capture.waitFor();
+  assert.equal(await field.count(), 0);
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), key), record);
+  await page.reload();
+  await call("read_space");
+  await page.evaluate(() => { host.folders[""].files["2026-12-12@abc"] = "Newer file"; });
+  await release("read_space");
+  await field.waitFor();
+  assert.equal(await field.inputValue(), "Starter");
+  await page.getByRole("button", { name:"Save as copy" }).waitFor();
+});

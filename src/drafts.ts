@@ -11,11 +11,29 @@ type Draft = {
   updated: number;
 };
 type Recovery = { key: string; raw: string; draft: Draft; differentFolder: boolean; alternatePath: boolean };
-type DraftScan = { occupied?: ReadonlySet<string>; source?: "fresh" | "session"; folder?: string };
+type DraftScan = { occupied?: ReadonlySet<string>; beforeRead?: ReadonlyMap<string, string>; folder?: string };
 
 export const newNoteId = () => day() + "@" + crypto.randomUUID();
 const draftPrefix = "lattice-draft:v1:";
 const prefix = (dir: string) => draftPrefix + JSON.stringify(dir) + ":";
+
+// Snapshot only this path's raw recovery records before starting disk I/O.
+// A delayed folder response can already be obsolete when it reaches us.
+export function snapshotDrafts(dir: string) {
+  const records = new Map<string, string>();
+  const start = prefix(dir);
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(start)) continue;
+      const raw = localStorage.getItem(key);
+      if (raw) records.set(key, raw);
+    }
+  } catch { /* A later scan can still recover drafts. Skip cleanup on error. */
+    records.clear();
+  }
+  return records;
+}
 
 // A recovery record belongs to an open editor until that editor goes away.
 // Browser-managed locks disappear after a crash and need no expiry timestamp.
@@ -173,7 +191,7 @@ export class DraftBackup {
 }
 
 export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: WorkspaceLayoutFile,
-                          { occupied, source = "fresh", folder }: DraftScan = {}) {
+                          { occupied, beforeRead, folder }: DraftScan = {}) {
   const start = prefix(dir);
   let newest: Recovery | undefined;
   let priority = 3;
@@ -202,9 +220,11 @@ export function findDraft(dir: string, notes: readonly AtomicNote[], layout?: Wo
       const differentFolder = draft.folder !== undefined && folder !== draft.folder;
       if (!differentFolder && byId.get(draft.id) === draft.text) {
         // A successful write may have reached disk just before a crash.
-        // Only prune against a fresh load. A later scan of this session
-        // could have a stale copy of a note edited in a different window.
-        if (!alternatePath && source === "fresh" && localStorage.getItem(key) === raw) localStorage.removeItem(key);
+        // Only prune an identical draft that predates this file read. A new
+        // draft can be an Undo in another window, matching our stale text.
+        if (!alternatePath && beforeRead?.get(key) === raw && localStorage.getItem(key) === raw) {
+          localStorage.removeItem(key);
+        }
         continue;
       }
       ++count;

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { findDraft, occupiedDrafts, type RecoveredDraft } from "./drafts";
+import { findDraft, occupiedDrafts, snapshotDrafts, type RecoveredDraft } from "./drafts";
 import type { SpaceSession } from "./spaceSession";
 
 type Options = {
@@ -18,6 +18,9 @@ type Options = {
 export function useDraftRecovery({
   session, loaded, afterErase, pop, switching, eraseStarted, review, warn,
 }: Options) {
+  // Workspace is keyed by opened Space. This initializer runs before its
+  // open effect. Release the snapshot once the first scan is complete.
+  const [beforeRead] = useState(() => snapshotDrafts(session.dir));
   const [checked, setChecked] = useState(false);
   const [draftCount, setDraftCount] = useState(0);
   const generation = useRef(0);
@@ -32,7 +35,7 @@ export function useDraftRecovery({
       if (!current()) return;
       const { notes, layout } = session.snapshot();
       const next = findDraft(session.dir, notes, layout, {
-        occupied, source: launch ? "fresh" : "session", folder: session.folderIdentity,
+        occupied, beforeRead: launch ? beforeRead : undefined, folder: session.folderIdentity,
       });
       const automatic = launch && !next?.differentFolder && !next?.alternatePath && !afterErase && !pop && !switching;
       if (next && (automatic || reason === "review")) {
@@ -50,7 +53,10 @@ export function useDraftRecovery({
     } catch {
       if (current() && reason !== "count") warn();
     } finally {
-      if (launch && current()) setChecked(true);
+      if (launch && current()) {
+        beforeRead.clear();
+        setChecked(true);
+      }
     }
   }
 

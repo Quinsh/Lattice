@@ -1,6 +1,6 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { DraftBackup, findDraft } from "../src/drafts.ts";
+import { DraftBackup, findDraft, snapshotDrafts } from "../src/drafts.ts";
 import { parse } from "../src/storage.ts";
 
 const map = new Map<string, string>();
@@ -35,7 +35,7 @@ it("changed or missing originals recover as copies and never resurrect the old I
     assert.equal(recovery.changed, true);
     assert.equal(recovery.text, "edit");
   }
-  assert.equal(findDraft("test", parse({[id]:"edit"})), undefined);
+  assert.equal(findDraft("test", parse({[id]:"edit"}), undefined, { beforeRead: snapshotDrafts("test") }), undefined);
   assert.equal(map.size, 0);
 });
 it("one editor cannot clear a newer draft held by a second window", () => {
@@ -81,7 +81,7 @@ it("recovers an archived original as a copy even on a matching base and drops ex
   assert.notEqual(recovered.id,id);
   assert.equal(recovered.changed,true);
   backup.store("Original");
-  assert.equal(findDraft("archived",original,layout),undefined);
+  assert.equal(findDraft("archived",original,layout,{ beforeRead: snapshotDrafts("archived") }),undefined);
 });
 
 it("recovers older browser keys as new documents with a safe identifier", () => {
@@ -102,13 +102,13 @@ it("counts only available drafts and rechecks the original before each review", 
     map.set(key + updated, JSON.stringify({ id, text, updated, baseHash: null }));
   }
   const held = new Set([key + "4"]);
-  const first = findDraft("queue", original, undefined, { occupied: held })!;
+  const first = findDraft("queue", original, undefined, { occupied: held, beforeRead: snapshotDrafts("queue") })!;
   assert.equal(first.remaining, 1);
   assert.equal(first.text, "newest");
   assert.equal(map.has(key + "3"), false);
   assert.equal(map.has(key + "4"), true);
   assert.ok(first.backup.clear());
-  const next = findDraft("queue", original, undefined, { occupied: held })!;
+  const next = findDraft("queue", original, undefined, { occupied: held, beforeRead: snapshotDrafts("queue") })!;
   assert.equal(next.text, "older");
   assert.equal(next.remaining, 0);
   assert.ok(next.backup.clear());
@@ -120,7 +120,7 @@ it("does not delete a backup matching an older in-memory snapshot during a resca
   const d = new DraftBackup("rescan", id, "New file version");
   d.store("Earlier version");
   const stale = parse({ [id]: "Earlier version" });
-  assert.equal(findDraft("rescan", stale, undefined, { source: "session" }), undefined);
+  assert.equal(findDraft("rescan", stale), undefined);
   const current = parse({ [id]: "New file version" });
   const restored = findDraft("rescan", current)!;
   assert.equal(restored.text, "Earlier version");
@@ -196,4 +196,20 @@ it("finds a native folder by identity after it is explicitly selected or renamed
   assert.equal(findDraft(alias, parse({ [id]: "New revision" }), undefined, scope)?.changed, true);
   assert.ok(candidate.backup.clear());
   assert.equal(map.has(lock), false);
+});
+
+it("cannot prune an Undo created or revised during a delayed Space read", () => {
+  for (const existed of [false, true]) {
+    const dir = "slow" + existed;
+    const d = new DraftBackup(dir, id, "Saved later");
+    if (existed) d.store("Interim draft");
+    const beforeRead = snapshotDrafts(dir);
+    const stale = parse({ [id]: "Undone" });
+    d.store("Undone");
+    assert.equal(findDraft(dir, stale, undefined, { beforeRead }), undefined);
+    const recovered = findDraft(dir, parse({ [id]: "Saved later" }))!;
+    assert.equal(recovered.text, "Undone");
+    assert.equal(recovered.changed, false);
+    recovered.backup.clear();
+  }
 });
