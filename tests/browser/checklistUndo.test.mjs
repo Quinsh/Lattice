@@ -117,3 +117,21 @@ it("restores exact source and a failed save warning if the host declines native 
   assert.ok(await warning.isVisible());
   assert.deepEqual(await stored(), { file: "External", drafts: ["- [x] Original"] });
 });
+
+it("preserves a mixed-newline file through a saved checkbox, Undo and further typing", async t => {
+  const original = "- [ ] Read\r\n- [ ] Draft\n\nSome text\rParagraph\r\nEnd";
+  const { page, key, field, check, stored, saved } = await open(t, original);
+  await check("Read");
+  await saved();
+  assert.equal((await stored()).file, original.replace("[ ] Read", "[x] Read"));
+  await key("Meta+e");
+  await key(undo);
+  await key("Meta+s");
+  await saved();
+  assert.deepEqual(await stored(), { file: original, drafts: [] });
+  await field.evaluate(el => el.setSelectionRange(el.value.length, el.value.length));
+  await page.keyboard.insertText(" here");
+  await key("Shift+Enter");
+  await field.waitFor({ state: "hidden" });
+  assert.deepEqual(await stored(), { file: original + " here", drafts: [] });
+});

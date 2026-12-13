@@ -5,21 +5,10 @@ import type {} from "remark-parse";
 import type { Processor } from "unified";
 import { linkedText, parseWikilinks, type Wikilink } from "./engine/wikilinks.ts";
 
-export function editorText(source: string): string {
-  return source.replace(/\r\n?/g, "\n");
-}
+export { authoredText, editorText } from "./lineEndings.ts";
 
 export function literalPattern(text: string) {
   return new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
-}
-
-// A textarea normalizes CRLF and CR to LF. Keep native line endings on edit,
-// and return the exact original bytes when the user undoes all their changes.
-export function authoredText(original: string, value: string): string {
-  if (!original.includes("\r")) return value;
-  if (value === editorText(original)) return original;
-  const newline = original.match(/\r\n?|\n/)?.[0] ?? "\n";
-  return value.replace(/\n/g, newline);
 }
 
 // Never let Markdown choose a custom protocol, include credentials, supply
