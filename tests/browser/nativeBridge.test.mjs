@@ -364,3 +364,78 @@ it("remembers spacing by Mac folder identity when the default path is selected e
   await button("Settings").click();
   assert.equal(await slider.inputValue(), "2.5");
 });
+
+for (const order of ["before", "after"]) {
+  it("rechecks disk after Undo " + order + " a failed in-place save, even at the old text", async t => {
+    const {page, call, release, field, button} = await open(t, { gate: "write_day" });
+    const undo = () => page.keyboard.press("Meta+z");
+    const copies = () => page.evaluate(() => Object.keys(localStorage)
+      .filter(key => key.startsWith("lattice-draft:")).map(key => JSON.parse(localStorage.getItem(key)).text));
+    await page.locator(".glassnote").click();
+    await button("Edit Markdown").click();
+    await field.evaluate(el => el.setSelectionRange(el.value.length, el.value.length));
+    await page.keyboard.insertText(" local");
+    await page.keyboard.press("Meta+s");
+    await call("write_day");
+    if (order === "before") await undo();
+    await page.evaluate(() => { host.folders[""].files["2026-12-12@abc"] = "New external file"; });
+    await release("write_day");
+    await page.getByText(/Save failed/).waitFor();
+    if (order === "after") await undo();
+    assert.equal(await field.inputValue(), "Starter");
+    assert.ok(await page.locator("[data-draft-unsafe]").count());
+    assert.deepEqual(await copies(), ["Starter"]);
+    assert.equal(await page.locator(".paper-foot [role=status]").textContent(), "Unsaved changes");
+    await page.evaluate(() => host.quit());
+    assert.equal(await page.evaluate(() => host.closed), 0);
+    await button("Retry save").click();
+    await page.waitForFunction(() => host.calls.filter(command => command === "write_day").length === 2);
+    await page.getByText(/Save failed/).waitFor();
+    assert.deepEqual(await copies(), ["Starter"]);
+    await button("Save as copy").click();
+    await field.waitFor({state: "detached"});
+    assert.deepEqual(await page.evaluate(() => Object.values(host.folders[""].files)), ["New external file","Starter"]);
+    assert.deepEqual(await copies(), []);
+  });
+}
+
+it("protects the last nonempty text if a first save fails during a rewrite", async t => {
+  const {page, capture, call, release, field, button} = await open(t, {gate: "write_day"});
+  const text = "Only copy of this capture";
+  await capture.click();
+  await field.fill(text);
+  await page.keyboard.press("Meta+s");
+  await call("write_day");
+  await field.selectText();
+  await page.keyboard.press("Backspace");
+  await page.evaluate(() => { host.failure = "write_day"; });
+  await release("write_day");
+  await page.getByText(/Save failed/).waitFor();
+  assert.ok(await page.locator("[data-draft-unsafe]").count());
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.press("Escape");
+  await button("Keep writing").click();
+  assert.equal(await field.inputValue(), "");
+  await page.reload();
+  assert.equal(await field.inputValue(), text);
+  await release("write_day");
+  await page.keyboard.press("Shift+Enter");
+  await field.waitFor({state: "detached"});
+  assert.deepEqual(await page.evaluate(() => Object.values(host.folders[""].files)), ["Starter", text]);
+});
+
+it("keeps a first capture through an accidental clearing until deliberate discard", async t => {
+  const {page, capture, field, button} = await open(t);
+  await capture.click();
+  await field.fill("Unsaved before rewriting");
+  await field.fill("");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.press("Escape");
+  await button("Keep writing").click();
+  await page.reload();
+  assert.equal(await field.inputValue(), "Unsaved before rewriting");
+  await page.keyboard.press("Escape");
+  await button("Discard").click();
+  await field.waitFor({state: "detached"});
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).some(key => key.startsWith("lattice-draft:"))), false);
+});

@@ -90,10 +90,14 @@ export default function Paper({
   const busy = useRef<"typing" | "finishing" | null>(null);
   const pressedBackdrop = useRef(false);
   const blank = !draft.trim();
-  const dirty = blank && isNew ? !!recovery : draft !== markdown;
+  // A failed write invalidates our assumption that the opened revision is
+  // still on disk. Undo can return to those exact bytes before or after the
+  // failure. Keep protecting them until a checked save or explicit discard.
+  const cleared = blank && !!recoverable.current.trim();
+  const dirty = !!error || cleared || (isNew ? !blank : draft !== markdown);
   const task = useMemo(() => footerTask(draft, write), [draft, write]);
   const status = saving ? "Saving…"
-    : dirty && blank ? recovery ? "An empty note can’t replace your draft" : "An empty note can’t replace your saved text"
+    : dirty && blank ? recovery || isNew ? "An empty note can’t replace your draft" : "An empty note can’t replace your saved text"
     : dirty ? "Unsaved changes"
     : isNew ? "New note"
     : "Saved locally";
@@ -260,15 +264,14 @@ export default function Paper({
     // Undoing back to the original while its replacement is being written
     // is also an edit. Keep it until the write has definitively settled.
     const empty = !next.trim();
-    if (empty && (recovery || !isNew || busy.current)) {
+    if (empty && recoverable.current.trim()) {
       setBackupFailed(!backup.retain(recoverable.current));
     } else {
       recoverable.current = next;
-      const clean = !busy.current && (next === markdown || empty);
+      const clean = !busy.current && !error && (next === markdown || empty);
       setBackupFailed(!(clean ? backup.clear() : backup.store(next)));
     }
     setDraft(next);
-    setError("");
   }
 
   async function persist(next: string, then?: Action, copy = false) {
@@ -277,12 +280,12 @@ export default function Paper({
       if (busy.current === "typing" && next.trim()) queued.current = { text: next, then };
       return;
     }
-    if (!next.trim() && (recovery || next !== markdown)) {
+    if (!next.trim() && (dirty || next !== markdown)) {
       if (!write) setWrite(true);
       field.current?.focus();
       return;
     }
-    if (next === markdown && !copy) {
+    if (next === markdown && !copy && !error) {
       finish(then);
       return;
     }
