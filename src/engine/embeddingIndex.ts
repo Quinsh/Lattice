@@ -46,6 +46,21 @@ export function readIndex(cache: SemanticCacheFile | null, revision: string): Em
   };
 }
 
+/** A fast start is safe only if every model input can be served from
+ * one known revision. A missing or stale row takes the normal worker path. */
+export function restoreIndex(
+  notes: readonly AtomicNote[], previous: EmbeddingIndex, requested: string,
+) {
+  if (previous.revision !== requested || previous.entries.size !== notes.length) return;
+  const entries = new Map<string, CachedEmbeddingEntry>();
+  for (const note of notes) {
+    const saved = previous.entries.get(note.id);
+    if (!saved || saved.contentHash !== inputHash(prepareModelInput(note)) || entries.has(note.id)) return;
+    entries.set(note.id, { ...saved });
+  }
+  return { index: { ...previous, entries }, edited: new Set<string>(), removed: false };
+}
+
 // All asynchronous work happens on a private snapshot. A failed, cancelled
 // or superseded rebuild must not leave half an index visible to search.
 export async function stageIndex(

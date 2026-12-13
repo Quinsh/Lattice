@@ -188,3 +188,50 @@ it("rejects corrupt cache entries, unversioned hashes and nonfinite auto positio
   engine.loadCache({ ...legacy, entries: null } as unknown as SemanticCacheFile);
   assert.deepEqual(engine.exportCache().entries, {});
 });
+
+it("restores only exact model and text snapshots before starting the worker", async (t) => {
+  const { engine, next, resolve } = controlledWorker(t);
+  const first = engine.processNotes(notes);
+  resolve(await next());
+  resolve(await next());
+  await first;
+  const cache = engine.exportCache();
+  const cold = new LatticeSemanticEngine({ modelId, deferLayout: true }, cache);
+  const ready = cold.restoreNotes(notes);
+  assert.ok(ready);
+  assert.equal((await ready).backend, "transformers-wasm");
+  assert.equal(cold.cacheVersion, 0);
+  assert.equal(cold.restoreNotes(notes.slice(0, 1)), undefined);
+  assert.equal(cold.restoreNotes([notes[0], notes[0]]), undefined);
+  assert.equal(cold.restoreNotes([notes[0], note("b", "Edited on disk")]), undefined);
+  for (const stale of [
+    { ...cache, dimension: 256 }, { ...cache, modelRevision: "other-model" },
+    { ...cache, entries: { ...cache.entries, a: { ...cache.entries.a, vector: [] } } },
+  ]) {
+    cold.loadCache(stale);
+    assert.equal(cold.restoreNotes(notes), undefined);
+  }
+});
+
+it("does not request disk rewrites for unchanged warm positions or unchanged indexes", async () => {
+  const engine = new LatticeSemanticEngine({ deferLayout: true });
+  const layout = { version: 1 as const, nextCaptureOrder: 1, notes: {} };
+  const positions = { a: { x: 1, y: 2 }, b: { x: 3, y: 4 } };
+  await engine.processNotes(notes, layout);
+  const indexedVersion = engine.cacheVersion;
+  assert.ok(indexedVersion > 0);
+  engine.updateAutoPositions(positions, layout);
+  const settledVersion = engine.cacheVersion;
+  assert.ok(settledVersion > indexedVersion);
+  await engine.processNotes(notes, layout);
+  engine.updateAutoPositions(positions, layout);
+  assert.equal(engine.cacheVersion, settledVersion);
+  const restored = new LatticeSemanticEngine({ deferLayout: true }, engine.exportCache());
+  await restored.restoreNotes(notes, layout);
+  restored.updateAutoPositions(positions, layout);
+  assert.equal(restored.cacheVersion, 0);
+  restored.updateAutoPositions({ a: { x: 2, y: 2 } }, layout);
+  assert.equal(restored.cacheVersion, 1);
+  await restored.rebuildCache(notes, layout);
+  assert.equal(restored.cacheVersion, 2);
+});

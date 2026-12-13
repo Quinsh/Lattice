@@ -11,7 +11,7 @@ import {
   WebWorkerEmbedder,
 } from "./embedder.ts";
 import { rankByRelevance } from "./lexicalSearch.ts";
-import { readIndex, stageIndex, type EmbeddingIndex } from "./embeddingIndex.ts";
+import { readIndex, restoreIndex, stageIndex, type EmbeddingIndex } from "./embeddingIndex.ts";
 import { settleSpace2D, type PhysicsCardNode } from "./physics2d.ts";
 import type {
   AtomicNote,
@@ -157,6 +157,13 @@ export class LatticeSemanticEngine implements SemanticEngine {
   private readonly embedder: WebWorkerEmbedder;
   private index: EmbeddingIndex;
   private generation = 0;
+  private version = 0;
+
+  /** Monotonic marker for coalescing disk writes, independent of index jobs. */
+  get cacheVersion() {
+    return this.version;
+  }
+
   private pendingCount = 0;
   private spacing: PhysicsSpacingSettings = {
     nodeDistance: 1,
@@ -262,6 +269,19 @@ export class LatticeSemanticEngine implements SemanticEngine {
     return this.processWithOptions(notes, layout, undefined, false, signal);
   }
 
+  // Return synchronously on a miss. The caller can present this exact graph
+  // while the shared inference worker warms and keep search in text-only mode.
+  restoreNotes(
+    notes: AtomicNote[],
+    layout?: WorkspaceLayoutFile,
+    signal?: AbortSignal,
+  ): Promise<SemanticGraphResult> | undefined {
+    const requested = isLocalModel(this.config.modelId) ? LOCAL_REVISION : this.config.modelId;
+    const restored = restoreIndex(notes, this.index, requested);
+    if (!restored) return;
+    return this.processWithOptions(notes, layout, undefined, false, signal, restored);
+  }
+
   async onNoteAdded(
     note: AtomicNote,
     existingNotes: AtomicNote[],
@@ -308,15 +328,23 @@ export class LatticeSemanticEngine implements SemanticEngine {
   }
 
   updateAutoPositions(positions: Record<string, Point>, layout?: WorkspaceLayoutFile): void {
+    let changed = false;
     for (const [id, pos] of Object.entries(positions)) {
       const entry = this.index.entries.get(id);
-      if (entry && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+      if (entry && Number.isFinite(pos.x) && Number.isFinite(pos.y) &&
+          (entry.autoPosition?.x !== pos.x || entry.autoPosition.y !== pos.y)) {
         entry.autoPosition = { x: pos.x, y: pos.y };
+        changed = true;
       }
     }
     if (this.config.deferLayout && layout) {
-      this.index.settledLayout = this.layoutSignature(layout);
+      const settled = this.layoutSignature(layout);
+      if (this.index.settledLayout !== settled) {
+        this.index.settledLayout = settled;
+        changed = true;
+      }
     }
+    if (changed) this.version++;
   }
 
   private scoreGroupIntoEdges(
@@ -491,12 +519,13 @@ export class LatticeSemanticEngine implements SemanticEngine {
     activeIdsHint?: Set<string>,
     force = false,
     signal?: AbortSignal,
+    restored?: ReturnType<typeof restoreIndex>,
   ): Promise<SemanticGraphResult> {
     const generation = ++this.generation;
     const priorSettled = this.config.deferLayout && this.index.settledLayout !== undefined &&
       this.index.settledLayout === this.layoutSignature(layout);
-    this.pendingCount += notes.length;
-    const { index, edited, removed } = await stageIndex(
+    if (!restored) this.pendingCount += notes.length;
+    const { index, edited, removed } = restored ?? await stageIndex(
       notes, this.index, this.embedder, force, signal,
     ).finally(() => { this.pendingCount -= notes.length; });
     signal?.throwIfAborted();
@@ -615,7 +644,15 @@ export class LatticeSemanticEngine implements SemanticEngine {
       };
     });
 
-    if (generation === this.generation) this.index = index;
+    if (generation === this.generation) {
+      const moved = !this.config.deferLayout && notes.some(({ id }) => {
+        const old = this.index.entries.get(id)?.autoPosition;
+        const next = index.entries.get(id)?.autoPosition;
+        return old?.x !== next?.x || old?.y !== next?.y;
+      });
+      if (force || removed || edited.size || moved || this.index.revision !== index.revision) this.version++;
+      this.index = index;
+    }
     return {
       nodes: finalNodes,
       pinCandidates,
