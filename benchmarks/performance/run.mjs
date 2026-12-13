@@ -1,5 +1,5 @@
 // Run against a production build, never an existing browser or Tauri profile.
-import { corpus } from "./fixtures.mjs";
+import { corpus, linkedCorpus } from "./fixtures.mjs";
 import assert from "node:assert/strict";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer } from "node:http";
@@ -8,7 +8,8 @@ import { cpus, platform, release } from "node:os";
 import { extname, join, resolve } from "node:path";
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || "playwright");
-const [directory = "dist", repetitions = "5", sizes = "10,100,250"] = process.argv.slice(2);
+const [directory = "dist", repetitions = "5", sizes = "10,100,250", fixture = "mixed"] = process.argv.slice(2);
+assert(["mixed","linked"].includes(fixture));
 const root = resolve(directory);
 assert(existsSync(join(root, "index.html")) && existsSync(join(root, "assets")), "Build with npm run build first");
 const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
@@ -62,7 +63,7 @@ function observe({size, query, newText}) {
 }
 
 const ms = n => Math.round(n * 10) / 10;
-const query = "train tickets";
+const query = fixture === "linked" ? "Fieldwork 7" : "train tickets";
 const newText = "Pick up coffee beans after lunch";
 let version;
 async function trial(size) {
@@ -70,7 +71,9 @@ async function trial(size) {
   version = browser.version();
   try {
     const page = await browser.newPage({ viewport, reducedMotion: "no-preference", serviceWorkers: "block",
-      storageState: { cookies: [], origins: [{ origin, localStorage: [{ name: "lattice-days", value: JSON.stringify(corpus(size)) }] }] } });
+      storageState: { cookies: [], origins: [{ origin, localStorage: [{ name: "lattice-days", value: JSON.stringify(fixture === "linked" ? linkedCorpus(size) : corpus(size)) }] }] } });
+    // A first local inference pass at 5,000 notes can take over a minute.
+    if (size >= 1000) page.setDefaultTimeout(180_000);
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
     page.on("request", q => { if (new URL(q.url()).origin !== origin) errors.push("Nonlocal request"); });
@@ -100,12 +103,12 @@ async function trial(size) {
         };
       });
     }, size);
-    const deadline = Date.now() + 10_000;
+    const deadline = Date.now() + (size >= 1000 ? 180_000 : 10_000);
     while (!await committed()) {
       assert(Date.now() < deadline, "No complete neural cache in IndexedDB");
       await page.waitForTimeout(80);
     }
-    assert(cold.embeddingInputs >= size, "Fresh run skipped inference");
+    assert(await page.evaluate(() => times.embeddingInputs) >= size, "Fresh run skipped inference");
     await page.reload();
     await page.waitForFunction(() => times.cards && times.capture);
     await page.waitForTimeout(300);
@@ -183,7 +186,7 @@ try {
     results[size] = { median, runs };
   }
   console.log(JSON.stringify({cpu: cpus()[0].model, os: platform() + " " + release(), node: process.version,
-    chromium: version, viewport, results}, null, 2));
+    chromium: version, viewport, fixture, results}, null, 2));
 } finally {
   server.close();
 }

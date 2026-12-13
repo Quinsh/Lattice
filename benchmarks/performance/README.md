@@ -122,3 +122,39 @@ The larger launch comparison shows a much earlier map with similar time to enabl
 | 5,000 | 3,276.3 → 1,540.4 ms | 2,898.0 → 1,178.6 ms | 66.7 → 16.8 ms |
 
 At 5,000 notes the effective type size was 0.42 CSS px. Each card now draws its footprint with a muted group tint below one CSS pixel per em. The map retains each measured button, its accessible name, pointer target, pin and readable preview. Simple promotion of the whole transformed plane to a graphics layer was much slower in the exploratory comparison. The p95 figure describes animation callbacks, and does not imply the browser painted a different pointer position on every frame. There was no comparable benefit in the 1,000-note fixture.
+
+### Large Spaces with the actual model
+
+[Scale trials](neural-scale.json) repeat the production browser harness three times per size on `3c00fcf` and `cc035f7`. Reproduce with `node benchmarks/performance/run.mjs dist 3 1000,5000`. Both revisions already include the main graph and layout optimizations. These are intermediate builds, and more than the miniature rendering changed between them. Each trial checks that a new process builds every vector and a reload submits zero documents for inference.
+
+| Median, milliseconds unless given | 1,000 notes | 5,000 notes |
+| --- | ---: | ---: |
+| Fresh capture enabled | 76.3 → 78.1 | 148.8 → 148.5 |
+| Fresh card elements | 8,979.6 → 8,959.6 | 48,448.0 → 48,452.5 |
+| Warm card elements | 295.0 → 324.3 | 6,311.5 → 4,434.0 |
+| Capture click to typing focus | 15.7 → 15.7 | 48.4 → 59.9 |
+| Save to editor closed | 45.6 → 46.4 | 122.2 → 115.6 |
+| Save to new card element | 32.4 → 33.4 | 74.6 → 68.9 |
+| Search input to first options | 151.7 → 151.5 | 166.4 → 167.3 |
+| Pan renderer task time | 330.1 → 321.1 | 2,920.6 → 1,132.7 |
+| Pan p95 frame gap | 16.7 → 16.7 | 66.7 → 16.8 |
+| Warm JS heap, MiB | 49.5 → 49.6 | 47.6 → 111.9 |
+
+The pan result repeats the pattern on the fallback fixture. Large fresh indexes still take time. During that wait the app allows writing, opening the most recent save and browsing or searching the text.
+
+The large warm timings and memory samples need more investigation. The third 5,000-note candidate run took 6,264.9 ms and used 47.7 MiB. The other two took 4,392.1 and 4,434.0 ms, both around 112 MiB. Garbage collection was uncontrolled. These are point samples of Chromium's JS heap, with no inference about total app memory or WKWebView. At 1,000 notes warm startup was slightly slower. At 5,000 notes entering the editor was slower.
+
+### Rebuilding links after an edit
+
+[Node trials](wikilinks.json) compare `78a1e92` with `177f279`. Use `node benchmarks/performance/wikilinks.mjs /path/to/checkout 5` on each revision with dependencies present. Each case parses the fixture and builds its link index once, then edits one file five times. The harness checks reuse of all unchanged note objects, total outgoing links and that both directions reference the revised note. The table covers parsing and link indexing only. It excludes disk, React, worker inference and layout.
+
+| Fixture | Initial sample, ms | Median single edit, ms |
+| --- | ---: | ---: |
+| 500 longer documents with ID links | 284.66 → 168.46 | 114.64 → 2.35 |
+| 1,000 longer documents with ID links | 508.32 → 286.21 | 226.91 → 4.27 |
+| 5,000 short plain documents | 95.76 → 98.64 | 5.34 → 5.01 |
+| 5,000 short documents with ID links | 229.62 → 128.92 | 112.96 → 6.59 |
+| 5,000 short documents with title links | 231.86 → 115.66 | 117.06 → 7.04 |
+| 5,000 distinct missing targets | 299.80 → 113.47 | 181.78 → 7.30 |
+
+The storage parser retains each note’s raw target strings in a weak map. The resolver checks source equality and resolves every target again against current Space membership. A sorted title range limits the work for each unresolved prefix. This preserves ambiguity after a rename, archive or original row change.

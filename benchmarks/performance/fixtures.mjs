@@ -26,3 +26,19 @@ export const graphPrompts = [
   "- [x] Pick up the film scans", "# Reading group\n\nDiscuss random walks and stopping times next week.",
   "Coffee with Mina at 10\nBring the photos from Seoul.",
 ];
+
+export const fieldworkId = n => "2026-12-01@" + (n + 10).toString(16);
+const detail = "\n- **Review** *this* [lab report](https://example.test/report) with the field team. Check the readings for the weekly meeting.";
+
+export function linkedNote(size, kind, i) {
+  const other = (i + 1) % size;
+  const label = "Fieldwork " + other;
+  const link = kind === "missing" ? "[[Missing " + i + "]]"
+    : kind === "title" ? "[[" + label + "]]"
+    : kind === "plain" ? label : "[[" + fieldworkId(other) + "|" + label + "]]";
+  return "# Fieldwork " + i + "\n\nSee " + link + "." + (kind === "long" ? "\n" + detail.repeat(8) : "");
+}
+
+export function linkedCorpus(size, kind = "long") {
+  return Object.fromEntries(Array.from({length:size}, (_,i) => [fieldworkId(i), linkedNote(size,kind,i)]));
+}
